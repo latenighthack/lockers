@@ -1587,6 +1587,61 @@ func (x *SessionProof) GetSignature() *Signature {
 	return nil
 }
 
+// Proof that the caller holds the owner key of a read scope. Optional and only
+// enforced by servers that configure an owner-only access policy (the Go
+// server); others ignore it. `signature` is by the scope's effective lock key
+// over the hand-encoded preimage
+//
+//	bytes("lockers/owner-read/v1") || bytes(room) || int32_be(keyspace) ||
+//	bytes(session_id) || bytes(proof nonce)
+//
+// where bytes(x) is an 8-byte big-endian length followed by x, and keyspace is
+// -2147483648 for a whole-room request. It is only valid together with the
+// request's session proof, whose nonce it binds.
+type OwnerAttestation struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Signature     *Signature             `protobuf:"bytes,1,opt,name=signature,proto3" json:"signature,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OwnerAttestation) Reset() {
+	*x = OwnerAttestation{}
+	mi := &file_common_v1_model_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OwnerAttestation) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OwnerAttestation) ProtoMessage() {}
+
+func (x *OwnerAttestation) ProtoReflect() protoreflect.Message {
+	mi := &file_common_v1_model_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OwnerAttestation.ProtoReflect.Descriptor instead.
+func (*OwnerAttestation) Descriptor() ([]byte, []int) {
+	return file_common_v1_model_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *OwnerAttestation) GetSignature() *Signature {
+	if x != nil {
+		return x.Signature
+	}
+	return nil
+}
+
 type Secp256R1Key_PublicKey struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RawValue      []byte                 `protobuf:"bytes,1,opt,name=raw_value,json=rawValue,proto3" json:"raw_value,omitempty"`
@@ -1596,7 +1651,7 @@ type Secp256R1Key_PublicKey struct {
 
 func (x *Secp256R1Key_PublicKey) Reset() {
 	*x = Secp256R1Key_PublicKey{}
-	mi := &file_common_v1_model_proto_msgTypes[26]
+	mi := &file_common_v1_model_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1608,7 +1663,7 @@ func (x *Secp256R1Key_PublicKey) String() string {
 func (*Secp256R1Key_PublicKey) ProtoMessage() {}
 
 func (x *Secp256R1Key_PublicKey) ProtoReflect() protoreflect.Message {
-	mi := &file_common_v1_model_proto_msgTypes[26]
+	mi := &file_common_v1_model_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1640,7 +1695,7 @@ type Secp256R1Key_PrivateKey struct {
 
 func (x *Secp256R1Key_PrivateKey) Reset() {
 	*x = Secp256R1Key_PrivateKey{}
-	mi := &file_common_v1_model_proto_msgTypes[27]
+	mi := &file_common_v1_model_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1652,7 +1707,7 @@ func (x *Secp256R1Key_PrivateKey) String() string {
 func (*Secp256R1Key_PrivateKey) ProtoMessage() {}
 
 func (x *Secp256R1Key_PrivateKey) ProtoReflect() protoreflect.Message {
-	mi := &file_common_v1_model_proto_msgTypes[27]
+	mi := &file_common_v1_model_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1685,7 +1740,7 @@ type SealedPayload_Enclosure struct {
 
 func (x *SealedPayload_Enclosure) Reset() {
 	*x = SealedPayload_Enclosure{}
-	mi := &file_common_v1_model_proto_msgTypes[28]
+	mi := &file_common_v1_model_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1697,7 +1752,7 @@ func (x *SealedPayload_Enclosure) String() string {
 func (*SealedPayload_Enclosure) ProtoMessage() {}
 
 func (x *SealedPayload_Enclosure) ProtoReflect() protoreflect.Message {
-	mi := &file_common_v1_model_proto_msgTypes[28]
+	mi := &file_common_v1_model_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1737,7 +1792,7 @@ type Locker_OpenLocker struct {
 
 func (x *Locker_OpenLocker) Reset() {
 	*x = Locker_OpenLocker{}
-	mi := &file_common_v1_model_proto_msgTypes[29]
+	mi := &file_common_v1_model_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1749,7 +1804,7 @@ func (x *Locker_OpenLocker) String() string {
 func (*Locker_OpenLocker) ProtoMessage() {}
 
 func (x *Locker_OpenLocker) ProtoReflect() protoreflect.Message {
-	mi := &file_common_v1_model_proto_msgTypes[29]
+	mi := &file_common_v1_model_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1783,7 +1838,7 @@ type Locker_SealedLocker struct {
 
 func (x *Locker_SealedLocker) Reset() {
 	*x = Locker_SealedLocker{}
-	mi := &file_common_v1_model_proto_msgTypes[30]
+	mi := &file_common_v1_model_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1795,7 +1850,7 @@ func (x *Locker_SealedLocker) String() string {
 func (*Locker_SealedLocker) ProtoMessage() {}
 
 func (x *Locker_SealedLocker) ProtoReflect() protoreflect.Message {
-	mi := &file_common_v1_model_proto_msgTypes[30]
+	mi := &file_common_v1_model_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1826,7 +1881,7 @@ type BroadcastTarget_AllSessions struct {
 
 func (x *BroadcastTarget_AllSessions) Reset() {
 	*x = BroadcastTarget_AllSessions{}
-	mi := &file_common_v1_model_proto_msgTypes[31]
+	mi := &file_common_v1_model_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1838,7 +1893,7 @@ func (x *BroadcastTarget_AllSessions) String() string {
 func (*BroadcastTarget_AllSessions) ProtoMessage() {}
 
 func (x *BroadcastTarget_AllSessions) ProtoReflect() protoreflect.Message {
-	mi := &file_common_v1_model_proto_msgTypes[31]
+	mi := &file_common_v1_model_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1863,7 +1918,7 @@ type BroadcastTarget_SessionList struct {
 
 func (x *BroadcastTarget_SessionList) Reset() {
 	*x = BroadcastTarget_SessionList{}
-	mi := &file_common_v1_model_proto_msgTypes[32]
+	mi := &file_common_v1_model_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1875,7 +1930,7 @@ func (x *BroadcastTarget_SessionList) String() string {
 func (*BroadcastTarget_SessionList) ProtoMessage() {}
 
 func (x *BroadcastTarget_SessionList) ProtoReflect() protoreflect.Message {
-	mi := &file_common_v1_model_proto_msgTypes[32]
+	mi := &file_common_v1_model_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2020,7 +2075,9 @@ const file_common_v1_model_proto_rawDesc = "" +
 	"\fissued_at_ms\x18\x01 \x01(\x03R\n" +
 	"issuedAtMs\x12\x14\n" +
 	"\x05nonce\x18\x02 \x01(\fR\x05nonce\x12L\n" +
-	"\tsignature\x18\x03 \x01(\v2..com.latenighthack.lockers.common.v1.SignatureR\tsignature*T\n" +
+	"\tsignature\x18\x03 \x01(\v2..com.latenighthack.lockers.common.v1.SignatureR\tsignature\"`\n" +
+	"\x10OwnerAttestation\x12L\n" +
+	"\tsignature\x18\x01 \x01(\v2..com.latenighthack.lockers.common.v1.SignatureR\tsignature*T\n" +
 	"\rLockScopeKind\x12\x15\n" +
 	"\x11LOCK_SCOPE_LOCKER\x10\x00\x12\x17\n" +
 	"\x13LOCK_SCOPE_KEYSPACE\x10\x01\x12\x13\n" +
@@ -2040,7 +2097,7 @@ func file_common_v1_model_proto_rawDescGZIP() []byte {
 }
 
 var file_common_v1_model_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_common_v1_model_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
+var file_common_v1_model_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
 var file_common_v1_model_proto_goTypes = []any{
 	(LockScopeKind)(0),                  // 0: com.latenighthack.lockers.common.v1.LockScopeKind
 	(*Nonce)(nil),                       // 1: com.latenighthack.lockers.common.v1.Nonce
@@ -2069,35 +2126,36 @@ var file_common_v1_model_proto_goTypes = []any{
 	(*Event)(nil),                       // 24: com.latenighthack.lockers.common.v1.Event
 	(*BroadcastTarget)(nil),             // 25: com.latenighthack.lockers.common.v1.BroadcastTarget
 	(*SessionProof)(nil),                // 26: com.latenighthack.lockers.common.v1.SessionProof
-	(*Secp256R1Key_PublicKey)(nil),      // 27: com.latenighthack.lockers.common.v1.Secp256r1Key.PublicKey
-	(*Secp256R1Key_PrivateKey)(nil),     // 28: com.latenighthack.lockers.common.v1.Secp256r1Key.PrivateKey
-	(*SealedPayload_Enclosure)(nil),     // 29: com.latenighthack.lockers.common.v1.SealedPayload.Enclosure
-	(*Locker_OpenLocker)(nil),           // 30: com.latenighthack.lockers.common.v1.Locker.OpenLocker
-	(*Locker_SealedLocker)(nil),         // 31: com.latenighthack.lockers.common.v1.Locker.SealedLocker
-	(*BroadcastTarget_AllSessions)(nil), // 32: com.latenighthack.lockers.common.v1.BroadcastTarget.AllSessions
-	(*BroadcastTarget_SessionList)(nil), // 33: com.latenighthack.lockers.common.v1.BroadcastTarget.SessionList
-	(*timestamp.Timestamp)(nil),         // 34: google.protobuf.Timestamp
+	(*OwnerAttestation)(nil),            // 27: com.latenighthack.lockers.common.v1.OwnerAttestation
+	(*Secp256R1Key_PublicKey)(nil),      // 28: com.latenighthack.lockers.common.v1.Secp256r1Key.PublicKey
+	(*Secp256R1Key_PrivateKey)(nil),     // 29: com.latenighthack.lockers.common.v1.Secp256r1Key.PrivateKey
+	(*SealedPayload_Enclosure)(nil),     // 30: com.latenighthack.lockers.common.v1.SealedPayload.Enclosure
+	(*Locker_OpenLocker)(nil),           // 31: com.latenighthack.lockers.common.v1.Locker.OpenLocker
+	(*Locker_SealedLocker)(nil),         // 32: com.latenighthack.lockers.common.v1.Locker.SealedLocker
+	(*BroadcastTarget_AllSessions)(nil), // 33: com.latenighthack.lockers.common.v1.BroadcastTarget.AllSessions
+	(*BroadcastTarget_SessionList)(nil), // 34: com.latenighthack.lockers.common.v1.BroadcastTarget.SessionList
+	(*timestamp.Timestamp)(nil),         // 35: google.protobuf.Timestamp
 }
 var file_common_v1_model_proto_depIdxs = []int32{
-	34, // 0: com.latenighthack.lockers.common.v1.Nonce.generation_time:type_name -> google.protobuf.Timestamp
-	27, // 1: com.latenighthack.lockers.common.v1.Secp256r1Key.public_key:type_name -> com.latenighthack.lockers.common.v1.Secp256r1Key.PublicKey
-	28, // 2: com.latenighthack.lockers.common.v1.Secp256r1Key.private_key:type_name -> com.latenighthack.lockers.common.v1.Secp256r1Key.PrivateKey
-	27, // 3: com.latenighthack.lockers.common.v1.Signature.public_key:type_name -> com.latenighthack.lockers.common.v1.Secp256r1Key.PublicKey
+	35, // 0: com.latenighthack.lockers.common.v1.Nonce.generation_time:type_name -> google.protobuf.Timestamp
+	28, // 1: com.latenighthack.lockers.common.v1.Secp256r1Key.public_key:type_name -> com.latenighthack.lockers.common.v1.Secp256r1Key.PublicKey
+	29, // 2: com.latenighthack.lockers.common.v1.Secp256r1Key.private_key:type_name -> com.latenighthack.lockers.common.v1.Secp256r1Key.PrivateKey
+	28, // 3: com.latenighthack.lockers.common.v1.Signature.public_key:type_name -> com.latenighthack.lockers.common.v1.Secp256r1Key.PublicKey
 	5,  // 4: com.latenighthack.lockers.common.v1.SharedKey.key_id:type_name -> com.latenighthack.lockers.common.v1.KeyId
-	27, // 5: com.latenighthack.lockers.common.v1.SealedPayload.public_key:type_name -> com.latenighthack.lockers.common.v1.Secp256r1Key.PublicKey
+	28, // 5: com.latenighthack.lockers.common.v1.SealedPayload.public_key:type_name -> com.latenighthack.lockers.common.v1.Secp256r1Key.PublicKey
 	6,  // 6: com.latenighthack.lockers.common.v1.SealedPayload.shared_keys:type_name -> com.latenighthack.lockers.common.v1.SharedKey
-	29, // 7: com.latenighthack.lockers.common.v1.SealedPayload.enclosure:type_name -> com.latenighthack.lockers.common.v1.SealedPayload.Enclosure
+	30, // 7: com.latenighthack.lockers.common.v1.SealedPayload.enclosure:type_name -> com.latenighthack.lockers.common.v1.SealedPayload.Enclosure
 	0,  // 8: com.latenighthack.lockers.common.v1.LockScope.kind:type_name -> com.latenighthack.lockers.common.v1.LockScopeKind
 	18, // 9: com.latenighthack.lockers.common.v1.LockScope.keyspace:type_name -> com.latenighthack.lockers.common.v1.LockerKeyspace
 	8,  // 10: com.latenighthack.lockers.common.v1.LockGrant.scope:type_name -> com.latenighthack.lockers.common.v1.LockScope
-	27, // 11: com.latenighthack.lockers.common.v1.LockGrant.public_key:type_name -> com.latenighthack.lockers.common.v1.Secp256r1Key.PublicKey
+	28, // 11: com.latenighthack.lockers.common.v1.LockGrant.public_key:type_name -> com.latenighthack.lockers.common.v1.Secp256r1Key.PublicKey
 	3,  // 12: com.latenighthack.lockers.common.v1.LockGrant.parent_signature:type_name -> com.latenighthack.lockers.common.v1.Signature
 	8,  // 13: com.latenighthack.lockers.common.v1.LockState.scope:type_name -> com.latenighthack.lockers.common.v1.LockScope
-	27, // 14: com.latenighthack.lockers.common.v1.LockState.public_key:type_name -> com.latenighthack.lockers.common.v1.Secp256r1Key.PublicKey
+	28, // 14: com.latenighthack.lockers.common.v1.LockState.public_key:type_name -> com.latenighthack.lockers.common.v1.Secp256r1Key.PublicKey
 	9,  // 15: com.latenighthack.lockers.common.v1.LockState.chain:type_name -> com.latenighthack.lockers.common.v1.LockGrant
 	6,  // 16: com.latenighthack.lockers.common.v1.LockState.ratchet_keys:type_name -> com.latenighthack.lockers.common.v1.SharedKey
-	30, // 17: com.latenighthack.lockers.common.v1.Locker.open:type_name -> com.latenighthack.lockers.common.v1.Locker.OpenLocker
-	31, // 18: com.latenighthack.lockers.common.v1.Locker.sealed:type_name -> com.latenighthack.lockers.common.v1.Locker.SealedLocker
+	31, // 17: com.latenighthack.lockers.common.v1.Locker.open:type_name -> com.latenighthack.lockers.common.v1.Locker.OpenLocker
+	32, // 18: com.latenighthack.lockers.common.v1.Locker.sealed:type_name -> com.latenighthack.lockers.common.v1.Locker.SealedLocker
 	18, // 19: com.latenighthack.lockers.common.v1.LockerId.keyspace:type_name -> com.latenighthack.lockers.common.v1.LockerKeyspace
 	14, // 20: com.latenighthack.lockers.common.v1.IdentifiedLocker.locker_id:type_name -> com.latenighthack.lockers.common.v1.LockerId
 	13, // 21: com.latenighthack.lockers.common.v1.IdentifiedLocker.locker:type_name -> com.latenighthack.lockers.common.v1.Locker
@@ -2108,17 +2166,18 @@ var file_common_v1_model_proto_depIdxs = []int32{
 	23, // 26: com.latenighthack.lockers.common.v1.Event.event_id:type_name -> com.latenighthack.lockers.common.v1.EventId
 	17, // 27: com.latenighthack.lockers.common.v1.Event.locker:type_name -> com.latenighthack.lockers.common.v1.IdentifiedLocker
 	20, // 28: com.latenighthack.lockers.common.v1.Event.notification:type_name -> com.latenighthack.lockers.common.v1.Notification
-	32, // 29: com.latenighthack.lockers.common.v1.BroadcastTarget.all:type_name -> com.latenighthack.lockers.common.v1.BroadcastTarget.AllSessions
-	33, // 30: com.latenighthack.lockers.common.v1.BroadcastTarget.sessions:type_name -> com.latenighthack.lockers.common.v1.BroadcastTarget.SessionList
+	33, // 29: com.latenighthack.lockers.common.v1.BroadcastTarget.all:type_name -> com.latenighthack.lockers.common.v1.BroadcastTarget.AllSessions
+	34, // 30: com.latenighthack.lockers.common.v1.BroadcastTarget.sessions:type_name -> com.latenighthack.lockers.common.v1.BroadcastTarget.SessionList
 	3,  // 31: com.latenighthack.lockers.common.v1.SessionProof.signature:type_name -> com.latenighthack.lockers.common.v1.Signature
-	3,  // 32: com.latenighthack.lockers.common.v1.SealedPayload.Enclosure.signature:type_name -> com.latenighthack.lockers.common.v1.Signature
-	7,  // 33: com.latenighthack.lockers.common.v1.Locker.SealedLocker.payload:type_name -> com.latenighthack.lockers.common.v1.SealedPayload
-	11, // 34: com.latenighthack.lockers.common.v1.BroadcastTarget.SessionList.session_ids:type_name -> com.latenighthack.lockers.common.v1.SessionId
-	35, // [35:35] is the sub-list for method output_type
-	35, // [35:35] is the sub-list for method input_type
-	35, // [35:35] is the sub-list for extension type_name
-	35, // [35:35] is the sub-list for extension extendee
-	0,  // [0:35] is the sub-list for field type_name
+	3,  // 32: com.latenighthack.lockers.common.v1.OwnerAttestation.signature:type_name -> com.latenighthack.lockers.common.v1.Signature
+	3,  // 33: com.latenighthack.lockers.common.v1.SealedPayload.Enclosure.signature:type_name -> com.latenighthack.lockers.common.v1.Signature
+	7,  // 34: com.latenighthack.lockers.common.v1.Locker.SealedLocker.payload:type_name -> com.latenighthack.lockers.common.v1.SealedPayload
+	11, // 35: com.latenighthack.lockers.common.v1.BroadcastTarget.SessionList.session_ids:type_name -> com.latenighthack.lockers.common.v1.SessionId
+	36, // [36:36] is the sub-list for method output_type
+	36, // [36:36] is the sub-list for method input_type
+	36, // [36:36] is the sub-list for extension type_name
+	36, // [36:36] is the sub-list for extension extendee
+	0,  // [0:36] is the sub-list for field type_name
 }
 
 func init() { file_common_v1_model_proto_init() }
@@ -2136,7 +2195,7 @@ func file_common_v1_model_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_common_v1_model_proto_rawDesc), len(file_common_v1_model_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   33,
+			NumMessages:   34,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -837,6 +837,12 @@ func (t *tx) ResolveGroups(req store.ResolveRequest) (store.Resolution, error) {
 		if enforce {
 			q += ` AND EXISTS (SELECT 1 FROM room_members m WHERE m.room_id = s.room_id AND m.session_id = s.session_id)`
 		}
+		if req.OwnerOnlyKeyspace != nil {
+			// Owner-only keyspace: only subscriptions verified for the whole
+			// room or for exactly this keyspace.
+			q += ` AND s.owner_verified = ? AND (s.owner_keyspace IS NULL OR s.owner_keyspace = ?)`
+			args = append(args, true, *req.OwnerOnlyKeyspace)
+		}
 		q += ` ORDER BY s.session_id LIMIT ?`
 		args = append(args, req.MaxRecipients+1)
 		rows, err := t.query(q, args...)

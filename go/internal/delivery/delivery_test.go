@@ -482,3 +482,55 @@ func TestLiveStreamReceivesDeliveredEvent(t *testing.T) {
 		t.Fatalf("live: %v", evs)
 	}
 }
+
+// TestOwnerOnlyEventsReachOnlyVerifiedSubscriptions: with an owner-only
+// policy, resolution at delivery time skips subscriptions whose owner
+// verification does not cover the event's keyspace; open keyspaces reach
+// everyone.
+func TestOwnerOnlyEventsReachOnlyVerifiedSubscriptions(t *testing.T) {
+	e := newEnv(t, false, func(c *delivery.Config) {
+		c.Access = func(_ []byte, keyspace int32) bool { return keyspace == 2 }
+	})
+	room := []byte{1}
+	plain, owner, other := []byte{10}, []byte{11}, []byte{12}
+	e.subscribe(t, room, plain)
+	e.tx(t, func(tx store.Tx) error {
+		for _, s := range []struct {
+			id []byte
+			o  store.OwnerVerification
+		}{{owner, store.OwnerVerification{Verified: true, WholeRoom: true}}, {other, store.OwnerVerification{Verified: true, Keyspace: 3}}} {
+			if _, err := tx.AdmitSession(store.Session{ID: s.id, NextKeyMaterial: make([]byte, 32), AuthorizedPublicKey: []byte{2}}); err != nil {
+				return err
+			}
+			if _, err := tx.ApplyIntent(store.SubscriptionIntent{Session: s.id, Room: room, Revision: 1, Subscribed: true, Owner: s.o}, e.now()); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	commit := func(id byte, keyspace int64) {
+		ev := &commonv1.Event{EventId: &commonv1.EventId{RawValue: []byte{id}}, RoomId: &commonv1.RoomId{RawValue: room},
+			Locker: &commonv1.IdentifiedLocker{Version: 1, LockerId: &commonv1.LockerId{RawValue: []byte{id},
+				Keyspace: &commonv1.LockerKeyspace{Value: keyspace}}}}
+		raw, err := proto.Marshal(ev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.tx(t, func(tx store.Tx) error {
+			_, err := tx.CommitBatch(store.CommitBatch{Room: room, Partition: part, Fence: store.Fence{Partition: part},
+				Actor: store.SystemActor, Events: []store.EventSpec{{ID: []byte{id}, Payload: raw}}, Now: e.now()})
+			return err
+		})
+	}
+	commit(20, 2) // owner-only
+	commit(21, 0) // open
+	e.drain(t)
+	for _, c := range []struct {
+		id   []byte
+		want int
+	}{{plain, 1}, {owner, 2}, {other, 1}} {
+		if got := len(e.inbox(t, c.id)); got != c.want {
+			t.Errorf("session %v: %d inbox rows, want %d", c.id, got, c.want)
+		}
+	}
+}

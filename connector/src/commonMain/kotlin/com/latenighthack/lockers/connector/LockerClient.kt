@@ -606,7 +606,7 @@ class LockerClient(
     fun durableNotifications(consumer: String): Flow<IncomingNotification> =
         stream.durableEvents(consumer).mapNotNull { decodeNotification(it.event) }
 
-    private val roomService = ShardedRoomServiceRpc(rpcClient)
+    private val roomService = ShardedRoomServiceRpc(rpcClient) { stream.readAttestor }
 
     // When routing through a [RoutingRpcClient], a NOT_OWNER + redirect is recorded here so the
     // next write attempt (inside the same repeatWithBackoff loop) re-targets the owning node. With

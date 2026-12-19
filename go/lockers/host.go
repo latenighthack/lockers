@@ -261,6 +261,11 @@ func (h *Host) open(ctx context.Context) error {
 	// Push attaches to the domain store before delivery starts, so every
 	// offline delivery reaches the push policy; its broadcast fans out to live
 	// streams through the session layer's acceptor.
+	// Owner-only access: Config.AccessPolicy plus extension providers.
+	policy := h.accessPolicy()
+	h.room.SetAccessPolicy(policy)
+	h.session.session.SetAccessPolicy(policy)
+	h.session.access = policy
 	if err := h.session.open(runCtx, st, h.cfg, func(st store.Store) error {
 		svc, err := h.attachPush(runCtx, st, h.session.acceptor)
 		if err != nil {

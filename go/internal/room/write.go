@@ -524,6 +524,11 @@ func (s *Service) performChange(ctx context.Context, locks *lockView, verifier *
 		if stored != nil {
 			current = int64(stored.Version)
 		}
+		// Owner-only keyspaces reveal the stored body of a conflict only to a
+		// writer whose signature verifies with the effective lock key.
+		if s.ownerOnly(room.RawValue, id.Keyspace) && !s.ownerSignedWrite(effective, room.RawValue, id, c) {
+			existing = nil
+		}
 		return &roomv1.PostLockerChangeResponse{Result: roomv1.PostLockerChangeResponse_UPDATE_LOCAL_VERSION, Version: current,
 			ExistingLocker: existing, LockState: effectiveState}, nil, nil
 	}
@@ -796,6 +801,11 @@ func (s *Service) deleteLocker(ctx context.Context, req *roomv1.DeleteLockerRequ
 			if stored != nil {
 				current = int64(stored.Version)
 			}
+			// Owner-only keyspaces: the signature was verified above when the
+			// scope is locked; an unlocked one has no owner to reveal it to.
+			if effective == nil && s.ownerOnly(room.RawValue, lid.Keyspace) {
+				existing = nil
+			}
 			out = &roomv1.DeleteLockerResponse{Result: roomv1.DeleteLockerResponse_UPDATE_LOCAL_VERSION, Version: current,
 				ExistingLocker: existing, LockState: state}
 			return nil
@@ -1009,4 +1019,20 @@ func (s *Service) lockMutation(ctx context.Context, room []byte, fn func(*lockVi
 		return status.Error(codes.Internal, "Authority incarnation exhausted")
 	}
 	return storeStatus(err)
+}
+
+// ownerSignedWrite reports whether change c carries a write signature that
+// verifies with the effective lock key (used to decide whether a version
+// conflict in an owner-only keyspace may reveal the stored body).
+func (s *Service) ownerSignedWrite(effective *signing.Lock, room []byte, id signing.LockerID, c *roomv1.PostLockerChangeRequest) bool {
+	enclosure := c.Locker.GetSealed().GetPayload().GetEnclosure()
+	if effective == nil || enclosure == nil {
+		return false
+	}
+	notification, err := notificationOf(c.Notification)
+	if err != nil {
+		return false
+	}
+	return signing.VerifyWrite(effective, room, id, c.ParentVersion, signing.ContentHash(enclosure.InnerPayload),
+		sigOf(c.WriteSignature), notification) == signing.WriteOK
 }

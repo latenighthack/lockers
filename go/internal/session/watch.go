@@ -177,6 +177,10 @@ func (w *watch) replay(ctx context.Context, open *sessionv1.WatchSessionResponse
 				fresh = append(fresh, e)
 			}
 		}
+		fresh, err := w.withholdOwnerOnly(ctx, fresh)
+		if err != nil {
+			return err
+		}
 		if len(fresh) > 0 || open != nil {
 			events, err := w.remember(ctx, fresh)
 			if err != nil {
@@ -217,6 +221,10 @@ func (w *watch) sendLive(ctx context.Context, entries []store.InboxEntry) error 
 		}
 		seen[string(e.Event)] = true
 		fresh = append(fresh, e)
+	}
+	fresh, err := w.withholdOwnerOnly(ctx, fresh)
+	if err != nil {
+		return err
 	}
 	// Bounded frames: at most a page of events and one envelope each.
 	for len(fresh) > 0 {

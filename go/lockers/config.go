@@ -61,6 +61,10 @@ type Config struct {
 	// LockerAgentRegistry.None). ExampleLockerAgent is the illustrative agent.
 	Agents AgentRegistry
 
+	// AccessPolicy, when set, marks keyspaces owner-only (see Access). It is
+	// combined with every registered AccessPolicyProvider extension.
+	AccessPolicy func(room []byte, keyspace int32) Access
+
 	// Cluster, when set, runs this host as a node of a cluster sharing one
 	// PostgreSQL database (see ClusterConfig and docs/go/CLUSTER.md).
 	Cluster *ClusterConfig
