@@ -21,7 +21,8 @@ type GaugeRegistrar interface {
 //
 // Mapping: Inc(name, labels...) is a counter exported as <name>_total;
 // Observe(name, v, labels...) is a summary without quantiles (<name>_count and
-// <name>_sum); GaugeFunc registers a gauge read at scrape time. Names are
+// <name>_sum; a name ending in ".duration" or ".time" gets "_seconds", like a
+// Micrometer Timer); GaugeFunc registers a gauge read at scrape time. Names are
 // sanitized ('.' and other invalid characters become '_'). Labels are
 // key, value pairs; an unpaired trailing key gets an empty value. Output is
 // sorted, so scrapes are deterministic.
@@ -68,6 +69,12 @@ func (p *PrometheusMetrics) Inc(name string, labels ...string) {
 
 func (p *PrometheusMetrics) Observe(name string, value float64, labels ...string) {
 	fam := promName(name)
+	// Micrometer exports a Timer named "x.duration" or "x.time" in base unit
+	// seconds as x_duration_seconds / x_time_seconds. Go reports those
+	// observations in seconds, so match the Kotlin family name.
+	if (strings.HasSuffix(fam, "_duration") || strings.HasSuffix(fam, "_time")) && !strings.HasSuffix(fam, "_seconds") {
+		fam += "_seconds"
+	}
 	ls := promLabels(labels)
 	p.mu.Lock()
 	m := p.sums[fam]
