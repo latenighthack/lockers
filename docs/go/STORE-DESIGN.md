@@ -89,11 +89,14 @@ Common types: identities and payloads are `BLOB` (SQLite) / `BYTEA` (PG). Intege
 dialects compare the same values the suite controls. Booleans are `INTEGER 0/1` / `BOOLEAN`.
 Every table is `WITHOUT ROWID` in SQLite where the primary key is composite.
 
-Migrations are versioned, forward-only files: `go/internal/store/{sqlite,postgres}/migrations/NNNN_name.sql`.
-They are recorded in `lockers_schema_migrations(version BIGINT PRIMARY KEY, name TEXT, applied_at BIGINT)`
-and applied in one transaction each. PG serializes migrators with `pg_advisory_xact_lock(<const>)`.
-Extensions add their own migration streams under their own `component` key:
-`schema_migrations(component TEXT, version BIGINT, PRIMARY KEY(component, version))`.
+Migrations are versioned, forward-only files embedded in the binary:
+`go/internal/store/sqlstore/migrations/{sqlite,postgres}/NNNN_name.sql`. Versions are contiguous
+from 1 and a released file is never edited. Each is applied in its own transaction together with
+its row in `lockers_migrations(extension, version, name, applied_at)` under component `lockers`;
+PG serializes migrators with `pg_advisory_xact_lock(<const>)`. Extensions add their own streams
+under their own component name. Open refuses a database whose recorded version for a component
+is newer than the binary knows (`ErrSchemaNewer`: rolling back between releases is unsupported).
+Tests upgrade from every older version to head and compare the schema with a fresh install.
 
 ### Sessions
 
