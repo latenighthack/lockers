@@ -75,8 +75,9 @@ type Config struct {
 
 // PushAPNSConfig and PushFCMConfig configure the real vendor providers.
 type (
-	PushAPNSConfig = push.APNSConfig
-	PushFCMConfig  = push.FCMConfig
+	PushAPNSConfig    = push.APNSConfig
+	PushFCMConfig     = push.FCMConfig
+	PushWebPushConfig = push.WebPushConfig
 )
 
 // PushConfig mirrors the Kotlin APNS_*, FCM_CREDENTIALS_PATH and push dispatch
@@ -87,6 +88,9 @@ type PushConfig struct {
 	APNS PushAPNSConfig
 	// FCM: FCM_CREDENTIALS_PATH (or CredentialsJSON).
 	FCM PushFCMConfig
+	// WebPush: WEBPUSH_VAPID_PUBLIC_KEY, WEBPUSH_VAPID_PRIVATE_KEY,
+	// WEBPUSH_SUBJECT and WEBPUSH_ENDPOINT_HOSTS (RFC 8030/8291/8292).
+	WebPush PushWebPushConfig
 	// DisableSink turns off the dev sink: backends without a configured real
 	// provider are then unsupported (not advertised, not drained).
 	DisableSink bool
