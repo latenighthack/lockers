@@ -154,6 +154,8 @@ class LockersClient private constructor(
             broadcastCodecs: BroadcastCodecs = BroadcastCodecs.identity(),
             retentionPolicy: ConnectorRetentionPolicy = ConnectorRetentionPolicy(),
             observer: SyncObserver = SyncObserver.NONE,
+            /** Optional owner-read hook for owner-only access policies (Go server); null changes nothing. */
+            readAuthority: RoomReadAuthority? = null,
         ): LockersClient {
             database.open()
             val sessionStore = SessionStoreImpl(keyValueStore, database, retentionPolicy)
@@ -170,10 +172,10 @@ class LockersClient private constructor(
             val clientJob = SupervisorJob(parentContext[Job])
             val ownedContext = parentContext + clientJob
             val stream = Stream(rpcClient, keySource, sessionStore, subscriptionStore, appVersion, telemetry,
-                ownedContext, observer = observer)
+                ownedContext, observer = observer, readAuthority = readAuthority)
             val lockerClient = LockerClient(rpcClient, stream, lockerStore, lockKeySource, codecs, telemetry =
                 telemetry, coroutineContext = ownedContext, broadcastCodecs = broadcastCodecs, observer = observer)
-            val pushRegistrations = PushRegistrationController(rpcClient, pushRegistrationStore, stream.sessionId, telemetry, ownedContext, stream.connection, stream::signSessionRequest)
+            val pushRegistrations = PushRegistrationController(rpcClient, pushRegistrationStore, stream.sessionId, telemetry, ownedContext, stream.connection) { op, session, unsigned -> stream.signSessionRequest(op, session, unsigned) }
             try {
                 lockerClient.start()
                 stream.start()

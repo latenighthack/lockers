@@ -24,6 +24,36 @@ func (x h) events(r store.RoomID, now store.UnixMillis, ids ...string) {
 }
 
 var workTests = []test{
+	{"owner-only events resolve only covering subscriptions", func(t *testing.T, open Opener) {
+		x := newH(t, open)
+		plain, whole, ks2, ks3 := x.session("a"), x.session("b"), x.session("c"), x.session("d")
+		for i, sub := range []struct {
+			s store.SessionID
+			o store.OwnerVerification
+		}{{plain, store.OwnerVerification{}}, {whole, store.OwnerVerification{Verified: true, WholeRoom: true}},
+			{ks2, store.OwnerVerification{Verified: true, Keyspace: 2}}, {ks3, store.OwnerVerification{Verified: true, Keyspace: 3}}} {
+			_, err := x.intent(store.SubscriptionIntent{Session: sub.s, Room: room, Revision: int64(i + 1), Subscribed: true, Owner: sub.o})
+			noErr(t, err)
+		}
+		x.events(room, 0, "e1")
+		cl := x.claim(claimReq("p", 0))[0]
+		resolve := func(ks *int64) string {
+			var res store.Resolution
+			x.must(func(tx store.Tx) error {
+				var err error
+				res, err = tx.ResolveGroups(store.ResolveRequest{Claim: cl, Now: 5, MaxRecipients: 16, OwnerOnlyKeyspace: ks})
+				return err
+			})
+			var got []store.SessionID
+			for _, g := range res.Groups {
+				got = append(got, g.Sessions...)
+			}
+			return fmt.Sprintf("%s", got)
+		}
+		two := int64(2)
+		equal(t, "open keyspace reaches everyone", resolve(nil), "[a b c d]")
+		equal(t, "owner-only keyspace 2", resolve(&two), "[b c]")
+	}},
 	{"per-room ordering", func(t *testing.T, open Opener) {
 		x := newH(t, open)
 		x.events(room, 0, "e1", "e2", "e3")

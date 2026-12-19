@@ -156,3 +156,28 @@ func Eventually(t testing.TB, what string, cond func() bool) {
 		time.Sleep(5 * time.Millisecond)
 	}
 }
+
+// ProofWithNonce is Proof with a caller-chosen nonce, for requests whose
+// other fields (an owner attestation) must bind the nonce before signing.
+func (k Key) ProofWithNonce(t testing.TB, operation string, req proto.Message, issuedAt int64, nonce []byte) *commonv1.SessionProof {
+	t.Helper()
+	wire, err := proto.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr, err := signing.DecodeProofRequest(operation, wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(pr.EncodedRequest)
+	msg := signing.SessionContext(operation, pr.SessionID.Raw, digest[:], issuedAt, nonce)
+	return &commonv1.SessionProof{IssuedAtMs: issuedAt, Nonce: nonce, Signature: &commonv1.Signature{Signature: k.Sign(msg), SigningVersion: 2}}
+}
+
+// OwnerAttestation signs the owner-read preimage of (room, keyspace,
+// session, nonce) with k (keyspace signing.OwnerReadWholeRoom for a
+// whole-room request).
+func (k Key) OwnerAttestation(room []byte, keyspace int32, session, nonce []byte) *commonv1.OwnerAttestation {
+	return &commonv1.OwnerAttestation{Signature: &commonv1.Signature{Signature: k.Sign(signing.OwnerReadContext(room, keyspace, session, nonce)),
+		SigningVersion: 2, PublicKey: &commonv1.Secp256R1Key_PublicKey{RawValue: k.Public()}}}
+}

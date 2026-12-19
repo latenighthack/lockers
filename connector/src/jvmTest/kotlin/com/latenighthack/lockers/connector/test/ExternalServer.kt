@@ -36,6 +36,11 @@ internal fun assumeKotlinServer(reason: String) {
     Assume.assumeTrue("Kotlin-only (needs in-process server internals): $reason", !TestServerMode.isGo)
 }
 
+/** Skips the current test unless it runs against the Go server (`LOCKERS_TEST_SERVER=go`): Go-only server features. */
+internal fun assumeGoServer(reason: String) {
+    Assume.assumeTrue("Go-only server feature: $reason", TestServerMode.isGo)
+}
+
 /** A `lockersd` child process owned by one fixture. */
 internal class ExternalServerProcess private constructor(private val process: Process, val hostPort: String) {
     fun stop() {
@@ -48,7 +53,7 @@ internal class ExternalServerProcess private constructor(private val process: Pr
     }
 
     companion object {
-        fun start(testName: String): ExternalServerProcess {
+        fun start(testName: String, testArgs: List<String> = emptyList()): ExternalServerProcess {
             val repoRoot = File(TestServerMode.value("LOCKERS_REPO_ROOT") ?: "..").absoluteFile
             val bin = TestServerMode.value("LOCKERS_GO_BIN") ?: File(repoRoot, "go/bin/lockersd").path
             require(File(bin).canExecute()) { "Go server binary not found/executable: $bin (set LOCKERS_GO_BIN)" }
@@ -59,7 +64,7 @@ internal class ExternalServerProcess private constructor(private val process: Pr
             val log = File(logDir, "$safe.log")
             val stdoutLog = File(logDir, "$safe.stdout.log")
 
-            val process = ProcessBuilder(listOf(bin, "--listen", "127.0.0.1:0", "--storage", storage) + extra)
+            val process = ProcessBuilder(listOf(bin, "--listen", "127.0.0.1:0", "--storage", storage) + extra + testArgs)
                 .redirectError(ProcessBuilder.Redirect.to(log))
                 .start()
             val listening = CompletableFuture<String>()

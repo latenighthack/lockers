@@ -68,12 +68,23 @@ var (
 	descSignature    = &msgDesc{fields: []fieldDesc{fm(1, descRawValue), f(2, kindBytes), f(3, kindInt32)}}
 	descSessionProof = &msgDesc{fields: []fieldDesc{f(1, kindInt64), f(2, kindBytes), fm(3, descSignature)}}
 	descKeyspace     = &msgDesc{fields: []fieldDesc{f(1, kindInt64)}}
+	descLockerID     = &msgDesc{fields: []fieldDesc{f(1, kindBytes), fm(2, descKeyspace)}}
+	descOwnerAttest  = &msgDesc{fields: []fieldDesc{fm(1, descSignature)}}
 
 	descSubscriptionRequest = &msgDesc{fields: []fieldDesc{fm(20, descSessionProof), fm(1, descRawValue), fm(2, descRawValue),
 		{num: 10, kind: kindMessage, sub: descEmpty, oneof: 1}, {num: 11, kind: kindMessage, sub: descEmpty, oneof: 1},
-		f(3, kindInt64)}}
+		f(3, kindInt64), fm(21, descOwnerAttest)}}
 	descSnapshotRequest = &msgDesc{fields: []fieldDesc{fm(20, descSessionProof), fm(1, descRawValue), fm(2, descRawValue),
-		{num: 3, kind: kindMessage, sub: descKeyspace, repeated: true}, f(10, kindInt32), f(11, kindBytes), f(4, kindInt64)}}
+		{num: 3, kind: kindMessage, sub: descKeyspace, repeated: true}, f(10, kindInt32), f(11, kindBytes), f(4, kindInt64),
+		fm(21, descOwnerAttest)}}
+	// Owner-read unary requests (declaration order of room_service.proto).
+	descGetLockerRequest = &msgDesc{fields: []fieldDesc{fm(1, descRawValue), fm(2, descLockerID), fm(3, descRawValue),
+		fm(4, descSessionProof), fm(5, descOwnerAttest)}}
+	descGetLockersRequest = &msgDesc{fields: []fieldDesc{fm(1, descRawValue),
+		{num: 2, kind: kindMessage, sub: descLockerID, repeated: true}, fm(3, descRawValue), fm(4, descSessionProof),
+		fm(5, descOwnerAttest)}}
+	descGetAllLockersRequest = &msgDesc{fields: []fieldDesc{fm(1, descRawValue), fm(2, descKeyspace), f(10, kindInt32),
+		f(11, kindBytes), fm(12, descRawValue), fm(13, descSessionProof), fm(14, descOwnerAttest)}}
 	descPushRegistration = &msgDesc{fields: []fieldDesc{
 		{num: 1, kind: kindMessage, oneof: 1, sub: &msgDesc{fields: []fieldDesc{f(1, kindBytes), f(2, kindString), f(3, kindBool)}}},
 		{num: 2, kind: kindMessage, oneof: 1, sub: &msgDesc{fields: []fieldDesc{f(1, kindString)}}},
@@ -517,6 +528,9 @@ var proofRequestDescs = map[string]struct {
 	OpRegisterPush:   {descRegisterPushRequest, 1, 20},
 	OpUnregisterPush: {descUnregisterPushRequest, 1, 20},
 	OpDestroy:        {descDestroySessionRequest, 1, 20},
+	OpGetLocker:      {descGetLockerRequest, 3, 4},
+	OpGetLockers:     {descGetLockersRequest, 3, 4},
+	OpGetAllLockers:  {descGetAllLockersRequest, 12, 13},
 }
 
 // DecodeProofRequest decodes the wire bytes of a proof-guarded request

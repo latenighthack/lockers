@@ -49,11 +49,19 @@ type clHarness struct {
 	addrs map[string]string
 	nodes map[string]*clNode
 	order []string
+	// access is every node's Config.AccessPolicy.
+	access func([]byte, int32) Access
 }
 
 func newClHarness(t *testing.T, redisURL string, names ...string) *clHarness {
 	t.Helper()
-	c := &clHarness{t: t, dsn: pgtest.DSN(t), redis: redisURL, addrs: map[string]string{}, nodes: map[string]*clNode{}, order: names}
+	return newClHarnessWith(t, redisURL, nil, names...)
+}
+
+func newClHarnessWith(t *testing.T, redisURL string, access func([]byte, int32) Access, names ...string) *clHarness {
+	t.Helper()
+	c := &clHarness{t: t, dsn: pgtest.DSN(t), redis: redisURL, addrs: map[string]string{}, nodes: map[string]*clNode{}, order: names,
+		access: access}
 	lns := map[string]net.Listener{}
 	for _, n := range names {
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -86,7 +94,7 @@ func (c *clHarness) start(name string, ln net.Listener) *clNode {
 			c.t.Fatal(err)
 		}
 	}
-	h, err := New(Config{Storage: StoragePostgres, DSN: c.dsn, PeerToken: "peer-secret", AdminToken: "admin",
+	h, err := New(Config{Storage: StoragePostgres, DSN: c.dsn, PeerToken: "peer-secret", AdminToken: "admin", AccessPolicy: c.access,
 		Cluster: &ClusterConfig{NodeID: name, Peers: c.peers(), PublicAddr: name + ".public.test:443",
 			LeaseTTL: clTTL, RenewInterval: clRenew, WorkLease: 2 * time.Second, RoomShards: 8, SessionShards: 8, Redis: c.redis}})
 	if err != nil {

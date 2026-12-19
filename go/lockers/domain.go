@@ -2,6 +2,7 @@ package lockers
 
 import (
 	"context"
+	"github.com/latenighthack/lockers/go/internal/access"
 	"sync/atomic"
 
 	"google.golang.org/grpc/codes"
@@ -61,7 +62,9 @@ type sessionLayer struct {
 	gateway  *gateway.Service
 	acceptor *gateway.Acceptor
 	worker   *delivery.Worker
-	cl       *clusterLayer
+	// access is the owner-only policy resolved at Open.
+	access access.Policy
+	cl     *clusterLayer
 }
 
 func newSessionLayer(cfg Config, cl *clusterLayer) *sessionLayer {
@@ -93,7 +96,7 @@ func (l *sessionLayer) open(ctx context.Context, st store.Store, cfg Config, att
 	}
 	l.store.set(st)
 	dc := delivery.Config{Store: st, Clock: schedClock{cfg.Clock}, Acceptor: l.acceptor,
-		Partitions: []string{delivery.StandalonePartition}, Metrics: cfg.Metrics}
+		Partitions: []string{delivery.StandalonePartition}, Metrics: cfg.Metrics, Access: l.access}
 	if l.cl != nil {
 		// Cluster: partitions are assigned by ownership handoff; remote
 		// gateway groups go to peers over the authenticated pool.
