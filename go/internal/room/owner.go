@@ -73,7 +73,9 @@ func (s *Service) policy() access.Policy {
 	return nil
 }
 
-func (s *Service) ownerOnly(room []byte, keyspace int64) bool { return s.policy().OwnerOnly(room, keyspace) }
+func (s *Service) ownerOnly(room []byte, keyspace int64) bool {
+	return s.policy().OwnerOnly(room, keyspace)
+}
 
 // hideFor returns the snapshot filter of a non-owner view (nil when nothing
 // can be hidden).

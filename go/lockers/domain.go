@@ -95,10 +95,8 @@ func (l *sessionLayer) open(ctx context.Context, st store.Store, cfg Config, att
 		}
 	}
 	l.store.set(st)
-	l.worker = delivery.New(delivery.Config{Store: st, Clock: schedClock{cfg.Clock}, Acceptor: l.acceptor,
-		Partitions: []string{delivery.StandalonePartition}, Metrics: cfg.Metrics, Access: l.access})
 	dc := delivery.Config{Store: st, Clock: schedClock{cfg.Clock}, Acceptor: l.acceptor,
-		Partitions: []string{delivery.StandalonePartition}, Metrics: cfg.Metrics}
+		Partitions: []string{delivery.StandalonePartition}, Metrics: cfg.Metrics, Access: l.access}
 	if l.cl != nil {
 		// Cluster: partitions are assigned by ownership handoff; remote
 		// gateway groups go to peers over the authenticated pool.

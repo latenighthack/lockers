@@ -37,7 +37,14 @@ func main() {
 	roomShards := flag.Int("room-shards", 0, "cluster: room shards when seeding the first shard map (default 64)")
 	sessionShards := flag.Int("session-shards", 0, "cluster: session shards when seeding the first shard map (default 64)")
 	metricsListen := flag.String("metrics-listen", "", "Prometheus /metrics listen address (disabled when empty)")
+	ownerOnly := flag.String("owner-only-keyspaces", os.Getenv("LOCKERS_OWNER_ONLY_KEYSPACES"),
+		"comma-separated int32 keyspaces that are owner-only in every room (docs/go/OWNER-ONLY.md)")
 	flag.Parse()
+	policy, err := parseOwnerOnly(*ownerOnly)
+	if err != nil {
+		log.Fatalf("lockersd: %v", err)
+	}
+	accessPolicy = policy
 	installTestHooks()
 	metricsAddr = *metricsListen
 
@@ -74,7 +81,7 @@ func run(listen, privListen string, storage lockers.StorageKind, dsn string, scr
 	}
 	cfg := lockers.Config{
 		Storage: storage, DSN: dsn, ListenAddr: listen, PrivilegedListenAddr: privListen,
-		AdminToken: adminToken, PeerToken: peerToken, Cluster: cl,
+		AdminToken: adminToken, PeerToken: peerToken, Cluster: cl, AccessPolicy: accessPolicy,
 	}
 	stopMetrics, err := serveMetrics(metricsAddr, &cfg)
 	if err != nil {
