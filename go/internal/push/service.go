@@ -426,3 +426,25 @@ func (s *Service) send(ctx context.Context, p Provider, reg *pushv1.PushRegistra
 	}
 	return res
 }
+
+// WakeHint wakes the running worker's partitions matching hint (a
+// sched.Hint, e.g. from the Postgres wake listener). Service is a
+// sched.WakeSink.
+func (s *Service) WakeHint(hint string) {
+	s.mu.Lock()
+	w := s.worker
+	s.mu.Unlock()
+	if w != nil {
+		w.WakeHint(hint)
+	}
+}
+
+// RecoverAll re-reads the durable state of every assigned partition.
+func (s *Service) RecoverAll() {
+	s.mu.Lock()
+	w := s.worker
+	s.mu.Unlock()
+	if w != nil {
+		w.RecoverAll()
+	}
+}

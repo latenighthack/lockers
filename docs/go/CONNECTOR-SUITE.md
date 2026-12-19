@@ -23,6 +23,18 @@ Each fixture runs `lockersd --listen 127.0.0.1:0 --storage $LOCKERS_GO_STORAGE`,
 (then SIGKILL after 5s). stderr goes to `<LOCKERS_GO_LOG_DIR>/<Class.method>.log`, remaining stdout to `….stdout.log`.
 Go-mode runs are never Gradle up-to-date (the binary is not a tracked input).
 
+Storage runs (each fixture gets empty storage):
+
+```sh
+LOCKERS_TEST_SERVER=go LOCKERS_GO_STORAGE=sqlite ./gradlew :connector:jvmTest   # temp DB per lockersd
+LOCKERS_TEST_SERVER=go LOCKERS_GO_STORAGE=postgres \
+  LOCKERS_GO_ARGS="--scratch-db --dsn postgres://postgres@127.0.0.1:PORT/postgres?sslmode=disable" ./gradlew :connector:jvmTest
+```
+
+`lockersd --storage sqlite` without `--dsn` uses a temporary database removed on exit. `--scratch-db` (postgres)
+creates a fresh database next to `--dsn` and drops it on exit; without it every fixture shares one database and
+tests reusing fixed room ids (e.g. `ReviewExpiredRatchetTests`) see each other's state.
+
 Notes for the Go server:
 * Tests that use `server.rpcClient` (the ktbuf extension building `HttpRpcClient(serverUrl)`) work because the unstarted
   `TestServer` object is pointed at the Go port by reflection; its `serverUrl` becomes `0.0.0.0:<port>`, which reaches the
