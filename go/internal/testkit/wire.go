@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	commonv1 "github.com/latenighthack/lockers/go/gen/common/v1"
+	pushv1 "github.com/latenighthack/lockers/go/gen/push/v1"
 	roomv1 "github.com/latenighthack/lockers/go/gen/room/v1"
 	sessionv1 "github.com/latenighthack/lockers/go/gen/session/v1"
 	"github.com/latenighthack/lockers/go/internal/signing"
@@ -204,6 +205,25 @@ func (w *Watch) Ack(ctx context.Context, evs ...*commonv1.Event) error {
 	return w.send(ctx, &sessionv1.WatchSessionRequest{Request: &sessionv1.WatchSessionRequest_Ack_{Ack: &sessionv1.WatchSessionRequest_Ack{Acks: acks}}})
 }
 
+// AckWait acknowledges events and waits up to d for the server's ack
+// confirmation (other frames received meanwhile are dropped).
+func (w *Watch) AckWait(d time.Duration, evs ...*commonv1.Event) error {
+	ctx, cancel := context.WithTimeout(context.Background(), d)
+	defer cancel()
+	if err := w.Ack(ctx, evs...); err != nil {
+		return err
+	}
+	for {
+		m, err := w.next(ctx)
+		if err != nil {
+			return err
+		}
+		if m.GetAck() != nil {
+			return nil
+		}
+	}
+}
+
 // Close drops the connection (the session stays; it goes offline).
 func (w *Watch) Close() {
 	w.stop()
@@ -246,4 +266,21 @@ func PostLocker(ctx context.Context, base string, room, locker []byte, parent in
 		return nil, fmt.Errorf("testkit: PostLockerChanges grpc-status %s", st)
 	}
 	return resp, nil
+}
+
+// RegisterPush registers an FCM push credential (token) for the session at
+// credential revision rev.
+func (s *WireSession) RegisterPush(t testing.TB, ctx context.Context, base, token string, rev int64, now time.Time) error {
+	req := &pushv1.RegisterSessionRequest{SessionId: s.SessionID(), CredentialRevision: rev,
+		Registration: &pushv1.PushRegistration{Backend: &pushv1.PushRegistration_Fcm{Fcm: &pushv1.FcmRegistration{RegistrationToken: token}}}}
+	req.Proof = s.Key.Proof(t, signing.OpRegisterPush, req, now.UnixMilli())
+	resp := &pushv1.RegisterSessionResponse{}
+	st, err := Call(ctx, base, "push.v1.Push", "RegisterSession", req, resp)
+	if err != nil {
+		return err
+	}
+	if st != "0" || resp.Result != pushv1.RegisterSessionResponse_OK {
+		return fmt.Errorf("testkit: RegisterSession grpc-status %s result %v", st, resp.Result)
+	}
+	return nil
 }

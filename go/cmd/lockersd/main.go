@@ -27,6 +27,7 @@ func main() {
 	peerToken := flag.String("peer-token", os.Getenv("LOCKERS_PEER_TOKEN"), "peer credential")
 	metricsListen := flag.String("metrics-listen", "", "Prometheus /metrics listen address (disabled when empty)")
 	flag.Parse()
+	installTestHooks()
 	metricsAddr = *metricsListen
 
 	if err := run(*listen, *privListen, lockers.StorageKind(*storage), *dsn, *scratch, *adminToken, *peerToken); err != nil {

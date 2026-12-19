@@ -559,6 +559,14 @@ over `maxBytes` → `ErrQuota`.
 
 ## 8. Extensions
 
+Implemented surface (`go/lockers/domain_ops.go`): `HostDeps.Domain` (also `HostDeps.Lockers`)
+with `CommitBatch` (client authority, PostLockerChanges semantics), `CommitServerWrites`
+(server-owned rooms: no client signature, refused under an effective client lock),
+`GetLockers`, `ListLockers` and `RoomSeq`. Writes take the extension's `Tx` from
+`HostDeps.DB.InTx`, run under a savepoint (a rejected write leaves the transaction usable),
+check placement and the owner fence inside the commit (`ErrNotOwner` otherwise), and wake
+delivery after the caller commits.
+
 The public `lockers.HostDeps.DB` exposes `InTx` with this `store.Tx`, so Social composes domain ops
 (`CommitBatch`, `ResolveGroups`, `AcceptInboxBatch`, `Ack`, `ClaimDue`) with its own writes in one
 transaction. SQL adapters additionally implement an optional `SQLTx` interface (`ExecContext`,

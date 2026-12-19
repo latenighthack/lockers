@@ -14,6 +14,7 @@ import (
 	"github.com/latenighthack/lockers/go/internal/push"
 	"github.com/latenighthack/lockers/go/internal/store"
 	"github.com/latenighthack/lockers/go/internal/store/postgres"
+	"github.com/latenighthack/lockers/go/internal/testhooks"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -223,6 +224,9 @@ func (h *Host) open(ctx context.Context) error {
 	// Work committed by this process wakes its own workers after commit
 	// (coalesced); on Postgres the listener below carries other nodes' wakes.
 	st.SetOnCommit(h.wakes.wakePartitions)
+	if f := testhooks.AfterCommit; f != nil {
+		st.SetCommitHook(f)
+	}
 	// Retention: one timer, armed only while expiring rows exist.
 	h.expiry = startExpiry(runCtx, st, h.cfg.Clock, h.cfg.Metrics)
 	// Push attaches to the domain store before delivery starts, so every
