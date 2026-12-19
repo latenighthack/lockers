@@ -685,3 +685,19 @@ func (s *Service) replaceOutcome(ctx context.Context, room, op []byte, resp *roo
 		return tx.ReplaceWriteOutcome(store.RoomID(room), store.OpID(op), p.Fence, encoded, now)
 	})
 }
+
+// AssignAgentPartitions hands acquired ownership partitions to the agent
+// worker, which recovers their journaled agent work once (cluster handoff).
+func (s *Service) AssignAgentPartitions(partitions ...string) {
+	if w := s.currentWorker(); w != nil {
+		w.w.Assign(partitions...)
+	}
+}
+
+// ReleaseAgentPartitions stops agent work on partitions this node no longer
+// owns.
+func (s *Service) ReleaseAgentPartitions(partitions ...string) {
+	if w := s.currentWorker(); w != nil {
+		w.w.Release(partitions...)
+	}
+}

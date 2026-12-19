@@ -65,6 +65,10 @@ type Config struct {
 	// combined with every registered AccessPolicyProvider extension.
 	AccessPolicy func(room []byte, keyspace int32) Access
 
+	// Cluster, when set, runs this host as a node of a cluster sharing one
+	// PostgreSQL database (see ClusterConfig and docs/go/CLUSTER.md).
+	Cluster *ClusterConfig
+
 	// MetricsHandler, when set, is served at /metrics on the public handler.
 	MetricsHandler http.Handler
 }

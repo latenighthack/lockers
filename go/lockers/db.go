@@ -47,7 +47,10 @@ func openDB(ctx context.Context, cfg Config) (*hostDB, Dialect, error) {
 			return nil, "", errors.New("lockers: postgres storage requires a DSN")
 		}
 		d = DialectPostgres
-		st, err = postgres.Open(ctx, postgres.Config{DSN: cfg.DSN, Now: cfg.Clock.Now}, store.DefaultConfig())
+		sc := store.DefaultConfig()
+		// A clustered host commits only under a partition fence.
+		sc.AllowUnfenced = cfg.Cluster == nil
+		st, err = postgres.Open(ctx, postgres.Config{DSN: cfg.DSN, Now: cfg.Clock.Now}, sc)
 	default:
 		return nil, "", fmt.Errorf("lockers: unknown storage %q", cfg.Storage)
 	}

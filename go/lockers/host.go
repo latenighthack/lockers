@@ -20,6 +20,8 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
+	roomv1 "github.com/latenighthack/lockers/go/gen/room/v1"
+	"github.com/latenighthack/lockers/go/internal/cluster"
 	"github.com/latenighthack/lockers/go/internal/room"
 )
 
@@ -60,6 +62,7 @@ type Host struct {
 	started []Extension
 
 	listener *postgres.Listener
+	cluster  *clusterLayer
 	wakes    wakeFanout
 	expiry   *expiryRunner
 
@@ -102,19 +105,26 @@ func New(cfg Config) (*Host, error) {
 	h.public = ktbuf.NewServer(opts...)
 	h.privileged = ktbuf.NewServer(append(opts, ktbuf.WithAuthenticator(h.authenticatePrivileged))...)
 
-	h.room = newRoomService(cfg)
-	h.session = newSessionLayer(cfg)
+	if cfg.Cluster != nil {
+		cl, err := newClusterLayer(cfg)
+		if err != nil {
+			return nil, err
+		}
+		h.cluster = cl
+	}
+	h.room = newRoomService(cfg, h.cluster)
+	h.session = newSessionLayer(cfg, h.cluster)
 	h.pushBridge = &pushBridge{}
 	registerPublic(h.public, h.room, h.session, h.pushBridge)
-	registerPrivileged(h.privileged, h.room, h.session, h.pushBridge)
+	registerPrivileged(h.privileged, h.room, h.session, h.pushBridge, h.cluster)
 
 	h.mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	h.mux.HandleFunc("/readyz", func(w http.ResponseWriter, _ *http.Request) {
-		if h.Ready() {
-			_, _ = w.Write([]byte("ok"))
+		if err := h.readiness(); err != nil {
+			http.Error(w, "not ready: "+err.Error(), http.StatusServiceUnavailable)
 			return
 		}
-		http.Error(w, "not ready: storage not open", http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte("ok"))
 	})
 	if cfg.MetricsHandler != nil {
 		h.mux.Handle("/metrics", cfg.MetricsHandler)
@@ -151,6 +161,12 @@ func (h *Host) authenticatePrivileged(ctx context.Context) (context.Context, err
 	}
 	if required == "" || subtle.ConstantTimeCompare([]byte(required), []byte(presented)) != 1 {
 		return ctx, status.Error(codes.Unauthenticated, "Invalid "+what+" credential")
+	}
+	// A credentialed peer's forwarded Room write stops after this hop.
+	if service == roomv1.Room_ServiceDesc.ServiceName {
+		if r, ok := ktbuf.RequestFromContext(ctx); ok && r.URL.Query().Get(cluster.ForwardedParam) == "1" {
+			ctx = room.WithForwarded(ctx)
+		}
 	}
 	return ctx, nil
 }
@@ -221,6 +237,11 @@ func (h *Host) open(ctx context.Context) error {
 	h.sched = newScheduler(runCtx, h.cfg.Clock, h.cfg.Metrics)
 	h.registerGauges()
 	st := db.store()
+	if h.cluster != nil {
+		if err := h.cluster.open(ctx, st, h.cfg.DSN); err != nil {
+			return fmt.Errorf("lockers: cluster: %w", err)
+		}
+	}
 	// Work committed by this process wakes its own workers after commit
 	// (coalesced); on Postgres the listener below carries other nodes' wakes.
 	st.SetOnCommit(h.wakes.wakePartitions)
@@ -259,6 +280,11 @@ func (h *Host) open(ctx context.Context) error {
 	if dialect == DialectPostgres {
 		if err := h.listen(ctx, runCtx); err != nil {
 			return err
+		}
+	}
+	if h.cluster != nil {
+		if err := h.cluster.start(ctx, h); err != nil {
+			return fmt.Errorf("lockers: cluster: %w", err)
 		}
 	}
 	dom := &Domain{h: h}
@@ -310,7 +336,19 @@ func (h *Host) Handler() http.Handler { return h.mux }
 func (h *Host) PrivilegedHandler() http.Handler { return h.privileged }
 
 // Ready reports whether Open completed and Shutdown has not begun.
-func (h *Host) Ready() bool { return h.ready.Load() }
+func (h *Host) Ready() bool { return h.readiness() == nil }
+
+// readiness explains Ready: storage open and, in cluster mode, usable routes
+// and valid authority (cluster.Node.Ready).
+func (h *Host) readiness() error {
+	if !h.ready.Load() {
+		return errors.New("storage not open")
+	}
+	if h.cluster != nil {
+		return h.cluster.ready()
+	}
+	return nil
+}
 
 // Shutdown stops extensions (reverse order), the scheduler and storage.
 func (h *Host) Shutdown(ctx context.Context) error {
@@ -332,6 +370,10 @@ func (h *Host) closeLocked(ctx context.Context) error {
 		}
 	}
 	h.started = nil
+	if h.cluster != nil {
+		// Hand off every partition while the workers still run.
+		h.cluster.stop(ctx)
+	}
 	if h.room != nil {
 		h.room.Stop()
 	}
