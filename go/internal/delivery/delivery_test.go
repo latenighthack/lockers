@@ -33,14 +33,17 @@ type env struct {
 	worker *delivery.Worker
 }
 
-func newEnv(t *testing.T, remote bool) *env {
+func newEnv(t *testing.T, remote bool, opts ...func(*delivery.Config)) *env {
 	t.Helper()
 	e := &env{st: memstore.New(store.DefaultConfig()), clock: sched.NewFakeClock(time.Unix(1_800_000_000, 0)), hub: session.NewHub()}
 	e.acc = &gateway.Acceptor{Hub: e.hub}
 	cfg := delivery.Config{Store: e.st, Clock: e.clock, Acceptor: e.acc, Node: "self", Partitions: []string{part}}
 	if remote {
-		e.remote = &fakeRemote{clients: map[string]*fakeClient{}}
+		e.remote = &fakeRemote{clients: map[string]gateway.Client{}}
 		cfg.Remote = e.remote
+	}
+	for _, o := range opts {
+		o(&cfg)
 	}
 	e.worker = delivery.New(cfg)
 	t.Cleanup(e.worker.Close)
@@ -163,7 +166,7 @@ func decodeEntry(t *testing.T, en store.InboxEntry) *commonv1.Event {
 
 type fakeRemote struct {
 	mu      sync.Mutex
-	clients map[string]*fakeClient
+	clients map[string]gateway.Client
 }
 
 func (r *fakeRemote) Connect(_ context.Context, node, _ string) (gateway.Client, error) {
@@ -176,7 +179,11 @@ func (r *fakeRemote) Connect(_ context.Context, node, _ string) (gateway.Client,
 	return c, nil
 }
 
-func (r *fakeRemote) add(node string, c *fakeClient) { r.mu.Lock(); r.clients[node] = c; r.mu.Unlock() }
+func (r *fakeRemote) add(node string, c gateway.Client) {
+	r.mu.Lock()
+	r.clients[node] = c
+	r.mu.Unlock()
+}
 
 // fakeClient is a peer gateway. With backing set, calls really accept into
 // the shared store (a peer node over the same database).
@@ -289,7 +296,7 @@ func TestGatewayCallsScaleWithNodes(t *testing.T) {
 	e.commit(t, room, []byte{20}, nil)
 	e.drain(t)
 	for _, node := range []string{"a", "b", "c"} {
-		if n := e.remote.clients[node].callCount(); n != 1 {
+		if n := e.remote.clients[node].(*fakeClient).callCount(); n != 1 {
 			t.Fatalf("node %s calls %d", node, n)
 		}
 	}
@@ -354,8 +361,8 @@ func TestInvalidGatewayResultParks(t *testing.T) {
 	}
 }
 
-// An unreachable gateway is a retry, not a loss. Like Kotlin (retryIfPending
-// per claimed intent), each claimed event of the room retries independently.
+// An unreachable gateway is a retry, not a loss. The room's later event
+// waits behind the retried one, unstarted (no attempt counted).
 func TestUnreachableGatewayRetries(t *testing.T) {
 	e := newEnv(t, true)
 	room := []byte{1}
@@ -364,10 +371,11 @@ func TestUnreachableGatewayRetries(t *testing.T) {
 	e.commit(t, room, []byte{20}, nil)
 	e.commit(t, room, []byte{21}, nil)
 	e.drain(t)
-	for _, id := range [][]byte{{20}, {21}} {
-		if w := e.work(t, id); w.State != store.WorkPending || w.Attempts != 1 || w.NotBefore <= e.now() {
-			t.Fatalf("%x: %v %d", id, w.State, w.Attempts)
-		}
+	if w := e.work(t, []byte{20}); w.State != store.WorkPending || w.Attempts != 1 || w.NotBefore <= e.now() {
+		t.Fatalf("head: %v %d", w.State, w.Attempts)
+	}
+	if w := e.work(t, []byte{21}); w.State != store.WorkPending || w.Attempts != 0 || w.LeaseToken != "" {
+		t.Fatalf("follower: %v %d", w.State, w.Attempts)
 	}
 	// The session reconnects locally; the retry delivers both.
 	e.route(t, "self", []byte{10})
