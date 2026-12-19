@@ -291,9 +291,10 @@ func newToken(owner string) string {
 	return owner + ":" + hex.EncodeToString(b[:])
 }
 
-func (t *tx) park(w *workRow, reason string) error {
-	_, err := t.exec(`UPDATE work SET state = 4, parked_reason = ?, lease_owner = '', lease_token = '', lease_until = 0, ready_at = NULL
-		WHERE kind = ? AND work_id = ?`, reason, w.Kind, []byte(w.ID))
+// park moves an item out of its lane; CompletedAt records the park time.
+func (t *tx) park(w *workRow, reason string, now store.UnixMillis) error {
+	_, err := t.exec(`UPDATE work SET state = 4, parked_reason = ?, completed_at = ?, lease_owner = '', lease_token = '', lease_until = 0,
+		ready_at = NULL WHERE kind = ? AND work_id = ?`, reason, int64(now), w.Kind, []byte(w.ID))
 	return err
 }
 
@@ -427,14 +428,14 @@ func (t *tx) claimLane(kind string, laneKey []byte, req store.ClaimRequest, budg
 			}
 			if w.Deadline > 0 && req.Now >= w.Deadline {
 				changed = true
-				if err := t.park(w, "automatic retry deadline exceeded"); err != nil {
+				if err := t.park(w, "automatic retry deadline exceeded", req.Now); err != nil {
 					return nil, false, err
 				}
 				continue
 			}
 			if (w.MaxAttempts > 0 && w.Attempts >= w.MaxAttempts) || w.Attempts == math.MaxInt32 {
 				changed = true
-				if err := t.park(w, "attempts exhausted"); err != nil {
+				if err := t.park(w, "attempts exhausted", req.Now); err != nil {
 					return nil, false, err
 				}
 				continue
@@ -442,7 +443,7 @@ func (t *tx) claimLane(kind string, laneKey []byte, req store.ClaimRequest, budg
 			size := int64(len(w.Payload))
 			if size > budget {
 				changed = true
-				if err := t.park(w, "work exceeds the claim byte budget"); err != nil {
+				if err := t.park(w, "work exceeds the claim byte budget", req.Now); err != nil {
 					return nil, false, err
 				}
 				continue
@@ -581,7 +582,7 @@ func (t *tx) ParkWork(c store.Claim, reason string, now store.UnixMillis) error 
 		if err != nil {
 			return err
 		}
-		if err := t.park(w, reason); err != nil {
+		if err := t.park(w, reason, now); err != nil {
 			return err
 		}
 		return t.recomputeHead(w.Kind, w.laneKey)
@@ -640,7 +641,7 @@ func (t *tx) ReplayParked(kind string, id store.WorkID, now store.UnixMillis, de
 		if err != nil {
 			return err
 		}
-		if _, err := t.exec(`UPDATE work SET state = 1, attempts = 0, not_before = ?, deadline = ?, parked_reason = ''
+		if _, err := t.exec(`UPDATE work SET state = 1, attempts = 0, not_before = ?, deadline = ?, parked_reason = '', completed_at = 0
 			WHERE kind = ? AND work_id = ?`, int64(now), int64(deadline), kind, []byte(id)); err != nil {
 			return err
 		}

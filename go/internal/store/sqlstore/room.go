@@ -333,7 +333,7 @@ func (t *tx) CommitBatch(b store.CommitBatch) (store.CommitResult, error) {
 				specs[i] = store.WorkSpec{Kind: store.KindDelivery, ID: store.WorkID(e.ID), Partition: b.Partition, Lane: b.Room,
 					Room: b.Room, Seq: seq, Payload: e.Payload, Cause: "commit", NotBefore: b.Now, Deadline: deadline}
 			}
-			if err := t.insertLaneWork(specs, b.Now); err != nil {
+			if _, err := t.insertLaneWork(specs, b.Now); err != nil {
 				return err
 			}
 		}
