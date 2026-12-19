@@ -3,6 +3,7 @@ package memstore
 import (
 	"bytes"
 	"slices"
+	"strings"
 
 	"github.com/latenighthack/lockers/go/internal/store"
 )
@@ -30,6 +31,9 @@ func (t *tx) CountWork(q store.WorkCountQuery) (int64, error) {
 			continue
 		}
 		if q.Partition != "" && w.Partition != q.Partition {
+			continue
+		}
+		if q.PartitionPrefix != "" && !strings.HasPrefix(w.Partition, q.PartitionPrefix) {
 			continue
 		}
 		if len(q.Session) > 0 && !bytes.Equal(w.Session, q.Session) {

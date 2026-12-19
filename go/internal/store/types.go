@@ -452,8 +452,8 @@ type WorkItem struct {
 	Cursor       []byte
 	ParkedReason string
 	// LastError is the reason given to the latest RetryWork (non-secret).
-	LastError   string
-	CreatedAt   UnixMillis
+	LastError string
+	CreatedAt UnixMillis
 	// CompletedAt is when the item settled (Done) or was parked (Parked).
 	CompletedAt UnixMillis
 }

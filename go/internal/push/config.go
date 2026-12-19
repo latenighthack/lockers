@@ -3,6 +3,8 @@ package push
 import (
 	"errors"
 	"time"
+
+	"github.com/latenighthack/lockers/go/internal/sched"
 )
 
 // Config tunes the dispatcher. Zero values take the Kotlin defaults
@@ -33,9 +35,9 @@ type Config struct {
 	Providers []Provider
 	// WorkerID identifies this node's leases (default random).
 	WorkerID string
-	Clock    Clock
-	Waker    Waker
-	Metrics  Metrics
+	// Clock drives the push scheduler (sched.Worker timers) and due times.
+	Clock   sched.Clock
+	Metrics Metrics
 	// Authorizer verifies session proofs on RegisterSession/UnregisterSession.
 	// The default verifies against the store's session keys.
 	Authorizer ProofAuthorizer
@@ -43,7 +45,7 @@ type Config struct {
 
 const (
 	maxBackoffShift = 6
-	leaseMillis     = 30_000
+	leaseDuration   = 30 * time.Second
 	heartbeat       = 10 * time.Second
 )
 
@@ -83,9 +85,6 @@ func (c *Config) setDefaults() error {
 	}
 	if c.Clock == nil {
 		return errors.New("push: Clock is required")
-	}
-	if c.Waker == nil {
-		return errors.New("push: Waker is required")
 	}
 	return nil
 }

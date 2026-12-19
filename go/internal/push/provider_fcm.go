@@ -3,7 +3,9 @@ package push
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
 	"net/http"
@@ -76,6 +78,11 @@ func NewFCMProvider(cfg FCMConfig) (*FCMProvider, error) {
 	if json.Unmarshal(raw, &meta) != nil || meta.ProjectID == "" || meta.PrivateKey == "" ||
 		meta.ClientEmail == "" || (meta.Type != "" && meta.Type != "service_account") {
 		return nil, errors.New("push: fcm: credentials must be a service-account key")
+	}
+	if block, _ := pem.Decode([]byte(meta.PrivateKey)); block == nil {
+		return nil, errors.New("push: fcm: service-account private_key is not PEM")
+	} else if _, err := x509.ParsePKCS8PrivateKey(block.Bytes); err != nil {
+		return nil, errors.New("push: fcm: service-account private_key is not PKCS#8")
 	}
 	if meta.TokenURI == "" {
 		meta.TokenURI = "https://oauth2.googleapis.com/token"

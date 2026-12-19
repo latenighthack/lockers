@@ -10,7 +10,9 @@ package store
 type WorkCountQuery struct {
 	Kind      string
 	Partition string
-	Session   SessionID
+	// PartitionPrefix, when set, matches partitions with this prefix.
+	PartitionPrefix string
+	Session         SessionID
 	// States restricts the count; empty counts pending and leased rows (the
 	// undelivered queue). Include WorkParked to count dead letters.
 	States []WorkState

@@ -3,6 +3,7 @@ package push
 import (
 	"context"
 	"errors"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -10,21 +11,22 @@ import (
 
 	commonv1 "github.com/latenighthack/lockers/go/gen/common/v1"
 	pushv1 "github.com/latenighthack/lockers/go/gen/push/v1"
+	"github.com/latenighthack/lockers/go/internal/sched"
 	"github.com/latenighthack/lockers/go/internal/signing"
 	"github.com/latenighthack/lockers/go/internal/store"
 )
 
 // Public is the client-facing Push service (session-proof guarded). Register it
 // on the public surface only.
-func (s *Service) Public() pushv1.PushServer { return publicServer{s} }
+func (s *Service) Public() pushv1.PushServer { return publicServer{s: s} }
 
 // Gateway is the peer-facing PushGateway (SendPush). Register it on the peer
 // (privileged) surface only.
-func (s *Service) Gateway() pushv1.PushGatewayServer { return gatewayServer{s} }
+func (s *Service) Gateway() pushv1.PushGatewayServer { return gatewayServer{s: s} }
 
 // Admin is the operator PushAdmin. Register it on the privileged surface only;
 // the host authenticates the x-admin-token header there.
-func (s *Service) Admin() pushv1.PushAdminServer { return adminServer{s} }
+func (s *Service) Admin() pushv1.PushAdminServer { return adminServer{s: s} }
 
 type publicServer struct {
 	pushv1.UnimplementedPushServer
@@ -128,7 +130,7 @@ func (g gatewayServer) SendPush(ctx context.Context, req *pushv1.SendPushRequest
 	if len(sid) == 0 || req.GetPush() == nil || (len(req.DeliveryId) != 0 && (len(req.DeliveryId) < 16 || len(req.DeliveryId) > 64)) {
 		return fail, nil
 	}
-	var touched map[Backend]int
+	var touched Touched
 	err := g.s.st.InTx(ctx, func(tx store.Tx) (err error) {
 		touched, err = g.s.EnqueueTx(tx, g.s.nowMs(), []store.SessionID{sid}, req.Push, req.DeliveryId, "send-push")
 		return err
@@ -156,15 +158,6 @@ type adminServer struct {
 	s *Service
 }
 
-func backendOfPartition(p string) Backend {
-	for _, b := range Backends {
-		if b.Partition() == p {
-			return b
-		}
-	}
-	return 0
-}
-
 // counts returns queued (pending+leased) and dead-lettered rows per backend,
 // computed on demand from indexed counts (no gauges, no polling).
 func (a adminServer) counts(ctx context.Context) (queued, dead map[Backend]int64, err error) {
@@ -175,11 +168,12 @@ func (a adminServer) counts(ctx context.Context) (queued, dead map[Backend]int64
 			return status.Error(codes.Unimplemented, "store cannot count work")
 		}
 		for _, b := range Backends {
-			q, err := c.CountWork(store.WorkCountQuery{Kind: store.KindPush, Partition: b.Partition()})
+			prefix := b.PartitionPrefix()
+			q, err := c.CountWork(store.WorkCountQuery{Kind: store.KindPush, PartitionPrefix: prefix})
 			if err != nil {
 				return err
 			}
-			d, err := c.CountWork(store.WorkCountQuery{Kind: store.KindPush, Partition: b.Partition(), States: []store.WorkState{store.WorkParked}})
+			d, err := c.CountWork(store.WorkCountQuery{Kind: store.KindPush, PartitionPrefix: prefix, States: []store.WorkState{store.WorkParked}})
 			if err != nil {
 				return err
 			}
@@ -217,10 +211,11 @@ func (a adminServer) DrainQueue(ctx context.Context, _ *pushv1.DrainQueueRequest
 		return nil, adminErr(err)
 	}
 	total, _ := backendCounts(q)
-	if !a.s.cfg.WorkerDisabled {
-		for _, b := range a.s.Supported() {
-			a.s.cfg.Waker.Wake(b.Partition())
-		}
+	a.s.mu.Lock()
+	w := a.s.worker
+	a.s.mu.Unlock()
+	if w != nil {
+		w.RecoverAll() // re-reads durable state of every shard; no polling
 	}
 	return &pushv1.DrainQueueResponse{Drained: total}, nil
 }
@@ -282,15 +277,15 @@ func (a adminServer) selected(ctx context.Context, ids [][]byte) ([]store.WorkID
 
 // forEachParked visits the selected dead letters, or every one in id order in
 // bounded pages, each handled in its own transaction.
-func (a adminServer) forEachParked(ctx context.Context, ids [][]byte, visit func(tx store.Tx, id store.WorkID) (bool, error)) (int64, error) {
+func (a adminServer) forEachParked(ctx context.Context, ids [][]byte, visit func(ctx context.Context, id store.WorkID) (bool, error)) (int64, error) {
 	explicit, err := a.selected(ctx, ids)
 	if err != nil {
 		return 0, err
 	}
 	var n int64
 	handle := func(id store.WorkID) error {
-		var did bool
-		if err := a.s.st.InTx(ctx, func(tx store.Tx) (err error) { did, err = visit(tx, id); return err }); err != nil {
+		did, err := visit(ctx, id)
+		if err != nil {
 			return adminErr(err)
 		}
 		if did {
@@ -327,37 +322,45 @@ func (a adminServer) forEachParked(ctx context.Context, ids [][]byte, visit func
 	}
 }
 
+// noopWaker backs replay when this node runs no worker.
+type noopWaker struct{}
+
+func (noopWaker) Wake(string) {}
+
 func (a adminServer) RetryDeadLetters(ctx context.Context, req *pushv1.RetryDeadLettersRequest) (*pushv1.RetryDeadLettersResponse, error) {
-	window := a.s.cfg.RetryWindow.Milliseconds()
-	touched := map[Backend]int{}
-	n, err := a.forEachParked(ctx, req.PushIds, func(tx store.Tx, id store.WorkID) (bool, error) {
-		it, err := tx.GetWork(store.KindPush, id)
+	window := a.s.cfg.RetryWindow
+	a.s.mu.Lock()
+	var waker sched.Waker = noopWaker{}
+	if a.s.worker != nil {
+		waker = a.s.worker
+	}
+	a.s.mu.Unlock()
+	n, err := a.forEachParked(ctx, req.PushIds, func(ctx context.Context, id store.WorkID) (bool, error) {
+		var it *store.WorkItem
+		err := a.s.st.View(ctx, func(tx store.ReadTx) (err error) { it, err = tx.GetWork(store.KindPush, id); return err })
 		if err != nil || it == nil || it.State != store.WorkParked {
 			return false, err
 		}
-		now := a.s.nowMs()
+		created := time.UnixMilli(int64(it.CreatedAt))
 		// Past the automatic retry window a dead letter needs a new delivery identity.
-		if int64(now-it.CreatedAt) >= window {
+		if a.s.cfg.Clock.Now().Sub(created) >= window {
 			return false, nil
 		}
-		if err := tx.ReplayParked(store.KindPush, id, now, it.CreatedAt+store.UnixMillis(window)); err != nil {
-			return false, err
+		err = sched.ReplayParked(ctx, a.s.st, a.s.cfg.Clock, waker, store.KindPush, id, created.Add(window))
+		if errors.Is(err, store.ErrNotFound) {
+			return false, nil // raced with another operator
 		}
-		touched[backendOfPartition(it.Partition)]++
-		return true, nil
+		return err == nil, err
 	})
 	if err != nil {
 		return nil, err
-	}
-	if wake := a.s.wakeFn(touched); wake != nil {
-		wake()
 	}
 	return &pushv1.RetryDeadLettersResponse{Retried: n}, nil
 }
 
 func (a adminServer) PurgeDeadLetters(ctx context.Context, req *pushv1.PurgeDeadLettersRequest) (*pushv1.PurgeDeadLettersResponse, error) {
-	n, err := a.forEachParked(ctx, req.PushIds, func(tx store.Tx, id store.WorkID) (bool, error) {
-		err := tx.DiscardParked(store.KindPush, id, a.s.nowMs())
+	n, err := a.forEachParked(ctx, req.PushIds, func(ctx context.Context, id store.WorkID) (bool, error) {
+		err := a.s.st.InTx(ctx, func(tx store.Tx) error { return tx.DiscardParked(store.KindPush, id, a.s.nowMs()) })
 		if errors.Is(err, store.ErrNotFound) {
 			return false, nil
 		}

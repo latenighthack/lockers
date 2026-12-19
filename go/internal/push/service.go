@@ -8,18 +8,17 @@ import (
 	"errors"
 	"fmt"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"google.golang.org/protobuf/proto"
 
 	commonv1 "github.com/latenighthack/lockers/go/gen/common/v1"
 	pushv1 "github.com/latenighthack/lockers/go/gen/push/v1"
+	"github.com/latenighthack/lockers/go/internal/sched"
 	"github.com/latenighthack/lockers/go/internal/store"
 )
 
 const (
-	maxClaimLanes   = 64
 	stableIDDomain  = "lockers.push.delivery.v1"
 	randomPushBytes = 32
 	maxReasonBytes  = 512
@@ -32,18 +31,14 @@ type Service struct {
 	cfg       Config
 	st        store.Store
 	providers map[Backend]Provider
-	sems      map[Backend]chan struct{}
-	// saturated records that a drain stopped for lack of capacity, so a
-	// finishing send must re-wake the partition (otherwise it stays quiet).
-	saturated map[Backend]*atomic.Bool
+	drainers  map[Backend]*sched.WorkDrainer
+	worker    *sched.Worker
 
-	mu       sync.Mutex
-	started  bool
-	stopped  bool
-	ctx      context.Context
-	cancel   context.CancelFunc
-	unsub    []func()
-	inflight sync.WaitGroup
+	mu      sync.Mutex
+	started bool
+	stopped bool
+	ctx     context.Context
+	cancel  context.CancelFunc
 }
 
 var _ PushPolicy = (*Service)(nil)
@@ -64,8 +59,7 @@ func New(st store.Store, cfg Config) (*Service, error) {
 		_, _ = rand.Read(b[:])
 		cfg.WorkerID = fmt.Sprintf("push-%x", b)
 	}
-	s := &Service{cfg: cfg, st: st, providers: map[Backend]Provider{}, sems: map[Backend]chan struct{}{},
-		saturated: map[Backend]*atomic.Bool{}}
+	s := &Service{cfg: cfg, st: st, providers: map[Backend]Provider{}, drainers: map[Backend]*sched.WorkDrainer{}}
 	for _, p := range cfg.Providers {
 		if p == nil || !p.Configured() || !p.Backend().valid() {
 			continue
@@ -75,8 +69,10 @@ func New(st store.Store, cfg Config) (*Service, error) {
 			return nil, fmt.Errorf("push: duplicate provider for backend %s", b.Tag())
 		}
 		s.providers[b] = p
-		s.sems[b] = make(chan struct{}, cfg.SendConcurrencyPerBackend)
-		s.saturated[b] = new(atomic.Bool)
+		b2 := b
+		s.drainers[b] = &sched.WorkDrainer{Store: st, Clock: cfg.Clock, Kinds: pushKinds, Owner: cfg.WorkerID,
+			LeaseFor: leaseDuration, PerLane: 1,
+			Handle: func(ctx context.Context, c store.Claim) sched.Outcome { return s.handle(ctx, b2, c) }}
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	return s, nil
@@ -93,31 +89,36 @@ func (s *Service) Supported() []Backend {
 	return out
 }
 
-// Start subscribes the workers and runs one startup drain per backend so work
-// persisted before a restart resumes. After that nothing runs until a wake or a
-// store due time.
-func (s *Service) Start(context.Context) error {
+// Start launches the push worker (a sched.Worker over sched.WorkDrainers) and
+// recovers every shard once from durable state, so work persisted before a
+// restart resumes. After that nothing runs until a wake or a stored due time.
+func (s *Service) Start(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.started || s.stopped {
 		return errors.New("push: service already started or stopped")
 	}
 	s.started = true
-	if s.cfg.WorkerDisabled {
+	if s.cfg.WorkerDisabled || len(s.providers) == 0 {
 		return nil
 	}
+	s.worker = sched.New(sched.Config{
+		Clock: s.cfg.Clock, Drainer: s, Budget: 1, AutoAssign: true,
+		Concurrency: len(s.providers) * s.cfg.SendConcurrencyPerBackend,
+	})
+	s.worker.Start(ctx)
+	var parts []string
 	for _, b := range s.Supported() {
-		b := b
-		s.unsub = append(s.unsub, s.cfg.Waker.Subscribe(b.Partition(), func(context.Context) { s.drain(b) }))
+		for i := 0; i < s.cfg.SendConcurrencyPerBackend; i++ {
+			parts = append(parts, b.Partition(i))
+		}
 	}
-	for _, b := range s.Supported() {
-		s.cfg.Waker.Wake(b.Partition())
-	}
+	s.worker.Assign(parts...)
 	return nil
 }
 
-// Stop stops claiming, cancels in-flight sends (their leases are released for
-// retry) and closes the providers.
+// Stop cancels in-flight sends (their leases expire and are reclaimed, with the
+// store's NextDue reporting the lease), stops the worker and closes providers.
 func (s *Service) Stop(ctx context.Context) error {
 	s.mu.Lock()
 	if s.stopped {
@@ -125,25 +126,27 @@ func (s *Service) Stop(ctx context.Context) error {
 		return nil
 	}
 	s.stopped = true
-	unsub := s.unsub
-	s.unsub = nil
+	w := s.worker
 	s.mu.Unlock()
-	for _, u := range unsub {
-		u()
-	}
 	s.cancel()
-	done := make(chan struct{})
-	go func() { s.inflight.Wait(); close(done) }()
-	var errs []error
-	select {
-	case <-done:
-	case <-ctx.Done():
-		errs = append(errs, ctx.Err())
+	if w != nil {
+		w.Stop()
 	}
+	var errs []error
 	for _, p := range s.providers {
 		errs = append(errs, p.Close())
 	}
 	return errors.Join(errs...)
+}
+
+// Drain implements sched.Drainer, routing a shard partition to its backend's
+// sched.WorkDrainer.
+func (s *Service) Drain(ctx context.Context, partition string, budget int) (bool, *time.Time, error) {
+	b := backendOfPartition(partition)
+	if _, ok := s.providers[b]; !ok {
+		return false, nil, nil
+	}
+	return s.drainers[b].Drain(ctx, partition, budget)
 }
 
 func (s *Service) nowMs() store.UnixMillis { return store.UnixMillis(s.cfg.Clock.Now().UnixMilli()) }
@@ -171,13 +174,13 @@ func stableID(session store.SessionID, backend Backend, deliveryID []byte) []byt
 // and returns the partitions to wake after commit. A non-empty deliveryID makes
 // the push identity stable: replays are no-ops and a different payload under the
 // same identity is store.ErrIdentityReuse. Over-quota is store.ErrQuota.
-func (s *Service) EnqueueTx(tx store.Tx, now store.UnixMillis, sessions []store.SessionID, p *commonv1.Push, deliveryID []byte, cause string) (map[Backend]int, error) {
+func (s *Service) EnqueueTx(tx store.Tx, now store.UnixMillis, sessions []store.SessionID, p *commonv1.Push, deliveryID []byte, cause string) (Touched, error) {
 	payload, err := proto.Marshal(p)
 	if err != nil {
 		return nil, store.Invalid("push payload")
 	}
 	counter, _ := tx.(store.WorkCounter)
-	touched := map[Backend]int{}
+	touched := Touched{}
 	for _, session := range sessions {
 		regs, err := tx.GetPushRegistrations(session)
 		if err != nil {
@@ -210,7 +213,7 @@ func (s *Service) EnqueueTx(tx store.Tx, now store.UnixMillis, sessions []store.
 				}
 			}
 			_, err = tx.EnqueueWork(store.WorkSpec{
-				Kind: store.KindPush, ID: id, Partition: b.Partition(), Session: session, Payload: payload,
+				Kind: store.KindPush, ID: id, Partition: b.Partition(shardOf(session, s.cfg.SendConcurrencyPerBackend)), Session: session, Payload: payload,
 				Cause: cause, NotBefore: now, Deadline: now + store.UnixMillis(s.cfg.RetryWindow.Milliseconds()),
 				MaxAttempts: int32(s.cfg.MaxAttempts), RetainFor: retainFor(stable, s.cfg),
 			}, now)
@@ -218,7 +221,7 @@ func (s *Service) EnqueueTx(tx store.Tx, now store.UnixMillis, sessions []store.
 				return nil, err
 			}
 			if existing == nil {
-				touched[b]++
+				touched.add(s.cfg.SendConcurrencyPerBackend, b, session)
 			}
 		}
 	}
@@ -232,17 +235,42 @@ func retainFor(stable bool, cfg Config) int64 {
 	return cfg.CompletedRetention.Milliseconds()
 }
 
-func (s *Service) wakeFn(touched map[Backend]int) func() {
+// Touched records newly enqueued pushes per partition so the caller can wake
+// the right shards after commit.
+type Touched map[string]touch
+
+type touch struct {
+	b Backend
+	n int
+}
+
+func (t Touched) add(shards int, b Backend, session store.SessionID) {
+	p := b.Partition(shardOf(session, shards))
+	e := t[p]
+	e.b, e.n = b, e.n+1
+	t[p] = e
+}
+
+func (s *Service) wakeFn(touched Touched) func() {
 	if len(touched) == 0 {
 		return nil
 	}
 	return func() {
-		for b, n := range touched {
-			for i := 0; i < n; i++ {
-				s.count("lockers.push.enqueued", b)
+		for p, e := range touched {
+			for i := 0; i < e.n; i++ {
+				s.count("lockers.push.enqueued", e.b)
 			}
-			s.cfg.Waker.Wake(b.Partition())
+			s.wake(p)
 		}
+	}
+}
+
+func (s *Service) wake(partition string) {
+	s.mu.Lock()
+	w := s.worker
+	s.mu.Unlock()
+	if w != nil {
+		w.Wake(partition)
 	}
 }
 
@@ -262,90 +290,97 @@ func (s *Service) OnOfflineDelivery(_ context.Context, tx store.Tx, d OfflineDel
 	return s.wakeFn(touched), nil
 }
 
-// ---------- worker ----------
+// ---------- handler ----------
 
-func (s *Service) drain(b Backend) {
-	if s.ctx.Err() != nil {
-		return
+func reason(r string) string {
+	if len(r) > maxReasonBytes {
+		r = r[:maxReasonBytes]
 	}
-	sem := s.sems[b]
-	sat := s.saturated[b]
-	sat.Store(false)
-	for s.ctx.Err() == nil {
-		free := cap(sem) - len(sem)
-		if free == 0 {
-			sat.Store(true)
-			break
-		}
-		n := min(free, maxClaimLanes)
-		claims, err := s.claim(b, n)
-		if err != nil {
-			// A failed claim is retried by the next wake or the due timer below,
-			// never by a tight loop.
-			s.armAt(b, s.cfg.Clock.Now().Add(250*time.Millisecond))
-			return
-		}
-		for _, c := range claims {
-			sem <- struct{}{}
-			s.inflight.Add(1)
-			go s.run(b, c)
-		}
-		if len(claims) < n {
-			break // nothing more is due
-		}
+	if r == "" {
+		r = "unspecified"
 	}
-	s.arm(b)
+	return r
 }
 
-func (s *Service) claim(b Backend, n int) ([]store.Claim, error) {
-	var claims []store.Claim
-	err := s.st.InTx(s.ctx, func(tx store.Tx) error {
-		var err error
-		claims, err = tx.ClaimDue(store.ClaimRequest{Partition: b.Partition(), Kinds: pushKinds, Owner: s.cfg.WorkerID,
-			Now: s.nowMs(), LeaseFor: leaseMillis, MaxLanes: n, PerLane: 1})
-		return err
-	})
-	return claims, err
-}
-
-// arm schedules one timer for the next stored due time (a retry or a lease left
-// by a dead worker). Due-now work is capacity-bound and continues on completion.
-func (s *Service) arm(b Backend) {
-	var due store.UnixMillis
-	var ok bool
-	err := s.st.View(s.ctx, func(tx store.ReadTx) (err error) {
-		due, ok, err = tx.NextDue(b.Partition(), pushKinds)
+// handle is the sched.WorkHandler for one claimed push. It runs the provider
+// call outside any transaction and decides: Complete, Retry (a concrete stored
+// due time), Park (dead letter) or Abandon (shutdown; the lease expires and the
+// store's NextDue re-arms it).
+func (s *Service) handle(ctx context.Context, b Backend, c store.Claim) sched.Outcome {
+	item := c.Item
+	provider := s.providers[b]
+	done := sched.Outcome{Action: sched.Complete}
+	if len(item.Session) == 0 || provider == nil {
+		return done
+	}
+	var regBytes []byte
+	err := s.st.View(ctx, func(tx store.ReadTx) error {
+		regs, err := tx.GetPushRegistrations(item.Session)
+		for _, r := range regs {
+			if Backend(r.Backend) == b {
+				regBytes = r.Registration
+			}
+		}
 		return err
 	})
 	if err != nil {
-		s.armAt(b, s.cfg.Clock.Now().Add(250*time.Millisecond))
-		return
+		return s.failed(ctx, b, c, "store unavailable")
 	}
-	if ok && due > s.nowMs() {
-		s.cfg.Waker.Schedule(b.Partition(), time.UnixMilli(int64(due)))
+	reg := new(pushv1.PushRegistration)
+	if regBytes == nil || proto.Unmarshal(regBytes, reg) != nil || BackendOf(reg) != b {
+		return done // no credential (unregistered, invalidated, undecodable): drop
 	}
-}
+	push := new(commonv1.Push)
+	if proto.Unmarshal(item.Payload, push) != nil {
+		s.count("lockers.push.deadlettered", b)
+		return sched.Outcome{Action: sched.Park, Reason: "undecodable push payload"}
+	}
 
-func (s *Service) armAt(b Backend, at time.Time) {
-	if s.ctx.Err() == nil {
-		s.cfg.Waker.Schedule(b.Partition(), at)
-	}
-}
-
-func (s *Service) run(b Backend, c store.Claim) {
-	defer s.inflight.Done()
-	defer func() {
-		<-s.sems[b]
-		if s.saturated[b].Load() && s.ctx.Err() == nil {
-			s.cfg.Waker.Wake(b.Partition())
-		}
-	}()
-	ctx, cancel := context.WithCancel(s.ctx)
-	defer cancel()
+	hbCtx, cancel := context.WithCancel(ctx)
 	stop := make(chan struct{})
-	defer close(stop)
-	go s.heartbeat(ctx, cancel, c, stop)
-	s.process(ctx, b, c)
+	go s.heartbeat(hbCtx, cancel, c, stop)
+	res := s.send(hbCtx, provider, reg, push, b)
+	close(stop)
+	cancel()
+
+	switch res.Kind {
+	case Accepted:
+		s.count("lockers.push.sent", b)
+		return done
+	case Rejected:
+		s.count("lockers.push.rejected", b)
+		if res.TokenInvalid {
+			// Drop the credential only if it is still the one that failed.
+			ictx := context.WithoutCancel(ctx)
+			if err := s.st.InTx(ictx, func(tx store.Tx) error {
+				_, err := tx.InvalidatePushCredential(item.Session, int32(b), regBytes)
+				return err
+			}); err != nil {
+				return s.failed(ctx, b, c, "store unavailable")
+			}
+			return done
+		}
+		s.count("lockers.push.deadlettered", b)
+		return sched.Outcome{Action: sched.Park, Reason: reason(res.Reason)}
+	}
+	s.count("lockers.push.failed", b)
+	return s.failed(ctx, b, c, res.Reason)
+}
+
+// failed applies the persisted retry budget. The store counts the attempt at
+// claim, so the n-th failure parks when n >= MaxAttempts, else retries at
+// now + min(base*2^(n-1), max).
+func (s *Service) failed(ctx context.Context, b Backend, c store.Claim, why string) sched.Outcome {
+	if ctx.Err() != nil {
+		return sched.Outcome{Action: sched.Abandon}
+	}
+	attempt := int(c.Item.Attempts)
+	if attempt >= s.cfg.MaxAttempts {
+		s.count("lockers.push.deadlettered", b)
+		return sched.Outcome{Action: sched.Park, Reason: reason(why)}
+	}
+	s.count("lockers.push.retried", b)
+	return sched.Outcome{Action: sched.Retry, At: s.cfg.Clock.Now().Add(s.cfg.backoff(attempt - 1)), Reason: reason(why)}
 }
 
 // heartbeat renews the lease while a send is in flight (only then; an idle
@@ -360,86 +395,12 @@ func (s *Service) heartbeat(ctx context.Context, cancel context.CancelFunc, c st
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			err := s.st.InTx(ctx, func(tx store.Tx) error { return tx.RenewWork(c, s.nowMs(), leaseMillis) })
+			err := s.st.InTx(ctx, func(tx store.Tx) error { return tx.RenewWork(c, s.nowMs(), leaseDuration.Milliseconds()) })
 			if errors.Is(err, store.ErrLeaseLost) {
 				cancel() // another node owns it now
 				return
 			}
 		}
-	}
-}
-
-func reason(r string) string {
-	if len(r) > maxReasonBytes {
-		r = r[:maxReasonBytes]
-	}
-	if r == "" {
-		r = "unspecified"
-	}
-	return r
-}
-
-func (s *Service) process(ctx context.Context, b Backend, c store.Claim) {
-	item := c.Item
-	provider := s.providers[b]
-	if len(item.Session) == 0 || provider == nil {
-		s.settle(b, c, func(tx store.Tx) error { return tx.CompleteWork(c, s.nowMs()) })
-		return
-	}
-	var reg *pushv1.PushRegistration
-	var regBytes []byte
-	err := s.st.View(ctx, func(tx store.ReadTx) error {
-		regs, err := tx.GetPushRegistrations(item.Session)
-		for _, r := range regs {
-			if Backend(r.Backend) == b {
-				regBytes = r.Registration
-			}
-		}
-		return err
-	})
-	if err != nil {
-		s.retryOrPark(b, c, "store unavailable")
-		return
-	}
-	if regBytes != nil {
-		reg = new(pushv1.PushRegistration)
-		if proto.Unmarshal(regBytes, reg) != nil {
-			reg = nil
-		}
-	}
-	if reg == nil || BackendOf(reg) != b {
-		// No credential (unregistered, invalidated or undecodable): drop.
-		s.settle(b, c, func(tx store.Tx) error { return tx.CompleteWork(c, s.nowMs()) })
-		return
-	}
-	push := new(commonv1.Push)
-	if proto.Unmarshal(item.Payload, push) != nil {
-		s.settle(b, c, func(tx store.Tx) error { return tx.ParkWork(c, "undecodable push payload", s.nowMs()) })
-		s.count("lockers.push.deadlettered", b)
-		return
-	}
-
-	res := s.send(ctx, provider, reg, push, b)
-	switch res.Kind {
-	case Accepted:
-		if s.settle(b, c, func(tx store.Tx) error { return tx.CompleteWork(c, s.nowMs()) }) {
-			s.count("lockers.push.sent", b)
-		}
-	case Rejected:
-		s.count("lockers.push.rejected", b)
-		if res.TokenInvalid {
-			s.settle(b, c, func(tx store.Tx) error {
-				if _, err := tx.InvalidatePushCredential(item.Session, int32(b), regBytes); err != nil {
-					return err
-				}
-				return tx.CompleteWork(c, s.nowMs())
-			})
-		} else {
-			s.deadLetter(b, c, res.Reason)
-		}
-	default:
-		s.count("lockers.push.failed", b)
-		s.retryOrPark(b, c, res.Reason)
 	}
 }
 
@@ -464,43 +425,4 @@ func (s *Service) send(ctx context.Context, p Provider, reg *pushv1.PushRegistra
 		res.Reason = "Provider send deadline exceeded"
 	}
 	return res
-}
-
-func (s *Service) deadLetter(b Backend, c store.Claim, why string) {
-	if s.settle(b, c, func(tx store.Tx) error { return tx.ParkWork(c, reason(why), s.nowMs()) }) {
-		s.count("lockers.push.deadlettered", b)
-	}
-}
-
-// retryOrPark applies the persisted retry budget: the store counts the attempt
-// at claim, so the n-th failure parks when n >= MaxAttempts, else retries at
-// now + min(base*2^(n-1), max) as a concrete stored due time.
-func (s *Service) retryOrPark(b Backend, c store.Claim, why string) {
-	attempt := int(c.Item.Attempts)
-	if s.ctx.Err() != nil {
-		// Shutting down: hand the lease back for an immediate retry.
-		s.settle(b, c, func(tx store.Tx) error { return tx.RetryWork(c, s.nowMs(), "worker stopped") })
-		return
-	}
-	if attempt >= s.cfg.MaxAttempts {
-		s.deadLetter(b, c, why)
-		return
-	}
-	at := s.nowMs() + store.UnixMillis(s.cfg.backoff(attempt-1).Milliseconds())
-	if s.settle(b, c, func(tx store.Tx) error { return tx.RetryWork(c, at, reason(why)) }) {
-		s.count("lockers.push.retried", b)
-		s.cfg.Waker.Schedule(b.Partition(), time.UnixMilli(int64(at)))
-	}
-}
-
-// settle runs a state transition under the claim's lease token; a lost lease
-// (reclaimed after expiry) is not an error, it just means someone else owns the row.
-func (s *Service) settle(_ Backend, _ store.Claim, f func(store.Tx) error) bool {
-	ctx := s.ctx
-	if ctx.Err() != nil { // finishing during shutdown must still persist the outcome
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-	}
-	return s.st.InTx(ctx, f) == nil
 }

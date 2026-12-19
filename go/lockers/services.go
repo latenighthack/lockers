@@ -22,18 +22,8 @@ type (
 	gatewayService struct {
 		sessionv1.UnimplementedSessionGatewayServer
 	}
-	pushService      struct{ pushv1.UnimplementedPushServer }
-	pushAdminService struct {
-		pushv1.UnimplementedPushAdminServer
-	}
-	pushGwService struct {
-		pushv1.UnimplementedPushGatewayServer
-	}
 	clusterService struct {
 		clusterv1.UnimplementedClusterServer
-	}
-	broadcastService struct {
-		broadcastv1.UnimplementedBroadcastAdminServer
 	}
 )
 
@@ -72,19 +62,19 @@ func (r *roomService) Capabilities(context.Context, *roomv1.CapabilitiesRequest)
 }
 
 // registerPublic mounts Kotlin's clientServices: Session, Room, Push.
-func registerPublic(s grpc.ServiceRegistrar, room *roomService) {
+func registerPublic(s grpc.ServiceRegistrar, room *roomService, pb *pushBridge) {
 	sessionv1.RegisterSessionServer(s, sessionService{})
 	roomv1.RegisterRoomServer(s, room)
-	pushv1.RegisterPushServer(s, pushService{})
+	pushv1.RegisterPushServer(s, pb)
 }
 
 // registerPrivileged mounts Kotlin's adminServices and peerServices.
-func registerPrivileged(s grpc.ServiceRegistrar, room *roomService) {
-	pushv1.RegisterPushAdminServer(s, pushAdminService{})
-	broadcastv1.RegisterBroadcastAdminServer(s, broadcastService{})
+func registerPrivileged(s grpc.ServiceRegistrar, room *roomService, pb *pushBridge) {
+	pushv1.RegisterPushAdminServer(s, pb)
+	broadcastv1.RegisterBroadcastAdminServer(s, pb)
 	clusterv1.RegisterClusterServer(s, clusterService{})
 	sessionv1.RegisterSessionGatewayServer(s, gatewayService{})
-	pushv1.RegisterPushGatewayServer(s, pushGwService{})
+	pushv1.RegisterPushGatewayServer(s, pb)
 	roomv1.RegisterRoomServer(s, room)
 }
 

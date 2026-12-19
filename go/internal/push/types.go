@@ -2,7 +2,9 @@ package push
 
 import (
 	"context"
-	"time"
+	"hash/fnv"
+	"strconv"
+	"strings"
 
 	commonv1 "github.com/latenighthack/lockers/go/gen/common/v1"
 	pushv1 "github.com/latenighthack/lockers/go/gen/push/v1"
@@ -38,10 +40,40 @@ func (b Backend) Tag() string {
 // Proto returns the wire enum.
 func (b Backend) Proto() pushv1.PushBackend { return pushv1.PushBackend(b) }
 
-// Partition is the scheduler / store partition carrying this backend's work.
-func (b Backend) Partition() string { return partitionPrefix + b.Tag() }
+// Partition is the scheduler / store partition for one shard of this backend.
+// A backend's work spreads over Config.SendConcurrencyPerBackend shards by
+// session; each shard drains one send at a time, so the shard count is the
+// per-backend send concurrency.
+func (b Backend) Partition(shard int) string {
+	return partitionPrefix + b.Tag() + "/" + strconv.Itoa(shard)
+}
+
+// PartitionPrefix matches every shard partition of the backend.
+func (b Backend) PartitionPrefix() string { return partitionPrefix + b.Tag() + "/" }
 
 const partitionPrefix = "push/"
+
+// backendOfPartition parses "push/<tag>/<shard>".
+func backendOfPartition(p string) Backend {
+	rest, ok := strings.CutPrefix(p, partitionPrefix)
+	if !ok {
+		return 0
+	}
+	tag, _, _ := strings.Cut(rest, "/")
+	for _, b := range Backends {
+		if b.Tag() == tag {
+			return b
+		}
+	}
+	return 0
+}
+
+// shardOf spreads sessions over n shards.
+func shardOf(session []byte, n int) int {
+	h := fnv.New32a()
+	h.Write(session)
+	return int(h.Sum32() % uint32(n))
+}
 
 // BackendOf returns the backend a registration carries, or 0 if its oneof is unset.
 func BackendOf(r *pushv1.PushRegistration) Backend {
@@ -91,16 +123,6 @@ type Provider interface {
 	// VapidPublicKey is the web-push application server key (nil otherwise).
 	VapidPublicKey() []byte
 	Close() error
-}
-
-// Clock is the host clock.
-type Clock interface{ Now() time.Time }
-
-// Waker is the host's WorkScheduler subset.
-type Waker interface {
-	Schedule(partition string, due time.Time)
-	Wake(partition string)
-	Subscribe(partition string, fn func(ctx context.Context)) (cancel func())
 }
 
 // Metrics is the host metrics sink. Never put session ids in labels.
