@@ -4,10 +4,10 @@ package lockerstest
 import (
 	"context"
 	"net/http/httptest"
-	"sync"
 	"testing"
 	"time"
 
+	"github.com/latenighthack/lockers/go/internal/sched"
 	"github.com/latenighthack/lockers/go/lockers"
 )
 
@@ -68,81 +68,28 @@ func Start(t testing.TB, opts ...Option) *Server {
 	return &Server{URL: pub.URL, PrivilegedURL: priv.URL, Host: host, Clock: clock, AdminToken: cfg.AdminToken, PeerToken: cfg.PeerToken}
 }
 
-// FakeClock is a manually advanced lockers.Clock.
-type FakeClock struct {
-	mu     sync.Mutex
-	now    time.Time
-	timers []*fakeTimer
-}
+// FakeClock is a manually advanced lockers.Clock. It wraps the scheduler's
+// deterministic fake (internal/sched.FakeClock): timers fire only inside
+// Advance, in due order, on the calling goroutine.
+type FakeClock struct{ c *sched.FakeClock }
 
-type fakeTimer struct {
-	c       *FakeClock
-	due     time.Time
-	f       func()
-	stopped bool
-	fired   bool
-}
+func NewFakeClock(start time.Time) *FakeClock { return &FakeClock{c: sched.NewFakeClock(start)} }
 
-func NewFakeClock(start time.Time) *FakeClock { return &FakeClock{now: start} }
+func (c *FakeClock) Now() time.Time { return c.c.Now() }
 
-func (c *FakeClock) Now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.now
-}
-
-func (c *FakeClock) AfterFunc(d time.Duration, f func()) lockers.Timer {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	t := &fakeTimer{c: c, due: c.now.Add(d), f: f}
-	c.timers = append(c.timers, t)
-	return t
-}
+func (c *FakeClock) AfterFunc(d time.Duration, f func()) lockers.Timer { return c.c.AfterFunc(d, f) }
 
 // Pending reports armed, unfired timers (idle-silence assertions).
-func (c *FakeClock) Pending() int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	n := 0
-	for _, t := range c.timers {
-		if !t.stopped && !t.fired {
-			n++
-		}
-	}
-	return n
-}
+func (c *FakeClock) Pending() int { return c.c.Pending() }
 
 // Advance moves time forward, firing due timers in order on the calling goroutine.
-func (c *FakeClock) Advance(d time.Duration) {
-	c.mu.Lock()
-	target := c.now.Add(d)
-	c.mu.Unlock()
-	for {
-		c.mu.Lock()
-		var next *fakeTimer
-		for _, t := range c.timers {
-			if !t.stopped && !t.fired && !t.due.After(target) && (next == nil || t.due.Before(next.due)) {
-				next = t
-			}
-		}
-		if next == nil {
-			c.now = target
-			c.mu.Unlock()
-			return
-		}
-		next.fired = true
-		if next.due.After(c.now) {
-			c.now = next.due
-		}
-		c.mu.Unlock()
-		next.f()
-	}
-}
+func (c *FakeClock) Advance(d time.Duration) { c.c.Advance(d) }
 
-func (t *fakeTimer) Stop() bool {
-	t.c.mu.Lock()
-	defer t.c.mu.Unlock()
-	was := !t.stopped && !t.fired
-	t.stopped = true
-	return was
-}
+// AdvanceTo moves time to t (never backwards), firing due timers.
+func (c *FakeClock) AdvanceTo(t time.Time) { c.c.AdvanceTo(t) }
+
+// NextDeadline is the earliest pending timer's due time.
+func (c *FakeClock) NextDeadline() (time.Time, bool) { return c.c.NextDeadline() }
+
+// Fired counts timers that have fired.
+func (c *FakeClock) Fired() int { return c.c.Fired() }
