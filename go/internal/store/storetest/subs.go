@@ -30,6 +30,35 @@ func (x h) subscribers(r store.RoomID) []string {
 }
 
 var subscriptionTests = []test{
+	{"subscription owner verification", func(t *testing.T, open Opener) {
+		x := newH(t, open)
+		s := x.session("s")
+		owner := func() store.OwnerVerification {
+			var o store.OwnerVerification
+			x.view(func(tx store.ReadTx) error {
+				subs, err := tx.ListSubscriptions(s)
+				if len(subs) == 1 {
+					o = subs[0].Owner
+				}
+				return err
+			})
+			return o
+		}
+		_, err := x.intent(store.SubscriptionIntent{Session: s, Room: room, Revision: 1, Subscribed: true,
+			Owner: store.OwnerVerification{Verified: true, Keyspace: 7}})
+		noErr(t, err)
+		equal(t, "keyspace verified", owner(), store.OwnerVerification{Verified: true, Keyspace: 7})
+		_, err = x.intent(store.SubscriptionIntent{Session: s, Room: room, Revision: 2, Subscribed: true,
+			Owner: store.OwnerVerification{Verified: true, WholeRoom: true, Keyspace: 3}})
+		noErr(t, err)
+		equal(t, "re-subscribe upgrades to whole room", owner(), store.OwnerVerification{Verified: true, WholeRoom: true})
+		_, err = x.intent(store.SubscriptionIntent{Session: s, Room: room, Revision: 1, Subscribed: true})
+		noErr(t, err)
+		equal(t, "stale intent keeps verification", owner(), store.OwnerVerification{Verified: true, WholeRoom: true})
+		_, err = x.intent(store.SubscriptionIntent{Session: s, Room: room, Revision: 2, Subscribed: true})
+		noErr(t, err)
+		equal(t, "unverified re-subscribe downgrades", owner(), store.OwnerVerification{})
+	}},
 	{"intent revisions", func(t *testing.T, open Opener) {
 		x := newH(t, open)
 		s := x.session("s")

@@ -652,8 +652,10 @@ type SubscriptionRequest struct {
 	Kind isSubscriptionRequest_Kind `protobuf_oneof:"kind"`
 	// Monotonic durable intent generation, signed by the session proof.
 	IntentRevision int64 `protobuf:"varint,3,opt,name=intent_revision,json=intentRevision,proto3" json:"intent_revision,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Optional whole-room owner attestation (owner-only access policies).
+	OwnerAttestation *v1.OwnerAttestation `protobuf:"bytes,21,opt,name=owner_attestation,json=ownerAttestation,proto3" json:"owner_attestation,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *SubscriptionRequest) Reset() {
@@ -737,6 +739,13 @@ func (x *SubscriptionRequest) GetIntentRevision() int64 {
 		return x.IntentRevision
 	}
 	return 0
+}
+
+func (x *SubscriptionRequest) GetOwnerAttestation() *v1.OwnerAttestation {
+	if x != nil {
+		return x.OwnerAttestation
+	}
+	return nil
 }
 
 type isSubscriptionRequest_Kind interface {
@@ -1458,10 +1467,15 @@ type GetAllLockersRequest struct {
 	Keyspace *v1.LockerKeyspace     `protobuf:"bytes,2,opt,name=keyspace,proto3" json:"keyspace,omitempty"`
 	// 0 preserves the complete legacy response; oversized legacy reads fail explicitly.
 	// Positive sizes select immutable leased snapshot pages (maximum 64 items).
-	PageSize      int32  `protobuf:"varint,10,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
-	PageToken     []byte `protobuf:"bytes,11,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	PageSize  int32  `protobuf:"varint,10,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	PageToken []byte `protobuf:"bytes,11,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	// Optional owner read proof (owner-only access policies): the session, its
+	// proof (operation "get-all-lockers") and the attestation bound to its nonce.
+	SessionId        *v1.SessionId        `protobuf:"bytes,12,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Proof            *v1.SessionProof     `protobuf:"bytes,13,opt,name=proof,proto3" json:"proof,omitempty"`
+	OwnerAttestation *v1.OwnerAttestation `protobuf:"bytes,14,opt,name=owner_attestation,json=ownerAttestation,proto3" json:"owner_attestation,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *GetAllLockersRequest) Reset() {
@@ -1518,6 +1532,27 @@ func (x *GetAllLockersRequest) GetPageSize() int32 {
 func (x *GetAllLockersRequest) GetPageToken() []byte {
 	if x != nil {
 		return x.PageToken
+	}
+	return nil
+}
+
+func (x *GetAllLockersRequest) GetSessionId() *v1.SessionId {
+	if x != nil {
+		return x.SessionId
+	}
+	return nil
+}
+
+func (x *GetAllLockersRequest) GetProof() *v1.SessionProof {
+	if x != nil {
+		return x.Proof
+	}
+	return nil
+}
+
+func (x *GetAllLockersRequest) GetOwnerAttestation() *v1.OwnerAttestation {
+	if x != nil {
+		return x.OwnerAttestation
 	}
 	return nil
 }
@@ -1591,11 +1626,16 @@ func (x *GetAllLockersResponse) GetNextPageToken() []byte {
 }
 
 type GetLockerRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	RoomId        *v1.RoomId             `protobuf:"bytes,1,opt,name=room_id,json=roomId,proto3" json:"room_id,omitempty"`
-	LockerId      *v1.LockerId           `protobuf:"bytes,2,opt,name=locker_id,json=lockerId,proto3" json:"locker_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	RoomId   *v1.RoomId             `protobuf:"bytes,1,opt,name=room_id,json=roomId,proto3" json:"room_id,omitempty"`
+	LockerId *v1.LockerId           `protobuf:"bytes,2,opt,name=locker_id,json=lockerId,proto3" json:"locker_id,omitempty"`
+	// Optional owner read proof (owner-only access policies): the session, its
+	// proof (operation "get-locker") and the attestation bound to its nonce.
+	SessionId        *v1.SessionId        `protobuf:"bytes,3,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Proof            *v1.SessionProof     `protobuf:"bytes,4,opt,name=proof,proto3" json:"proof,omitempty"`
+	OwnerAttestation *v1.OwnerAttestation `protobuf:"bytes,5,opt,name=owner_attestation,json=ownerAttestation,proto3" json:"owner_attestation,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *GetLockerRequest) Reset() {
@@ -1638,6 +1678,27 @@ func (x *GetLockerRequest) GetRoomId() *v1.RoomId {
 func (x *GetLockerRequest) GetLockerId() *v1.LockerId {
 	if x != nil {
 		return x.LockerId
+	}
+	return nil
+}
+
+func (x *GetLockerRequest) GetSessionId() *v1.SessionId {
+	if x != nil {
+		return x.SessionId
+	}
+	return nil
+}
+
+func (x *GetLockerRequest) GetProof() *v1.SessionProof {
+	if x != nil {
+		return x.Proof
+	}
+	return nil
+}
+
+func (x *GetLockerRequest) GetOwnerAttestation() *v1.OwnerAttestation {
+	if x != nil {
+		return x.OwnerAttestation
 	}
 	return nil
 }
@@ -1864,8 +1925,11 @@ type SubscribeAndSnapshotRequest struct {
 	PageToken []byte                 `protobuf:"bytes,11,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
 	// The same subscription intent generation is used on every snapshot page.
 	IntentRevision int64 `protobuf:"varint,4,opt,name=intent_revision,json=intentRevision,proto3" json:"intent_revision,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Optional owner attestation (owner-only access policies) for the request's
+	// scope: its single keyspace, or the whole room.
+	OwnerAttestation *v1.OwnerAttestation `protobuf:"bytes,21,opt,name=owner_attestation,json=ownerAttestation,proto3" json:"owner_attestation,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *SubscribeAndSnapshotRequest) Reset() {
@@ -1947,6 +2011,13 @@ func (x *SubscribeAndSnapshotRequest) GetIntentRevision() int64 {
 	return 0
 }
 
+func (x *SubscribeAndSnapshotRequest) GetOwnerAttestation() *v1.OwnerAttestation {
+	if x != nil {
+		return x.OwnerAttestation
+	}
+	return nil
+}
+
 type SubscribeAndSnapshotResponse struct {
 	state           protoimpl.MessageState      `protogen:"open.v1"`
 	Result          SubscriptionResponse_Result `protobuf:"varint,1,opt,name=result,proto3,enum=com.latenighthack.lockers.room.v1.SubscriptionResponse_Result" json:"result,omitempty"`
@@ -2024,11 +2095,16 @@ func (x *SubscribeAndSnapshotResponse) GetCurrentRevision() int64 {
 }
 
 type GetLockersRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	RoomId        *v1.RoomId             `protobuf:"bytes,1,opt,name=room_id,json=roomId,proto3" json:"room_id,omitempty"`
-	LockerIds     []*v1.LockerId         `protobuf:"bytes,2,rep,name=locker_ids,json=lockerIds,proto3" json:"locker_ids,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	RoomId    *v1.RoomId             `protobuf:"bytes,1,opt,name=room_id,json=roomId,proto3" json:"room_id,omitempty"`
+	LockerIds []*v1.LockerId         `protobuf:"bytes,2,rep,name=locker_ids,json=lockerIds,proto3" json:"locker_ids,omitempty"`
+	// Optional owner read proof (owner-only access policies): the session, its
+	// proof (operation "get-lockers") and the attestation bound to its nonce.
+	SessionId        *v1.SessionId        `protobuf:"bytes,3,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Proof            *v1.SessionProof     `protobuf:"bytes,4,opt,name=proof,proto3" json:"proof,omitempty"`
+	OwnerAttestation *v1.OwnerAttestation `protobuf:"bytes,5,opt,name=owner_attestation,json=ownerAttestation,proto3" json:"owner_attestation,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *GetLockersRequest) Reset() {
@@ -2071,6 +2147,27 @@ func (x *GetLockersRequest) GetRoomId() *v1.RoomId {
 func (x *GetLockersRequest) GetLockerIds() []*v1.LockerId {
 	if x != nil {
 		return x.LockerIds
+	}
+	return nil
+}
+
+func (x *GetLockersRequest) GetSessionId() *v1.SessionId {
+	if x != nil {
+		return x.SessionId
+	}
+	return nil
+}
+
+func (x *GetLockersRequest) GetProof() *v1.SessionProof {
+	if x != nil {
+		return x.Proof
+	}
+	return nil
+}
+
+func (x *GetLockersRequest) GetOwnerAttestation() *v1.OwnerAttestation {
+	if x != nil {
+		return x.OwnerAttestation
 	}
 	return nil
 }
@@ -2789,7 +2886,7 @@ var File_room_v1_room_service_proto protoreflect.FileDescriptor
 
 const file_room_v1_room_service_proto_rawDesc = "" +
 	"\n" +
-	"\x1aroom/v1/room_service.proto\x12!com.latenighthack.lockers.room.v1\x1a\x15common/v1/model.proto\"\x8a\x04\n" +
+	"\x1aroom/v1/room_service.proto\x12!com.latenighthack.lockers.room.v1\x1a\x15common/v1/model.proto\"\xee\x04\n" +
 	"\x13SubscriptionRequest\x12G\n" +
 	"\x05proof\x18\x14 \x01(\v21.com.latenighthack.lockers.common.v1.SessionProofR\x05proof\x12M\n" +
 	"\n" +
@@ -2798,7 +2895,8 @@ const file_room_v1_room_service_proto_rawDesc = "" +
 	"\tsubscribe\x18\n" +
 	" \x01(\v2@.com.latenighthack.lockers.room.v1.SubscriptionRequest.SubscribeH\x00R\tsubscribe\x12f\n" +
 	"\vunsubscribe\x18\v \x01(\v2B.com.latenighthack.lockers.room.v1.SubscriptionRequest.UnsubscribeH\x00R\vunsubscribe\x12'\n" +
-	"\x0fintent_revision\x18\x03 \x01(\x03R\x0eintentRevision\x1a\v\n" +
+	"\x0fintent_revision\x18\x03 \x01(\x03R\x0eintentRevision\x12b\n" +
+	"\x11owner_attestation\x18\x15 \x01(\v25.com.latenighthack.lockers.common.v1.OwnerAttestationR\x10ownerAttestation\x1a\v\n" +
 	"\tSubscribe\x1a\r\n" +
 	"\vUnsubscribeB\x06\n" +
 	"\x04kind\"\xe2\x01\n" +
@@ -2905,14 +3003,18 @@ const file_room_v1_room_service_proto_rawDesc = "" +
 	"\x14UPDATE_LOCAL_VERSION\x10\x03\x12\r\n" +
 	"\tNOT_OWNER\x10\x04\x12\x11\n" +
 	"\rUNKNOWN_ERROR\x10\n" +
-	"\"\xe9\x01\n" +
+	"\"\xe5\x03\n" +
 	"\x14GetAllLockersRequest\x12D\n" +
 	"\aroom_id\x18\x01 \x01(\v2+.com.latenighthack.lockers.common.v1.RoomIdR\x06roomId\x12O\n" +
 	"\bkeyspace\x18\x02 \x01(\v23.com.latenighthack.lockers.common.v1.LockerKeyspaceR\bkeyspace\x12\x1b\n" +
 	"\tpage_size\x18\n" +
 	" \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
-	"page_token\x18\v \x01(\fR\tpageToken\"\xd6\x02\n" +
+	"page_token\x18\v \x01(\fR\tpageToken\x12M\n" +
+	"\n" +
+	"session_id\x18\f \x01(\v2..com.latenighthack.lockers.common.v1.SessionIdR\tsessionId\x12G\n" +
+	"\x05proof\x18\r \x01(\v21.com.latenighthack.lockers.common.v1.SessionProofR\x05proof\x12b\n" +
+	"\x11owner_attestation\x18\x0e \x01(\v25.com.latenighthack.lockers.common.v1.OwnerAttestationR\x10ownerAttestation\"\xd6\x02\n" +
 	"\x15GetAllLockersResponse\x12W\n" +
 	"\x06result\x18\x01 \x01(\x0e2?.com.latenighthack.lockers.room.v1.GetAllLockersResponse.ResultR\x06result\x12O\n" +
 	"\alockers\x18\x02 \x03(\v25.com.latenighthack.lockers.common.v1.IdentifiedLockerR\alockers\x12#\n" +
@@ -2923,10 +3025,14 @@ const file_room_v1_room_service_proto_rawDesc = "" +
 	"\fINVALID_DATA\x10\x02\x12\x0f\n" +
 	"\vNOT_ALLOWED\x10\x01\x12\x11\n" +
 	"\rUNKNOWN_ERROR\x10\n" +
-	"\"\xa4\x01\n" +
+	"\"\xa0\x03\n" +
 	"\x10GetLockerRequest\x12D\n" +
 	"\aroom_id\x18\x01 \x01(\v2+.com.latenighthack.lockers.common.v1.RoomIdR\x06roomId\x12J\n" +
-	"\tlocker_id\x18\x02 \x01(\v2-.com.latenighthack.lockers.common.v1.LockerIdR\blockerId\"\xff\x01\n" +
+	"\tlocker_id\x18\x02 \x01(\v2-.com.latenighthack.lockers.common.v1.LockerIdR\blockerId\x12M\n" +
+	"\n" +
+	"session_id\x18\x03 \x01(\v2..com.latenighthack.lockers.common.v1.SessionIdR\tsessionId\x12G\n" +
+	"\x05proof\x18\x04 \x01(\v21.com.latenighthack.lockers.common.v1.SessionProofR\x05proof\x12b\n" +
+	"\x11owner_attestation\x18\x05 \x01(\v25.com.latenighthack.lockers.common.v1.OwnerAttestationR\x10ownerAttestation\"\xff\x01\n" +
 	"\x11GetLockerResponse\x12S\n" +
 	"\x06result\x18\x01 \x01(\x0e2;.com.latenighthack.lockers.room.v1.GetLockerResponse.ResultR\x06result\x12M\n" +
 	"\x06locker\x18\x02 \x01(\v25.com.latenighthack.lockers.common.v1.IdentifiedLockerR\x06locker\"F\n" +
@@ -2949,7 +3055,7 @@ const file_room_v1_room_service_proto_rawDesc = "" +
 	"\x0fsnapshot_paging\x18\b \x01(\bR\x0esnapshotPaging\x12%\n" +
 	"\x0ewrite_outcomes\x18\x0e \x01(\bR\rwriteOutcomes\x12'\n" +
 	"\x0fdelete_receipts\x18\x0f \x01(\bR\x0edeleteReceipts\x125\n" +
-	"\x16subscription_revisions\x18\x10 \x01(\bR\x15subscriptionRevisions\"\xb3\x03\n" +
+	"\x16subscription_revisions\x18\x10 \x01(\bR\x15subscriptionRevisions\"\x97\x04\n" +
 	"\x1bSubscribeAndSnapshotRequest\x12G\n" +
 	"\x05proof\x18\x14 \x01(\v21.com.latenighthack.lockers.common.v1.SessionProofR\x05proof\x12D\n" +
 	"\aroom_id\x18\x01 \x01(\v2+.com.latenighthack.lockers.common.v1.RoomIdR\x06roomId\x12M\n" +
@@ -2960,17 +3066,22 @@ const file_room_v1_room_service_proto_rawDesc = "" +
 	" \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
 	"page_token\x18\v \x01(\fR\tpageToken\x12'\n" +
-	"\x0fintent_revision\x18\x04 \x01(\x03R\x0eintentRevision\"\xbf\x02\n" +
+	"\x0fintent_revision\x18\x04 \x01(\x03R\x0eintentRevision\x12b\n" +
+	"\x11owner_attestation\x18\x15 \x01(\v25.com.latenighthack.lockers.common.v1.OwnerAttestationR\x10ownerAttestation\"\xbf\x02\n" +
 	"\x1cSubscribeAndSnapshotResponse\x12V\n" +
 	"\x06result\x18\x01 \x01(\x0e2>.com.latenighthack.lockers.room.v1.SubscriptionResponse.ResultR\x06result\x12O\n" +
 	"\alockers\x18\x02 \x03(\v25.com.latenighthack.lockers.common.v1.IdentifiedLockerR\alockers\x12#\n" +
 	"\rroom_sequence\x18\x03 \x01(\x03R\froomSequence\x12&\n" +
 	"\x0fnext_page_token\x18\x04 \x01(\fR\rnextPageToken\x12)\n" +
-	"\x10current_revision\x18\x05 \x01(\x03R\x0fcurrentRevision\"\xa7\x01\n" +
+	"\x10current_revision\x18\x05 \x01(\x03R\x0fcurrentRevision\"\xa3\x03\n" +
 	"\x11GetLockersRequest\x12D\n" +
 	"\aroom_id\x18\x01 \x01(\v2+.com.latenighthack.lockers.common.v1.RoomIdR\x06roomId\x12L\n" +
 	"\n" +
-	"locker_ids\x18\x02 \x03(\v2-.com.latenighthack.lockers.common.v1.LockerIdR\tlockerIds\"d\n" +
+	"locker_ids\x18\x02 \x03(\v2-.com.latenighthack.lockers.common.v1.LockerIdR\tlockerIds\x12M\n" +
+	"\n" +
+	"session_id\x18\x03 \x01(\v2..com.latenighthack.lockers.common.v1.SessionIdR\tsessionId\x12G\n" +
+	"\x05proof\x18\x04 \x01(\v21.com.latenighthack.lockers.common.v1.SessionProofR\x05proof\x12b\n" +
+	"\x11owner_attestation\x18\x05 \x01(\v25.com.latenighthack.lockers.common.v1.OwnerAttestationR\x10ownerAttestation\"d\n" +
 	"\x12GetLockersResponse\x12N\n" +
 	"\aresults\x18\x01 \x03(\v24.com.latenighthack.lockers.room.v1.GetLockerResponseR\aresults\"\xe3\x02\n" +
 	"\x18PostLockerChangesRequest\x12D\n" +
@@ -3120,128 +3231,140 @@ var file_room_v1_room_service_proto_goTypes = []any{
 	(*v1.SessionProof)(nil),                 // 42: com.latenighthack.lockers.common.v1.SessionProof
 	(*v1.SessionId)(nil),                    // 43: com.latenighthack.lockers.common.v1.SessionId
 	(*v1.RoomId)(nil),                       // 44: com.latenighthack.lockers.common.v1.RoomId
-	(*v1.LockerId)(nil),                     // 45: com.latenighthack.lockers.common.v1.LockerId
-	(*v1.Locker)(nil),                       // 46: com.latenighthack.lockers.common.v1.Locker
-	(*v1.Signature)(nil),                    // 47: com.latenighthack.lockers.common.v1.Signature
-	(*v1.Notification)(nil),                 // 48: com.latenighthack.lockers.common.v1.Notification
-	(*v1.LockState)(nil),                    // 49: com.latenighthack.lockers.common.v1.LockState
-	(*v1.ShardRedirect)(nil),                // 50: com.latenighthack.lockers.common.v1.ShardRedirect
-	(*v1.IdentifiedLocker)(nil),             // 51: com.latenighthack.lockers.common.v1.IdentifiedLocker
-	(*v1.LockGrant)(nil),                    // 52: com.latenighthack.lockers.common.v1.LockGrant
-	(*v1.LockScope)(nil),                    // 53: com.latenighthack.lockers.common.v1.LockScope
-	(*v1.LockerKeyspace)(nil),               // 54: com.latenighthack.lockers.common.v1.LockerKeyspace
-	(*v1.Secp256R1Key_PublicKey)(nil),       // 55: com.latenighthack.lockers.common.v1.Secp256r1Key.PublicKey
-	(*v1.SharedKey)(nil),                    // 56: com.latenighthack.lockers.common.v1.SharedKey
+	(*v1.OwnerAttestation)(nil),             // 45: com.latenighthack.lockers.common.v1.OwnerAttestation
+	(*v1.LockerId)(nil),                     // 46: com.latenighthack.lockers.common.v1.LockerId
+	(*v1.Locker)(nil),                       // 47: com.latenighthack.lockers.common.v1.Locker
+	(*v1.Signature)(nil),                    // 48: com.latenighthack.lockers.common.v1.Signature
+	(*v1.Notification)(nil),                 // 49: com.latenighthack.lockers.common.v1.Notification
+	(*v1.LockState)(nil),                    // 50: com.latenighthack.lockers.common.v1.LockState
+	(*v1.ShardRedirect)(nil),                // 51: com.latenighthack.lockers.common.v1.ShardRedirect
+	(*v1.IdentifiedLocker)(nil),             // 52: com.latenighthack.lockers.common.v1.IdentifiedLocker
+	(*v1.LockGrant)(nil),                    // 53: com.latenighthack.lockers.common.v1.LockGrant
+	(*v1.LockScope)(nil),                    // 54: com.latenighthack.lockers.common.v1.LockScope
+	(*v1.LockerKeyspace)(nil),               // 55: com.latenighthack.lockers.common.v1.LockerKeyspace
+	(*v1.Secp256R1Key_PublicKey)(nil),       // 56: com.latenighthack.lockers.common.v1.Secp256r1Key.PublicKey
+	(*v1.SharedKey)(nil),                    // 57: com.latenighthack.lockers.common.v1.SharedKey
 }
 var file_room_v1_room_service_proto_depIdxs = []int32{
-	42, // 0: com.latenighthack.lockers.room.v1.SubscriptionRequest.proof:type_name -> com.latenighthack.lockers.common.v1.SessionProof
-	43, // 1: com.latenighthack.lockers.room.v1.SubscriptionRequest.session_id:type_name -> com.latenighthack.lockers.common.v1.SessionId
-	44, // 2: com.latenighthack.lockers.room.v1.SubscriptionRequest.room_id:type_name -> com.latenighthack.lockers.common.v1.RoomId
-	39, // 3: com.latenighthack.lockers.room.v1.SubscriptionRequest.subscribe:type_name -> com.latenighthack.lockers.room.v1.SubscriptionRequest.Subscribe
-	40, // 4: com.latenighthack.lockers.room.v1.SubscriptionRequest.unsubscribe:type_name -> com.latenighthack.lockers.room.v1.SubscriptionRequest.Unsubscribe
-	0,  // 5: com.latenighthack.lockers.room.v1.SubscriptionResponse.result:type_name -> com.latenighthack.lockers.room.v1.SubscriptionResponse.Result
-	44, // 6: com.latenighthack.lockers.room.v1.PostLockerChangeRequest.room_id:type_name -> com.latenighthack.lockers.common.v1.RoomId
-	45, // 7: com.latenighthack.lockers.room.v1.PostLockerChangeRequest.locker_id:type_name -> com.latenighthack.lockers.common.v1.LockerId
-	46, // 8: com.latenighthack.lockers.room.v1.PostLockerChangeRequest.locker:type_name -> com.latenighthack.lockers.common.v1.Locker
-	47, // 9: com.latenighthack.lockers.room.v1.PostLockerChangeRequest.write_signature:type_name -> com.latenighthack.lockers.common.v1.Signature
-	41, // 10: com.latenighthack.lockers.room.v1.PostLockerChangeRequest.ratchet:type_name -> com.latenighthack.lockers.room.v1.PostLockerChangeRequest.Ratchet
-	48, // 11: com.latenighthack.lockers.room.v1.PostLockerChangeRequest.notification:type_name -> com.latenighthack.lockers.common.v1.Notification
-	1,  // 12: com.latenighthack.lockers.room.v1.PostLockerChangeResponse.result:type_name -> com.latenighthack.lockers.room.v1.PostLockerChangeResponse.Result
-	46, // 13: com.latenighthack.lockers.room.v1.PostLockerChangeResponse.existing_locker:type_name -> com.latenighthack.lockers.common.v1.Locker
-	49, // 14: com.latenighthack.lockers.room.v1.PostLockerChangeResponse.lock_state:type_name -> com.latenighthack.lockers.common.v1.LockState
-	50, // 15: com.latenighthack.lockers.room.v1.PostLockerChangeResponse.redirect:type_name -> com.latenighthack.lockers.common.v1.ShardRedirect
-	34, // 16: com.latenighthack.lockers.room.v1.PostLockerChangeResponse.source_versions:type_name -> com.latenighthack.lockers.room.v1.WriteSourceVersion
-	51, // 17: com.latenighthack.lockers.room.v1.PostLockerChangeResponse.derived_lockers:type_name -> com.latenighthack.lockers.common.v1.IdentifiedLocker
-	44, // 18: com.latenighthack.lockers.room.v1.DeleteLockerRequest.room_id:type_name -> com.latenighthack.lockers.common.v1.RoomId
-	45, // 19: com.latenighthack.lockers.room.v1.DeleteLockerRequest.locker_id:type_name -> com.latenighthack.lockers.common.v1.LockerId
-	47, // 20: com.latenighthack.lockers.room.v1.DeleteLockerRequest.write_signature:type_name -> com.latenighthack.lockers.common.v1.Signature
-	48, // 21: com.latenighthack.lockers.room.v1.DeleteLockerRequest.notification:type_name -> com.latenighthack.lockers.common.v1.Notification
-	2,  // 22: com.latenighthack.lockers.room.v1.DeleteLockerResponse.result:type_name -> com.latenighthack.lockers.room.v1.DeleteLockerResponse.Result
-	46, // 23: com.latenighthack.lockers.room.v1.DeleteLockerResponse.existing_locker:type_name -> com.latenighthack.lockers.common.v1.Locker
-	49, // 24: com.latenighthack.lockers.room.v1.DeleteLockerResponse.lock_state:type_name -> com.latenighthack.lockers.common.v1.LockState
-	50, // 25: com.latenighthack.lockers.room.v1.DeleteLockerResponse.redirect:type_name -> com.latenighthack.lockers.common.v1.ShardRedirect
-	44, // 26: com.latenighthack.lockers.room.v1.LockLockerRequest.room_id:type_name -> com.latenighthack.lockers.common.v1.RoomId
-	52, // 27: com.latenighthack.lockers.room.v1.LockLockerRequest.grant:type_name -> com.latenighthack.lockers.common.v1.LockGrant
-	3,  // 28: com.latenighthack.lockers.room.v1.LockLockerResponse.result:type_name -> com.latenighthack.lockers.room.v1.LockLockerResponse.Result
-	49, // 29: com.latenighthack.lockers.room.v1.LockLockerResponse.lock_state:type_name -> com.latenighthack.lockers.common.v1.LockState
-	50, // 30: com.latenighthack.lockers.room.v1.LockLockerResponse.redirect:type_name -> com.latenighthack.lockers.common.v1.ShardRedirect
-	44, // 31: com.latenighthack.lockers.room.v1.UnlockLockerRequest.room_id:type_name -> com.latenighthack.lockers.common.v1.RoomId
-	53, // 32: com.latenighthack.lockers.room.v1.UnlockLockerRequest.scope:type_name -> com.latenighthack.lockers.common.v1.LockScope
-	47, // 33: com.latenighthack.lockers.room.v1.UnlockLockerRequest.signature:type_name -> com.latenighthack.lockers.common.v1.Signature
-	4,  // 34: com.latenighthack.lockers.room.v1.UnlockLockerResponse.result:type_name -> com.latenighthack.lockers.room.v1.UnlockLockerResponse.Result
-	50, // 35: com.latenighthack.lockers.room.v1.UnlockLockerResponse.redirect:type_name -> com.latenighthack.lockers.common.v1.ShardRedirect
-	44, // 36: com.latenighthack.lockers.room.v1.GetAllLockersRequest.room_id:type_name -> com.latenighthack.lockers.common.v1.RoomId
-	54, // 37: com.latenighthack.lockers.room.v1.GetAllLockersRequest.keyspace:type_name -> com.latenighthack.lockers.common.v1.LockerKeyspace
-	5,  // 38: com.latenighthack.lockers.room.v1.GetAllLockersResponse.result:type_name -> com.latenighthack.lockers.room.v1.GetAllLockersResponse.Result
-	51, // 39: com.latenighthack.lockers.room.v1.GetAllLockersResponse.lockers:type_name -> com.latenighthack.lockers.common.v1.IdentifiedLocker
-	44, // 40: com.latenighthack.lockers.room.v1.GetLockerRequest.room_id:type_name -> com.latenighthack.lockers.common.v1.RoomId
-	45, // 41: com.latenighthack.lockers.room.v1.GetLockerRequest.locker_id:type_name -> com.latenighthack.lockers.common.v1.LockerId
-	6,  // 42: com.latenighthack.lockers.room.v1.GetLockerResponse.result:type_name -> com.latenighthack.lockers.room.v1.GetLockerResponse.Result
-	51, // 43: com.latenighthack.lockers.room.v1.GetLockerResponse.locker:type_name -> com.latenighthack.lockers.common.v1.IdentifiedLocker
-	42, // 44: com.latenighthack.lockers.room.v1.SubscribeAndSnapshotRequest.proof:type_name -> com.latenighthack.lockers.common.v1.SessionProof
-	44, // 45: com.latenighthack.lockers.room.v1.SubscribeAndSnapshotRequest.room_id:type_name -> com.latenighthack.lockers.common.v1.RoomId
-	43, // 46: com.latenighthack.lockers.room.v1.SubscribeAndSnapshotRequest.session_id:type_name -> com.latenighthack.lockers.common.v1.SessionId
-	54, // 47: com.latenighthack.lockers.room.v1.SubscribeAndSnapshotRequest.keyspaces:type_name -> com.latenighthack.lockers.common.v1.LockerKeyspace
-	0,  // 48: com.latenighthack.lockers.room.v1.SubscribeAndSnapshotResponse.result:type_name -> com.latenighthack.lockers.room.v1.SubscriptionResponse.Result
-	51, // 49: com.latenighthack.lockers.room.v1.SubscribeAndSnapshotResponse.lockers:type_name -> com.latenighthack.lockers.common.v1.IdentifiedLocker
-	44, // 50: com.latenighthack.lockers.room.v1.GetLockersRequest.room_id:type_name -> com.latenighthack.lockers.common.v1.RoomId
-	45, // 51: com.latenighthack.lockers.room.v1.GetLockersRequest.locker_ids:type_name -> com.latenighthack.lockers.common.v1.LockerId
-	24, // 52: com.latenighthack.lockers.room.v1.GetLockersResponse.results:type_name -> com.latenighthack.lockers.room.v1.GetLockerResponse
-	44, // 53: com.latenighthack.lockers.room.v1.PostLockerChangesRequest.room_id:type_name -> com.latenighthack.lockers.common.v1.RoomId
-	52, // 54: com.latenighthack.lockers.room.v1.PostLockerChangesRequest.initial_lock:type_name -> com.latenighthack.lockers.common.v1.LockGrant
-	13, // 55: com.latenighthack.lockers.room.v1.PostLockerChangesRequest.changes:type_name -> com.latenighthack.lockers.room.v1.PostLockerChangeRequest
-	7,  // 56: com.latenighthack.lockers.room.v1.PostLockerChangesResponse.result:type_name -> com.latenighthack.lockers.room.v1.PostLockerChangesResponse.Result
-	14, // 57: com.latenighthack.lockers.room.v1.PostLockerChangesResponse.changes:type_name -> com.latenighthack.lockers.room.v1.PostLockerChangeResponse
-	49, // 58: com.latenighthack.lockers.room.v1.PostLockerChangesResponse.lock_state:type_name -> com.latenighthack.lockers.common.v1.LockState
-	50, // 59: com.latenighthack.lockers.room.v1.PostLockerChangesResponse.redirect:type_name -> com.latenighthack.lockers.common.v1.ShardRedirect
-	34, // 60: com.latenighthack.lockers.room.v1.PostLockerChangesResponse.source_versions:type_name -> com.latenighthack.lockers.room.v1.WriteSourceVersion
-	51, // 61: com.latenighthack.lockers.room.v1.PostLockerChangesResponse.derived_lockers:type_name -> com.latenighthack.lockers.common.v1.IdentifiedLocker
-	44, // 62: com.latenighthack.lockers.room.v1.GetWriteOutcomeRequest.room_id:type_name -> com.latenighthack.lockers.common.v1.RoomId
-	45, // 63: com.latenighthack.lockers.room.v1.WriteSourceVersion.locker_id:type_name -> com.latenighthack.lockers.common.v1.LockerId
-	44, // 64: com.latenighthack.lockers.room.v1.WriteOutcome.room_id:type_name -> com.latenighthack.lockers.common.v1.RoomId
-	34, // 65: com.latenighthack.lockers.room.v1.WriteOutcome.source_versions:type_name -> com.latenighthack.lockers.room.v1.WriteSourceVersion
-	8,  // 66: com.latenighthack.lockers.room.v1.WriteOutcome.agent_state:type_name -> com.latenighthack.lockers.room.v1.WriteOutcome.AgentState
-	9,  // 67: com.latenighthack.lockers.room.v1.GetWriteOutcomeResponse.result:type_name -> com.latenighthack.lockers.room.v1.GetWriteOutcomeResponse.Result
-	35, // 68: com.latenighthack.lockers.room.v1.GetWriteOutcomeResponse.outcome:type_name -> com.latenighthack.lockers.room.v1.WriteOutcome
-	44, // 69: com.latenighthack.lockers.room.v1.GetLockScopeRequest.room_id:type_name -> com.latenighthack.lockers.common.v1.RoomId
-	53, // 70: com.latenighthack.lockers.room.v1.GetLockScopeRequest.scope:type_name -> com.latenighthack.lockers.common.v1.LockScope
-	10, // 71: com.latenighthack.lockers.room.v1.GetLockScopeResponse.result:type_name -> com.latenighthack.lockers.room.v1.GetLockScopeResponse.Result
-	49, // 72: com.latenighthack.lockers.room.v1.GetLockScopeResponse.scope_state:type_name -> com.latenighthack.lockers.common.v1.LockState
-	49, // 73: com.latenighthack.lockers.room.v1.GetLockScopeResponse.parent_state:type_name -> com.latenighthack.lockers.common.v1.LockState
-	55, // 74: com.latenighthack.lockers.room.v1.PostLockerChangeRequest.Ratchet.new_public_key:type_name -> com.latenighthack.lockers.common.v1.Secp256r1Key.PublicKey
-	56, // 75: com.latenighthack.lockers.room.v1.PostLockerChangeRequest.Ratchet.new_shared_keys:type_name -> com.latenighthack.lockers.common.v1.SharedKey
-	47, // 76: com.latenighthack.lockers.room.v1.PostLockerChangeRequest.Ratchet.signature:type_name -> com.latenighthack.lockers.common.v1.Signature
-	37, // 77: com.latenighthack.lockers.room.v1.Room.GetLockScope:input_type -> com.latenighthack.lockers.room.v1.GetLockScopeRequest
-	25, // 78: com.latenighthack.lockers.room.v1.Room.Capabilities:input_type -> com.latenighthack.lockers.room.v1.CapabilitiesRequest
-	27, // 79: com.latenighthack.lockers.room.v1.Room.SubscribeAndSnapshot:input_type -> com.latenighthack.lockers.room.v1.SubscribeAndSnapshotRequest
-	29, // 80: com.latenighthack.lockers.room.v1.Room.GetLockers:input_type -> com.latenighthack.lockers.room.v1.GetLockersRequest
-	31, // 81: com.latenighthack.lockers.room.v1.Room.PostLockerChanges:input_type -> com.latenighthack.lockers.room.v1.PostLockerChangesRequest
-	11, // 82: com.latenighthack.lockers.room.v1.Room.Subscription:input_type -> com.latenighthack.lockers.room.v1.SubscriptionRequest
-	23, // 83: com.latenighthack.lockers.room.v1.Room.GetLocker:input_type -> com.latenighthack.lockers.room.v1.GetLockerRequest
-	21, // 84: com.latenighthack.lockers.room.v1.Room.GetAllLockers:input_type -> com.latenighthack.lockers.room.v1.GetAllLockersRequest
-	13, // 85: com.latenighthack.lockers.room.v1.Room.PostLockerChange:input_type -> com.latenighthack.lockers.room.v1.PostLockerChangeRequest
-	15, // 86: com.latenighthack.lockers.room.v1.Room.DeleteLocker:input_type -> com.latenighthack.lockers.room.v1.DeleteLockerRequest
-	17, // 87: com.latenighthack.lockers.room.v1.Room.LockLocker:input_type -> com.latenighthack.lockers.room.v1.LockLockerRequest
-	19, // 88: com.latenighthack.lockers.room.v1.Room.UnlockLocker:input_type -> com.latenighthack.lockers.room.v1.UnlockLockerRequest
-	33, // 89: com.latenighthack.lockers.room.v1.Room.GetWriteOutcome:input_type -> com.latenighthack.lockers.room.v1.GetWriteOutcomeRequest
-	38, // 90: com.latenighthack.lockers.room.v1.Room.GetLockScope:output_type -> com.latenighthack.lockers.room.v1.GetLockScopeResponse
-	26, // 91: com.latenighthack.lockers.room.v1.Room.Capabilities:output_type -> com.latenighthack.lockers.room.v1.CapabilitiesResponse
-	28, // 92: com.latenighthack.lockers.room.v1.Room.SubscribeAndSnapshot:output_type -> com.latenighthack.lockers.room.v1.SubscribeAndSnapshotResponse
-	30, // 93: com.latenighthack.lockers.room.v1.Room.GetLockers:output_type -> com.latenighthack.lockers.room.v1.GetLockersResponse
-	32, // 94: com.latenighthack.lockers.room.v1.Room.PostLockerChanges:output_type -> com.latenighthack.lockers.room.v1.PostLockerChangesResponse
-	12, // 95: com.latenighthack.lockers.room.v1.Room.Subscription:output_type -> com.latenighthack.lockers.room.v1.SubscriptionResponse
-	24, // 96: com.latenighthack.lockers.room.v1.Room.GetLocker:output_type -> com.latenighthack.lockers.room.v1.GetLockerResponse
-	22, // 97: com.latenighthack.lockers.room.v1.Room.GetAllLockers:output_type -> com.latenighthack.lockers.room.v1.GetAllLockersResponse
-	14, // 98: com.latenighthack.lockers.room.v1.Room.PostLockerChange:output_type -> com.latenighthack.lockers.room.v1.PostLockerChangeResponse
-	16, // 99: com.latenighthack.lockers.room.v1.Room.DeleteLocker:output_type -> com.latenighthack.lockers.room.v1.DeleteLockerResponse
-	18, // 100: com.latenighthack.lockers.room.v1.Room.LockLocker:output_type -> com.latenighthack.lockers.room.v1.LockLockerResponse
-	20, // 101: com.latenighthack.lockers.room.v1.Room.UnlockLocker:output_type -> com.latenighthack.lockers.room.v1.UnlockLockerResponse
-	36, // 102: com.latenighthack.lockers.room.v1.Room.GetWriteOutcome:output_type -> com.latenighthack.lockers.room.v1.GetWriteOutcomeResponse
-	90, // [90:103] is the sub-list for method output_type
-	77, // [77:90] is the sub-list for method input_type
-	77, // [77:77] is the sub-list for extension type_name
-	77, // [77:77] is the sub-list for extension extendee
-	0,  // [0:77] is the sub-list for field type_name
+	42,  // 0: com.latenighthack.lockers.room.v1.SubscriptionRequest.proof:type_name -> com.latenighthack.lockers.common.v1.SessionProof
+	43,  // 1: com.latenighthack.lockers.room.v1.SubscriptionRequest.session_id:type_name -> com.latenighthack.lockers.common.v1.SessionId
+	44,  // 2: com.latenighthack.lockers.room.v1.SubscriptionRequest.room_id:type_name -> com.latenighthack.lockers.common.v1.RoomId
+	39,  // 3: com.latenighthack.lockers.room.v1.SubscriptionRequest.subscribe:type_name -> com.latenighthack.lockers.room.v1.SubscriptionRequest.Subscribe
+	40,  // 4: com.latenighthack.lockers.room.v1.SubscriptionRequest.unsubscribe:type_name -> com.latenighthack.lockers.room.v1.SubscriptionRequest.Unsubscribe
+	45,  // 5: com.latenighthack.lockers.room.v1.SubscriptionRequest.owner_attestation:type_name -> com.latenighthack.lockers.common.v1.OwnerAttestation
+	0,   // 6: com.latenighthack.lockers.room.v1.SubscriptionResponse.result:type_name -> com.latenighthack.lockers.room.v1.SubscriptionResponse.Result
+	44,  // 7: com.latenighthack.lockers.room.v1.PostLockerChangeRequest.room_id:type_name -> com.latenighthack.lockers.common.v1.RoomId
+	46,  // 8: com.latenighthack.lockers.room.v1.PostLockerChangeRequest.locker_id:type_name -> com.latenighthack.lockers.common.v1.LockerId
+	47,  // 9: com.latenighthack.lockers.room.v1.PostLockerChangeRequest.locker:type_name -> com.latenighthack.lockers.common.v1.Locker
+	48,  // 10: com.latenighthack.lockers.room.v1.PostLockerChangeRequest.write_signature:type_name -> com.latenighthack.lockers.common.v1.Signature
+	41,  // 11: com.latenighthack.lockers.room.v1.PostLockerChangeRequest.ratchet:type_name -> com.latenighthack.lockers.room.v1.PostLockerChangeRequest.Ratchet
+	49,  // 12: com.latenighthack.lockers.room.v1.PostLockerChangeRequest.notification:type_name -> com.latenighthack.lockers.common.v1.Notification
+	1,   // 13: com.latenighthack.lockers.room.v1.PostLockerChangeResponse.result:type_name -> com.latenighthack.lockers.room.v1.PostLockerChangeResponse.Result
+	47,  // 14: com.latenighthack.lockers.room.v1.PostLockerChangeResponse.existing_locker:type_name -> com.latenighthack.lockers.common.v1.Locker
+	50,  // 15: com.latenighthack.lockers.room.v1.PostLockerChangeResponse.lock_state:type_name -> com.latenighthack.lockers.common.v1.LockState
+	51,  // 16: com.latenighthack.lockers.room.v1.PostLockerChangeResponse.redirect:type_name -> com.latenighthack.lockers.common.v1.ShardRedirect
+	34,  // 17: com.latenighthack.lockers.room.v1.PostLockerChangeResponse.source_versions:type_name -> com.latenighthack.lockers.room.v1.WriteSourceVersion
+	52,  // 18: com.latenighthack.lockers.room.v1.PostLockerChangeResponse.derived_lockers:type_name -> com.latenighthack.lockers.common.v1.IdentifiedLocker
+	44,  // 19: com.latenighthack.lockers.room.v1.DeleteLockerRequest.room_id:type_name -> com.latenighthack.lockers.common.v1.RoomId
+	46,  // 20: com.latenighthack.lockers.room.v1.DeleteLockerRequest.locker_id:type_name -> com.latenighthack.lockers.common.v1.LockerId
+	48,  // 21: com.latenighthack.lockers.room.v1.DeleteLockerRequest.write_signature:type_name -> com.latenighthack.lockers.common.v1.Signature
+	49,  // 22: com.latenighthack.lockers.room.v1.DeleteLockerRequest.notification:type_name -> com.latenighthack.lockers.common.v1.Notification
+	2,   // 23: com.latenighthack.lockers.room.v1.DeleteLockerResponse.result:type_name -> com.latenighthack.lockers.room.v1.DeleteLockerResponse.Result
+	47,  // 24: com.latenighthack.lockers.room.v1.DeleteLockerResponse.existing_locker:type_name -> com.latenighthack.lockers.common.v1.Locker
+	50,  // 25: com.latenighthack.lockers.room.v1.DeleteLockerResponse.lock_state:type_name -> com.latenighthack.lockers.common.v1.LockState
+	51,  // 26: com.latenighthack.lockers.room.v1.DeleteLockerResponse.redirect:type_name -> com.latenighthack.lockers.common.v1.ShardRedirect
+	44,  // 27: com.latenighthack.lockers.room.v1.LockLockerRequest.room_id:type_name -> com.latenighthack.lockers.common.v1.RoomId
+	53,  // 28: com.latenighthack.lockers.room.v1.LockLockerRequest.grant:type_name -> com.latenighthack.lockers.common.v1.LockGrant
+	3,   // 29: com.latenighthack.lockers.room.v1.LockLockerResponse.result:type_name -> com.latenighthack.lockers.room.v1.LockLockerResponse.Result
+	50,  // 30: com.latenighthack.lockers.room.v1.LockLockerResponse.lock_state:type_name -> com.latenighthack.lockers.common.v1.LockState
+	51,  // 31: com.latenighthack.lockers.room.v1.LockLockerResponse.redirect:type_name -> com.latenighthack.lockers.common.v1.ShardRedirect
+	44,  // 32: com.latenighthack.lockers.room.v1.UnlockLockerRequest.room_id:type_name -> com.latenighthack.lockers.common.v1.RoomId
+	54,  // 33: com.latenighthack.lockers.room.v1.UnlockLockerRequest.scope:type_name -> com.latenighthack.lockers.common.v1.LockScope
+	48,  // 34: com.latenighthack.lockers.room.v1.UnlockLockerRequest.signature:type_name -> com.latenighthack.lockers.common.v1.Signature
+	4,   // 35: com.latenighthack.lockers.room.v1.UnlockLockerResponse.result:type_name -> com.latenighthack.lockers.room.v1.UnlockLockerResponse.Result
+	51,  // 36: com.latenighthack.lockers.room.v1.UnlockLockerResponse.redirect:type_name -> com.latenighthack.lockers.common.v1.ShardRedirect
+	44,  // 37: com.latenighthack.lockers.room.v1.GetAllLockersRequest.room_id:type_name -> com.latenighthack.lockers.common.v1.RoomId
+	55,  // 38: com.latenighthack.lockers.room.v1.GetAllLockersRequest.keyspace:type_name -> com.latenighthack.lockers.common.v1.LockerKeyspace
+	43,  // 39: com.latenighthack.lockers.room.v1.GetAllLockersRequest.session_id:type_name -> com.latenighthack.lockers.common.v1.SessionId
+	42,  // 40: com.latenighthack.lockers.room.v1.GetAllLockersRequest.proof:type_name -> com.latenighthack.lockers.common.v1.SessionProof
+	45,  // 41: com.latenighthack.lockers.room.v1.GetAllLockersRequest.owner_attestation:type_name -> com.latenighthack.lockers.common.v1.OwnerAttestation
+	5,   // 42: com.latenighthack.lockers.room.v1.GetAllLockersResponse.result:type_name -> com.latenighthack.lockers.room.v1.GetAllLockersResponse.Result
+	52,  // 43: com.latenighthack.lockers.room.v1.GetAllLockersResponse.lockers:type_name -> com.latenighthack.lockers.common.v1.IdentifiedLocker
+	44,  // 44: com.latenighthack.lockers.room.v1.GetLockerRequest.room_id:type_name -> com.latenighthack.lockers.common.v1.RoomId
+	46,  // 45: com.latenighthack.lockers.room.v1.GetLockerRequest.locker_id:type_name -> com.latenighthack.lockers.common.v1.LockerId
+	43,  // 46: com.latenighthack.lockers.room.v1.GetLockerRequest.session_id:type_name -> com.latenighthack.lockers.common.v1.SessionId
+	42,  // 47: com.latenighthack.lockers.room.v1.GetLockerRequest.proof:type_name -> com.latenighthack.lockers.common.v1.SessionProof
+	45,  // 48: com.latenighthack.lockers.room.v1.GetLockerRequest.owner_attestation:type_name -> com.latenighthack.lockers.common.v1.OwnerAttestation
+	6,   // 49: com.latenighthack.lockers.room.v1.GetLockerResponse.result:type_name -> com.latenighthack.lockers.room.v1.GetLockerResponse.Result
+	52,  // 50: com.latenighthack.lockers.room.v1.GetLockerResponse.locker:type_name -> com.latenighthack.lockers.common.v1.IdentifiedLocker
+	42,  // 51: com.latenighthack.lockers.room.v1.SubscribeAndSnapshotRequest.proof:type_name -> com.latenighthack.lockers.common.v1.SessionProof
+	44,  // 52: com.latenighthack.lockers.room.v1.SubscribeAndSnapshotRequest.room_id:type_name -> com.latenighthack.lockers.common.v1.RoomId
+	43,  // 53: com.latenighthack.lockers.room.v1.SubscribeAndSnapshotRequest.session_id:type_name -> com.latenighthack.lockers.common.v1.SessionId
+	55,  // 54: com.latenighthack.lockers.room.v1.SubscribeAndSnapshotRequest.keyspaces:type_name -> com.latenighthack.lockers.common.v1.LockerKeyspace
+	45,  // 55: com.latenighthack.lockers.room.v1.SubscribeAndSnapshotRequest.owner_attestation:type_name -> com.latenighthack.lockers.common.v1.OwnerAttestation
+	0,   // 56: com.latenighthack.lockers.room.v1.SubscribeAndSnapshotResponse.result:type_name -> com.latenighthack.lockers.room.v1.SubscriptionResponse.Result
+	52,  // 57: com.latenighthack.lockers.room.v1.SubscribeAndSnapshotResponse.lockers:type_name -> com.latenighthack.lockers.common.v1.IdentifiedLocker
+	44,  // 58: com.latenighthack.lockers.room.v1.GetLockersRequest.room_id:type_name -> com.latenighthack.lockers.common.v1.RoomId
+	46,  // 59: com.latenighthack.lockers.room.v1.GetLockersRequest.locker_ids:type_name -> com.latenighthack.lockers.common.v1.LockerId
+	43,  // 60: com.latenighthack.lockers.room.v1.GetLockersRequest.session_id:type_name -> com.latenighthack.lockers.common.v1.SessionId
+	42,  // 61: com.latenighthack.lockers.room.v1.GetLockersRequest.proof:type_name -> com.latenighthack.lockers.common.v1.SessionProof
+	45,  // 62: com.latenighthack.lockers.room.v1.GetLockersRequest.owner_attestation:type_name -> com.latenighthack.lockers.common.v1.OwnerAttestation
+	24,  // 63: com.latenighthack.lockers.room.v1.GetLockersResponse.results:type_name -> com.latenighthack.lockers.room.v1.GetLockerResponse
+	44,  // 64: com.latenighthack.lockers.room.v1.PostLockerChangesRequest.room_id:type_name -> com.latenighthack.lockers.common.v1.RoomId
+	53,  // 65: com.latenighthack.lockers.room.v1.PostLockerChangesRequest.initial_lock:type_name -> com.latenighthack.lockers.common.v1.LockGrant
+	13,  // 66: com.latenighthack.lockers.room.v1.PostLockerChangesRequest.changes:type_name -> com.latenighthack.lockers.room.v1.PostLockerChangeRequest
+	7,   // 67: com.latenighthack.lockers.room.v1.PostLockerChangesResponse.result:type_name -> com.latenighthack.lockers.room.v1.PostLockerChangesResponse.Result
+	14,  // 68: com.latenighthack.lockers.room.v1.PostLockerChangesResponse.changes:type_name -> com.latenighthack.lockers.room.v1.PostLockerChangeResponse
+	50,  // 69: com.latenighthack.lockers.room.v1.PostLockerChangesResponse.lock_state:type_name -> com.latenighthack.lockers.common.v1.LockState
+	51,  // 70: com.latenighthack.lockers.room.v1.PostLockerChangesResponse.redirect:type_name -> com.latenighthack.lockers.common.v1.ShardRedirect
+	34,  // 71: com.latenighthack.lockers.room.v1.PostLockerChangesResponse.source_versions:type_name -> com.latenighthack.lockers.room.v1.WriteSourceVersion
+	52,  // 72: com.latenighthack.lockers.room.v1.PostLockerChangesResponse.derived_lockers:type_name -> com.latenighthack.lockers.common.v1.IdentifiedLocker
+	44,  // 73: com.latenighthack.lockers.room.v1.GetWriteOutcomeRequest.room_id:type_name -> com.latenighthack.lockers.common.v1.RoomId
+	46,  // 74: com.latenighthack.lockers.room.v1.WriteSourceVersion.locker_id:type_name -> com.latenighthack.lockers.common.v1.LockerId
+	44,  // 75: com.latenighthack.lockers.room.v1.WriteOutcome.room_id:type_name -> com.latenighthack.lockers.common.v1.RoomId
+	34,  // 76: com.latenighthack.lockers.room.v1.WriteOutcome.source_versions:type_name -> com.latenighthack.lockers.room.v1.WriteSourceVersion
+	8,   // 77: com.latenighthack.lockers.room.v1.WriteOutcome.agent_state:type_name -> com.latenighthack.lockers.room.v1.WriteOutcome.AgentState
+	9,   // 78: com.latenighthack.lockers.room.v1.GetWriteOutcomeResponse.result:type_name -> com.latenighthack.lockers.room.v1.GetWriteOutcomeResponse.Result
+	35,  // 79: com.latenighthack.lockers.room.v1.GetWriteOutcomeResponse.outcome:type_name -> com.latenighthack.lockers.room.v1.WriteOutcome
+	44,  // 80: com.latenighthack.lockers.room.v1.GetLockScopeRequest.room_id:type_name -> com.latenighthack.lockers.common.v1.RoomId
+	54,  // 81: com.latenighthack.lockers.room.v1.GetLockScopeRequest.scope:type_name -> com.latenighthack.lockers.common.v1.LockScope
+	10,  // 82: com.latenighthack.lockers.room.v1.GetLockScopeResponse.result:type_name -> com.latenighthack.lockers.room.v1.GetLockScopeResponse.Result
+	50,  // 83: com.latenighthack.lockers.room.v1.GetLockScopeResponse.scope_state:type_name -> com.latenighthack.lockers.common.v1.LockState
+	50,  // 84: com.latenighthack.lockers.room.v1.GetLockScopeResponse.parent_state:type_name -> com.latenighthack.lockers.common.v1.LockState
+	56,  // 85: com.latenighthack.lockers.room.v1.PostLockerChangeRequest.Ratchet.new_public_key:type_name -> com.latenighthack.lockers.common.v1.Secp256r1Key.PublicKey
+	57,  // 86: com.latenighthack.lockers.room.v1.PostLockerChangeRequest.Ratchet.new_shared_keys:type_name -> com.latenighthack.lockers.common.v1.SharedKey
+	48,  // 87: com.latenighthack.lockers.room.v1.PostLockerChangeRequest.Ratchet.signature:type_name -> com.latenighthack.lockers.common.v1.Signature
+	37,  // 88: com.latenighthack.lockers.room.v1.Room.GetLockScope:input_type -> com.latenighthack.lockers.room.v1.GetLockScopeRequest
+	25,  // 89: com.latenighthack.lockers.room.v1.Room.Capabilities:input_type -> com.latenighthack.lockers.room.v1.CapabilitiesRequest
+	27,  // 90: com.latenighthack.lockers.room.v1.Room.SubscribeAndSnapshot:input_type -> com.latenighthack.lockers.room.v1.SubscribeAndSnapshotRequest
+	29,  // 91: com.latenighthack.lockers.room.v1.Room.GetLockers:input_type -> com.latenighthack.lockers.room.v1.GetLockersRequest
+	31,  // 92: com.latenighthack.lockers.room.v1.Room.PostLockerChanges:input_type -> com.latenighthack.lockers.room.v1.PostLockerChangesRequest
+	11,  // 93: com.latenighthack.lockers.room.v1.Room.Subscription:input_type -> com.latenighthack.lockers.room.v1.SubscriptionRequest
+	23,  // 94: com.latenighthack.lockers.room.v1.Room.GetLocker:input_type -> com.latenighthack.lockers.room.v1.GetLockerRequest
+	21,  // 95: com.latenighthack.lockers.room.v1.Room.GetAllLockers:input_type -> com.latenighthack.lockers.room.v1.GetAllLockersRequest
+	13,  // 96: com.latenighthack.lockers.room.v1.Room.PostLockerChange:input_type -> com.latenighthack.lockers.room.v1.PostLockerChangeRequest
+	15,  // 97: com.latenighthack.lockers.room.v1.Room.DeleteLocker:input_type -> com.latenighthack.lockers.room.v1.DeleteLockerRequest
+	17,  // 98: com.latenighthack.lockers.room.v1.Room.LockLocker:input_type -> com.latenighthack.lockers.room.v1.LockLockerRequest
+	19,  // 99: com.latenighthack.lockers.room.v1.Room.UnlockLocker:input_type -> com.latenighthack.lockers.room.v1.UnlockLockerRequest
+	33,  // 100: com.latenighthack.lockers.room.v1.Room.GetWriteOutcome:input_type -> com.latenighthack.lockers.room.v1.GetWriteOutcomeRequest
+	38,  // 101: com.latenighthack.lockers.room.v1.Room.GetLockScope:output_type -> com.latenighthack.lockers.room.v1.GetLockScopeResponse
+	26,  // 102: com.latenighthack.lockers.room.v1.Room.Capabilities:output_type -> com.latenighthack.lockers.room.v1.CapabilitiesResponse
+	28,  // 103: com.latenighthack.lockers.room.v1.Room.SubscribeAndSnapshot:output_type -> com.latenighthack.lockers.room.v1.SubscribeAndSnapshotResponse
+	30,  // 104: com.latenighthack.lockers.room.v1.Room.GetLockers:output_type -> com.latenighthack.lockers.room.v1.GetLockersResponse
+	32,  // 105: com.latenighthack.lockers.room.v1.Room.PostLockerChanges:output_type -> com.latenighthack.lockers.room.v1.PostLockerChangesResponse
+	12,  // 106: com.latenighthack.lockers.room.v1.Room.Subscription:output_type -> com.latenighthack.lockers.room.v1.SubscriptionResponse
+	24,  // 107: com.latenighthack.lockers.room.v1.Room.GetLocker:output_type -> com.latenighthack.lockers.room.v1.GetLockerResponse
+	22,  // 108: com.latenighthack.lockers.room.v1.Room.GetAllLockers:output_type -> com.latenighthack.lockers.room.v1.GetAllLockersResponse
+	14,  // 109: com.latenighthack.lockers.room.v1.Room.PostLockerChange:output_type -> com.latenighthack.lockers.room.v1.PostLockerChangeResponse
+	16,  // 110: com.latenighthack.lockers.room.v1.Room.DeleteLocker:output_type -> com.latenighthack.lockers.room.v1.DeleteLockerResponse
+	18,  // 111: com.latenighthack.lockers.room.v1.Room.LockLocker:output_type -> com.latenighthack.lockers.room.v1.LockLockerResponse
+	20,  // 112: com.latenighthack.lockers.room.v1.Room.UnlockLocker:output_type -> com.latenighthack.lockers.room.v1.UnlockLockerResponse
+	36,  // 113: com.latenighthack.lockers.room.v1.Room.GetWriteOutcome:output_type -> com.latenighthack.lockers.room.v1.GetWriteOutcomeResponse
+	101, // [101:114] is the sub-list for method output_type
+	88,  // [88:101] is the sub-list for method input_type
+	88,  // [88:88] is the sub-list for extension type_name
+	88,  // [88:88] is the sub-list for extension extendee
+	0,   // [0:88] is the sub-list for field type_name
 }
 
 func init() { file_room_v1_room_service_proto_init() }

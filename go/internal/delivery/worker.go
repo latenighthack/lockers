@@ -43,6 +43,7 @@ import (
 
 	commonv1 "github.com/latenighthack/lockers/go/gen/common/v1"
 	sessionv1 "github.com/latenighthack/lockers/go/gen/session/v1"
+	"github.com/latenighthack/lockers/go/internal/access"
 	"github.com/latenighthack/lockers/go/internal/gateway"
 	"github.com/latenighthack/lockers/go/internal/sched"
 	"github.com/latenighthack/lockers/go/internal/session"
@@ -105,6 +106,10 @@ type Config struct {
 	CallTimeout time.Duration
 	Metrics     session.Metrics
 	Logger      *slog.Logger
+	// Access is the owner-only read policy: an event in an owner-only
+	// keyspace is delivered only to subscriptions whose owner verification
+	// covers that keyspace.
+	Access access.Policy
 }
 
 // Worker drains delivery work through sched: a sched.WorkDrainer claims due
@@ -259,6 +264,10 @@ func (w *Worker) process(ctx context.Context, c store.Claim) error {
 	if err != nil {
 		return err
 	}
+	var ownerOnly *int64
+	if ks := ev.GetLocker().GetLockerId().GetKeyspace().GetValue(); ev.GetLocker() != nil && w.cfg.Access.OwnerOnly(c.Item.Room, ks) {
+		ownerOnly = &ks
+	}
 	lease := &leaseKeeper{w: w, c: c, last: w.cfg.Clock.Now()}
 	for {
 		if err := lease.renew(ctx); err != nil {
@@ -272,7 +281,7 @@ func (w *Worker) process(ctx context.Context, c store.Claim) error {
 			out, remote = nil, nil
 			var err error
 			res, err = tx.ResolveGroups(store.ResolveRequest{Claim: c, Now: now, MaxRecipients: maxRecipients,
-				MaxExpansionBytes: gateway.MaxBatchExpansionBytes - expansionMargin})
+				MaxExpansionBytes: gateway.MaxBatchExpansionBytes - expansionMargin, OwnerOnlyKeyspace: ownerOnly})
 			if err != nil {
 				return err
 			}

@@ -61,6 +61,10 @@ type Config struct {
 	// LockerAgentRegistry.None). ExampleLockerAgent is the illustrative agent.
 	Agents AgentRegistry
 
+	// AccessPolicy, when set, marks keyspaces owner-only (see Access). It is
+	// combined with every registered AccessPolicyProvider extension.
+	AccessPolicy func(room []byte, keyspace int32) Access
+
 	// MetricsHandler, when set, is served at /metrics on the public handler.
 	MetricsHandler http.Handler
 }

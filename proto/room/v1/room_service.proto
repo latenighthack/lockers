@@ -35,6 +35,9 @@ message SubscriptionRequest {
   // Monotonic durable intent generation, signed by the session proof.
   int64 intent_revision = 3;
 
+  // Optional whole-room owner attestation (owner-only access policies).
+  common.v1.OwnerAttestation owner_attestation = 21;
+
   message Subscribe {
   }
 
@@ -192,6 +195,11 @@ message GetAllLockersRequest {
   // Positive sizes select immutable leased snapshot pages (maximum 64 items).
   int32 page_size = 10;
   bytes page_token = 11;
+  // Optional owner read proof (owner-only access policies): the session, its
+  // proof (operation "get-all-lockers") and the attestation bound to its nonce.
+  common.v1.SessionId session_id = 12;
+  common.v1.SessionProof proof = 13;
+  common.v1.OwnerAttestation owner_attestation = 14;
 }
 
 message GetAllLockersResponse {
@@ -212,6 +220,11 @@ message GetAllLockersResponse {
 message GetLockerRequest {
   common.v1.RoomId room_id = 1;
   common.v1.LockerId locker_id = 2;
+  // Optional owner read proof (owner-only access policies): the session, its
+  // proof (operation "get-locker") and the attestation bound to its nonce.
+  common.v1.SessionId session_id = 3;
+  common.v1.SessionProof proof = 4;
+  common.v1.OwnerAttestation owner_attestation = 5;
 }
 
 message GetLockerResponse {
@@ -250,6 +263,9 @@ message SubscribeAndSnapshotRequest {
   bytes page_token = 11;
   // The same subscription intent generation is used on every snapshot page.
   int64 intent_revision = 4;
+  // Optional owner attestation (owner-only access policies) for the request's
+  // scope: its single keyspace, or the whole room.
+  common.v1.OwnerAttestation owner_attestation = 21;
 }
 message SubscribeAndSnapshotResponse {
   SubscriptionResponse.Result result = 1;
@@ -261,6 +277,11 @@ message SubscribeAndSnapshotResponse {
 message GetLockersRequest {
   common.v1.RoomId room_id = 1;
   repeated common.v1.LockerId locker_ids = 2;
+  // Optional owner read proof (owner-only access policies): the session, its
+  // proof (operation "get-lockers") and the attestation bound to its nonce.
+  common.v1.SessionId session_id = 3;
+  common.v1.SessionProof proof = 4;
+  common.v1.OwnerAttestation owner_attestation = 5;
 }
 message GetLockersResponse { repeated GetLockerResponse results = 1; }
 message PostLockerChangesRequest {

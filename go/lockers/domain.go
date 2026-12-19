@@ -2,6 +2,7 @@ package lockers
 
 import (
 	"context"
+	"github.com/latenighthack/lockers/go/internal/access"
 	"sync/atomic"
 
 	"google.golang.org/grpc/codes"
@@ -61,6 +62,8 @@ type sessionLayer struct {
 	gateway  *gateway.Service
 	acceptor *gateway.Acceptor
 	worker   *delivery.Worker
+	// access is the owner-only policy resolved at Open.
+	access access.Policy
 }
 
 func newSessionLayer(cfg Config) *sessionLayer {
@@ -83,7 +86,7 @@ func (l *sessionLayer) open(ctx context.Context, st store.Store, cfg Config, att
 	}
 	l.store.set(st)
 	l.worker = delivery.New(delivery.Config{Store: st, Clock: schedClock{cfg.Clock}, Acceptor: l.acceptor,
-		Partitions: []string{delivery.StandalonePartition}, Metrics: cfg.Metrics})
+		Partitions: []string{delivery.StandalonePartition}, Metrics: cfg.Metrics, Access: l.access})
 	l.worker.Start(ctx)
 	return nil
 }

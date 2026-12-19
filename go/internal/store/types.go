@@ -296,6 +296,25 @@ type SubscriptionIntent struct {
 	Room       RoomID
 	Revision   int64
 	Subscribed bool
+	// Owner is the owner verification of a subscribe. ApplyIntent stores it on
+	// the active subscription (new or existing) whenever Subscribed is true and
+	// the intent is not stale; the zero value means not verified.
+	Owner OwnerVerification
+}
+
+// OwnerVerification records that a subscribe carried a valid owner
+// attestation (owner-only access policies). Whole-room verification covers
+// every keyspace; otherwise only Keyspace is covered.
+type OwnerVerification struct {
+	Verified  bool
+	WholeRoom bool
+	Keyspace  int64
+}
+
+// Covers reports whether delivery of an event in an owner-only keyspace to a
+// subscription with this verification is allowed.
+func (o OwnerVerification) Covers(keyspace int64) bool {
+	return o.Verified && (o.WholeRoom || o.Keyspace == keyspace)
 }
 
 // IntentResult reports the authoritative revision after applying or observing
@@ -312,6 +331,7 @@ type Subscription struct {
 	Session SessionID
 	Room    RoomID
 	Since   RoomSeq
+	Owner   OwnerVerification
 }
 
 // RoomPolicy configures optional membership enforcement for a room. Rooms
@@ -490,6 +510,10 @@ type ResolveRequest struct {
 	Now               UnixMillis
 	MaxRecipients     int   // 1..1024
 	MaxExpansionBytes int64 // 0 = 64 MiB
+	// OwnerOnlyKeyspace, when set, restricts recipients to subscriptions whose
+	// owner verification covers that keyspace (the event is in an owner-only
+	// keyspace).
+	OwnerOnlyKeyspace *int64
 }
 
 // RecipientGroup is a set of recipients hosted by one gateway node. Node ""
