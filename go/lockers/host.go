@@ -12,6 +12,7 @@ import (
 	ktbuf "github.com/latenighthack/ktbuf/go"
 
 	"github.com/latenighthack/lockers/go/internal/push"
+	"github.com/latenighthack/lockers/go/internal/store"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -49,6 +50,7 @@ type Host struct {
 	ready   atomic.Bool
 	db      *hostDB
 	sched   *scheduler
+	session *sessionLayer
 	cancel  context.CancelFunc
 	started []Extension
 
@@ -92,9 +94,10 @@ func New(cfg Config) (*Host, error) {
 	h.privileged = ktbuf.NewServer(append(opts, ktbuf.WithAuthenticator(h.authenticatePrivileged))...)
 
 	room := newRoomService(cfg)
+	h.session = newSessionLayer(cfg)
 	h.pushBridge = &pushBridge{}
-	registerPublic(h.public, room, h.pushBridge)
-	registerPrivileged(h.privileged, room, h.pushBridge)
+	registerPublic(h.public, room, h.session, h.pushBridge)
+	registerPrivileged(h.privileged, room, h.session, h.pushBridge)
 
 	h.mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	h.mux.HandleFunc("/readyz", func(w http.ResponseWriter, _ *http.Request) {
@@ -210,6 +213,19 @@ func (h *Host) open(ctx context.Context) error {
 	runCtx, cancel := context.WithCancel(context.Background())
 	h.cancel = cancel
 	h.sched = newScheduler(runCtx, h.cfg.Clock)
+	// Push attaches to the domain store before delivery starts, so every
+	// offline delivery reaches the push policy; its broadcast fans out to live
+	// streams through the session layer's acceptor.
+	if err := h.session.open(runCtx, h.cfg, func(st store.Store) error {
+		svc, err := h.attachPush(runCtx, st, h.session.acceptor)
+		if err != nil {
+			return fmt.Errorf("lockers: attach push: %w", err)
+		}
+		h.session.acceptor.SetPush(svc)
+		return nil
+	}); err != nil {
+		return err
+	}
 	deps := HostDeps{DB: db, Dialect: dialect, Clock: h.cfg.Clock, Wake: h.sched, Lockers: domainStub{}, Metrics: h.cfg.Metrics}
 	for _, ext := range h.exts {
 		if err := ext.Start(runCtx, deps); err != nil {
@@ -250,12 +266,18 @@ func (h *Host) closeLocked(ctx context.Context) error {
 		}
 	}
 	h.started = nil
+	// Delivery stops before push (it calls the push policy); the store closes
+	// last, after push.
+	h.session.stopDelivery()
 	if h.pushSvc != nil {
+		h.session.acceptor.SetPush(nil)
 		if err := h.pushSvc.Stop(ctx); err != nil {
 			errs = append(errs, fmt.Errorf("stop push: %w", err))
 		}
 		h.pushBridge.set(nil, nil)
+		h.pushSvc = nil
 	}
+	errs = append(errs, h.session.close())
 	if h.sched != nil {
 		h.sched.close()
 	}

@@ -15,17 +15,9 @@ import (
 	sessionv1 "github.com/latenighthack/lockers/go/gen/session/v1"
 )
 
-type (
-	sessionService struct {
-		sessionv1.UnimplementedSessionServer
-	}
-	gatewayService struct {
-		sessionv1.UnimplementedSessionGatewayServer
-	}
-	clusterService struct {
-		clusterv1.UnimplementedClusterServer
-	}
-)
+type clusterService struct {
+	clusterv1.UnimplementedClusterServer
+}
 
 // roomService implements Room.Capabilities; everything else is unimplemented.
 type roomService struct {
@@ -62,18 +54,18 @@ func (r *roomService) Capabilities(context.Context, *roomv1.CapabilitiesRequest)
 }
 
 // registerPublic mounts Kotlin's clientServices: Session, Room, Push.
-func registerPublic(s grpc.ServiceRegistrar, room *roomService, pb *pushBridge) {
-	sessionv1.RegisterSessionServer(s, sessionService{})
+func registerPublic(s grpc.ServiceRegistrar, room *roomService, sessions *sessionLayer, pb *pushBridge) {
+	sessionv1.RegisterSessionServer(s, sessions.session)
 	roomv1.RegisterRoomServer(s, room)
 	pushv1.RegisterPushServer(s, pb)
 }
 
 // registerPrivileged mounts Kotlin's adminServices and peerServices.
-func registerPrivileged(s grpc.ServiceRegistrar, room *roomService, pb *pushBridge) {
+func registerPrivileged(s grpc.ServiceRegistrar, room *roomService, sessions *sessionLayer, pb *pushBridge) {
 	pushv1.RegisterPushAdminServer(s, pb)
 	broadcastv1.RegisterBroadcastAdminServer(s, pb)
 	clusterv1.RegisterClusterServer(s, clusterService{})
-	sessionv1.RegisterSessionGatewayServer(s, gatewayService{})
+	sessionv1.RegisterSessionGatewayServer(s, sessions.gateway)
 	pushv1.RegisterPushGatewayServer(s, pb)
 	roomv1.RegisterRoomServer(s, room)
 }

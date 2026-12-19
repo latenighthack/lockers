@@ -19,7 +19,6 @@ import (
 	commonv1 "github.com/latenighthack/lockers/go/gen/common/v1"
 	pushv1 "github.com/latenighthack/lockers/go/gen/push/v1"
 	"github.com/latenighthack/lockers/go/internal/store"
-	"github.com/latenighthack/lockers/go/internal/store/memstore"
 )
 
 func call(t *testing.T, base, service, method string, req, resp proto.Message, hdr map[string]string) (grpcStatus string) {
@@ -61,16 +60,17 @@ func TestPushServicesAreSurfacedAndGuarded(t *testing.T) {
 	defer pub.Close()
 	defer priv.Close()
 
-	// Before storage integration the services answer UNIMPLEMENTED (12).
-	if st := call(t, priv.URL, "push.v1.PushAdmin", "GetQueueStats", &pushv1.GetQueueStatsRequest{}, nil, map[string]string{"x-admin-token": "adm"}); st != "12" {
-		t.Fatalf("detached push: %q", st)
-	}
-
-	st := memstore.New(store.DefaultConfig())
-	defer st.Close()
-	svc, err := h.attachPush(ctx, st, nil)
+	// Open attaches push to the host's domain store (memory storage).
+	st, err := h.session.store.get()
 	if err != nil {
 		t.Fatal(err)
+	}
+	svc := h.pushSvc
+	if svc == nil {
+		t.Fatal("Open did not attach push")
+	}
+	if _, err := h.attachPush(ctx, st, nil); err == nil {
+		t.Fatal("second attach accepted")
 	}
 	if len(svc.Supported()) != 3 {
 		t.Fatalf("default config must serve all backends through the dev sink: %v", svc.Supported())

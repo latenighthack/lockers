@@ -30,3 +30,4 @@ local.properties
 # Isolated Fullhouse paired-build state
 .fh/
 .artifacts/
+go/bin/
