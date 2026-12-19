@@ -84,15 +84,24 @@ func newSessionLayer(cfg Config) *sessionLayer {
 }
 
 // open binds the store and starts the delivery worker on the host scheduler.
-func (l *sessionLayer) open(cfg Config, sched WorkScheduler) {
+func (l *sessionLayer) open(ctx context.Context, cfg Config) {
 	st := openStore(cfg)
 	if st == nil {
 		return
 	}
 	l.store.set(st)
-	l.worker = delivery.New(delivery.Config{Store: st, Sched: sched, Clock: cfg.Clock, Acceptor: l.acceptor,
+	l.worker = delivery.New(delivery.Config{Store: st, Clock: schedClock{cfg.Clock}, Acceptor: l.acceptor,
 		Partitions: []string{delivery.StandalonePartition}, Metrics: cfg.Metrics})
-	l.worker.Start()
+	l.worker.Start(ctx)
+}
+
+// wakeDelivery wakes the delivery worker for partition. Room commits call it
+// after their transaction committed (delivery.StandalonePartition on a
+// standalone host).
+func (l *sessionLayer) wakeDelivery(partition string) {
+	if l.worker != nil {
+		l.worker.Wake(partition)
+	}
 }
 
 func (l *sessionLayer) close() error {

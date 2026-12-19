@@ -116,7 +116,7 @@ func (s *Stream) Send(m *sessionv1.WatchSessionResponse) error {
 	}
 }
 
-func (s *Stream) Context() context.Context      { return s.ctx }
+func (s *Stream) Context() context.Context     { return s.ctx }
 func (s *Stream) SetHeader(metadata.MD) error  { return nil }
 func (s *Stream) SendHeader(metadata.MD) error { return nil }
 func (s *Stream) SetTrailer(metadata.MD)       {}
@@ -142,122 +142,6 @@ func (s *Stream) None(t testing.TB, d time.Duration) {
 	case m := <-s.Out:
 		t.Fatalf("unexpected response %v", m)
 	case <-time.After(d):
-	}
-}
-
-// Clock is a settable clock.
-type Clock struct {
-	mu  sync.Mutex
-	now time.Time
-}
-
-// NewClock starts at t.
-func NewClock(t time.Time) *Clock { return &Clock{now: t} }
-
-func (c *Clock) Now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.now
-}
-
-// Advance moves the clock forward.
-func (c *Clock) Advance(d time.Duration) {
-	c.mu.Lock()
-	c.now = c.now.Add(d)
-	c.mu.Unlock()
-}
-
-// Sched is an in-process scheduler with coalesced per-partition runs and
-// real one-shot timers measured against a Clock-independent wall time. It
-// records Schedule calls so tests can assert the armed due time.
-type Sched struct {
-	mu        sync.Mutex
-	subs      map[string]func(context.Context)
-	running   map[string]bool
-	pending   map[string]bool
-	Scheduled map[string]time.Time
-	timers    []*time.Timer
-	ctx       context.Context
-	wg        sync.WaitGroup
-	// Fire, when set, makes Schedule fire after this wall delay instead of
-	// never (tests drive time explicitly by default).
-	Fire time.Duration
-}
-
-// NewSched returns a scheduler stopped at test end.
-func NewSched(t testing.TB) *Sched {
-	ctx, cancel := context.WithCancel(context.Background())
-	s := &Sched{subs: map[string]func(context.Context){}, running: map[string]bool{}, pending: map[string]bool{},
-		Scheduled: map[string]time.Time{}, ctx: ctx}
-	t.Cleanup(func() {
-		cancel()
-		s.mu.Lock()
-		for _, tm := range s.timers {
-			tm.Stop()
-		}
-		s.mu.Unlock()
-		s.wg.Wait()
-	})
-	return s
-}
-
-func (s *Sched) Schedule(p string, due time.Time) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.Scheduled[p] = due
-	if s.Fire > 0 {
-		s.timers = append(s.timers, time.AfterFunc(s.Fire, func() { s.Wake(p) }))
-	}
-}
-
-// Due returns the last armed due time for p.
-func (s *Sched) Due(p string) (time.Time, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	d, ok := s.Scheduled[p]
-	return d, ok
-}
-
-func (s *Sched) Wake(p string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.ctx.Err() != nil {
-		return
-	}
-	fn := s.subs[p]
-	if fn == nil {
-		return
-	}
-	if s.running[p] {
-		s.pending[p] = true
-		return
-	}
-	s.running[p] = true
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		for {
-			fn(s.ctx)
-			s.mu.Lock()
-			if !s.pending[p] || s.ctx.Err() != nil {
-				s.running[p] = false
-				s.mu.Unlock()
-				return
-			}
-			s.pending[p] = false
-			s.mu.Unlock()
-		}
-	}()
-}
-
-func (s *Sched) Subscribe(p string, fn func(context.Context)) func() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.subs[p] = fn
-	return func() {
-		s.mu.Lock()
-		delete(s.subs, p)
-		s.mu.Unlock()
 	}
 }
 

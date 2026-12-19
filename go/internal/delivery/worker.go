@@ -20,7 +20,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"sync"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -30,6 +29,7 @@ import (
 	commonv1 "github.com/latenighthack/lockers/go/gen/common/v1"
 	sessionv1 "github.com/latenighthack/lockers/go/gen/session/v1"
 	"github.com/latenighthack/lockers/go/internal/gateway"
+	"github.com/latenighthack/lockers/go/internal/sched"
 	"github.com/latenighthack/lockers/go/internal/session"
 	"github.com/latenighthack/lockers/go/internal/store"
 )
@@ -42,16 +42,9 @@ const StandalonePartition = "standalone"
 // PushPolicy is implemented by the push service; see gateway.PushPolicy.
 type PushPolicy = gateway.PushPolicy
 
-// Scheduler is the subset of lockers.WorkScheduler the worker uses.
-type Scheduler interface {
-	Schedule(partition string, due time.Time)
-	Wake(partition string)
-	Subscribe(partition string, fn func(ctx context.Context)) (cancel func())
-}
-
 // Bounds (Kotlin DeliveryWorker / DeliveryOutboxStore.claim).
 const (
-	leaseMs        = 30_000
+	leaseFor       = 30 * time.Second
 	renewAfter     = 10 * time.Second
 	gatewayTimeout = 10 * time.Second
 	perLane        = 64
@@ -61,56 +54,53 @@ const (
 	// to the stored payload before acceptance (ResolveGroups charges the raw
 	// work payload).
 	expansionMargin = 64 << 10
-	idleRetry       = time.Second
 )
 
 // Config wires a Worker.
 type Config struct {
 	Store    store.Store
-	Sched    Scheduler
-	Clock    session.Clock
+	Clock    sched.Clock
 	Acceptor *gateway.Acceptor
 	// Node is this node's gateway identity. Groups whose node is "" (offline)
 	// or Node are accepted in-process.
 	Node string
 	// Remote reaches peer gateways. Nil (standalone) accepts every group
 	// in-process: the inbox is shared, only live notification is local.
-	Remote     gateway.RemoteGateway
+	Remote gateway.RemoteGateway
+	// Partitions are assigned (and recovered) at Start.
 	Partitions []string
 	// Kind is the work kind drained (default store.KindDelivery).
 	Kind string
 	// Owner names this worker in leases.
 	Owner string
-	// MaxConcurrent bounds lanes delivered at once (default 4), so one slow
-	// gateway cannot hold up other rooms.
-	MaxConcurrent int
-	Metrics       session.Metrics
-	Logger        *slog.Logger
+	// Lanes bounds the rooms claimed per drain batch (default 4).
+	Lanes int
+	// Concurrency bounds concurrently draining partitions (default 4).
+	Concurrency int
+	Metrics     session.Metrics
+	Logger      *slog.Logger
 }
 
-// Worker drains delivery work.
+// Worker drains delivery work through sched: a sched.WorkDrainer claims due
+// items (per-room lanes, bounded bytes) and calls handle for each; the
+// sched.Worker owns wakes, due timers and supervised retry.
 type Worker struct {
-	cfg Config
-
-	mu       sync.Mutex
-	inflight int
-	closed   bool
-	cancels  []func()
-	ctx      context.Context
-	stop     context.CancelFunc
-	wg       sync.WaitGroup
+	cfg     Config
+	drainer *sched.WorkDrainer
+	sched   *sched.Worker
+	budget  int
 }
 
-// New builds a worker; Start subscribes it.
+// New builds a stopped worker.
 func New(cfg Config) *Worker {
 	if cfg.Kind == "" {
 		cfg.Kind = store.KindDelivery
 	}
 	if cfg.Clock == nil {
-		cfg.Clock = session.SystemClock
+		cfg.Clock = sched.SystemClock{}
 	}
-	if cfg.MaxConcurrent <= 0 {
-		cfg.MaxConcurrent = 4
+	if cfg.Lanes <= 0 {
+		cfg.Lanes = 4
 	}
 	if cfg.Owner == "" {
 		cfg.Owner = "delivery"
@@ -121,176 +111,49 @@ func New(cfg Config) *Worker {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
-	ctx, stop := context.WithCancel(context.Background())
-	return &Worker{cfg: cfg, ctx: ctx, stop: stop}
+	w := &Worker{cfg: cfg, budget: cfg.Lanes * perLane}
+	w.drainer = &sched.WorkDrainer{Store: cfg.Store, Clock: cfg.Clock, Kinds: []string{cfg.Kind}, Owner: cfg.Owner,
+		LeaseFor: leaseFor, PerLane: perLane, MaxBytes: claimBytes, Handle: w.handle}
+	w.sched = sched.New(sched.Config{Clock: cfg.Clock, Drainer: w.drainer, Budget: w.budget, Concurrency: cfg.Concurrency,
+		AutoAssign: true, OnError: func(_ string, err error) {
+			cfg.Metrics.Inc("lockers.delivery.failures", "queue", cfg.Kind)
+			cfg.Logger.Warn("delivery drain failed", "error", err)
+		}})
+	return w
 }
 
-// Start subscribes to partition wakes and wakes each partition once: the
-// startup drain recovers leases left by a dead process and arms the timer.
-func (w *Worker) Start() {
-	for _, p := range w.cfg.Partitions {
-		p := p
-		cancel := w.cfg.Sched.Subscribe(p, func(context.Context) { w.drain(p) })
-		w.mu.Lock()
-		w.cancels = append(w.cancels, cancel)
-		w.mu.Unlock()
-	}
-	for _, p := range w.cfg.Partitions {
-		w.cfg.Sched.Wake(p)
+// Start runs the worker and assigns its partitions; assignment recovers them
+// from durable state (leases left by a dead process, persisted retries).
+func (w *Worker) Start(ctx context.Context) {
+	w.sched.Start(ctx)
+	if len(w.cfg.Partitions) > 0 {
+		w.sched.Assign(w.cfg.Partitions...)
 	}
 }
+
+// Wake runs partition now. Call it after the transaction that enqueued
+// delivery work committed (never inside it).
+func (w *Worker) Wake(partition string) { w.sched.Wake(partition) }
+
+// Schedule arms partition for work committed with a later due time.
+func (w *Worker) Schedule(partition string, due time.Time) { w.sched.Schedule(partition, due) }
+
+// Sched exposes the underlying worker (tests, stats, cluster Assign/Release).
+func (w *Worker) Sched() *sched.Worker { return w.sched }
 
 // Close stops claiming and waits for in-flight deliveries.
-func (w *Worker) Close() {
-	w.mu.Lock()
-	w.closed = true
-	cancels := w.cancels
-	w.cancels = nil
-	w.mu.Unlock()
-	for _, c := range cancels {
-		c()
-	}
-	w.stop()
-	w.wg.Wait()
+func (w *Worker) Close() { w.sched.Stop() }
+
+// DrainOnce runs one bounded drain batch of partition synchronously and
+// reports whether it claimed anything.
+func (w *Worker) DrainOnce(ctx context.Context, partition string) (bool, error) {
+	more, _, err := w.drainer.Drain(ctx, partition, w.budget)
+	return more, err
 }
 
-func (w *Worker) now() store.UnixMillis { return session.NowMillis(w.cfg.Clock) }
+func (w *Worker) now() store.UnixMillis { return store.UnixMillis(w.cfg.Clock.Now().UnixMilli()) }
 
 func (w *Worker) label() []string { return []string{"queue", w.cfg.Kind} }
-
-// drain is the partition wake handler: claim as many lanes as there are free
-// delivery slots and deliver them in the background; with nothing claimable,
-// arm the partition timer for its next due item.
-func (w *Worker) drain(partition string) {
-	w.mu.Lock()
-	free := w.cfg.MaxConcurrent - w.inflight
-	closed := w.closed
-	w.mu.Unlock()
-	if closed || free <= 0 {
-		return
-	}
-	lanes, err := w.claim(w.ctx, partition, free)
-	if err != nil {
-		if w.ctx.Err() == nil {
-			w.cfg.Metrics.Inc("lockers.delivery.failures", w.label()...)
-			w.cfg.Logger.Warn("delivery claim failed", "error", err)
-			w.cfg.Sched.Schedule(partition, w.cfg.Clock.Now().Add(idleRetry))
-		}
-		return
-	}
-	if len(lanes) == 0 {
-		w.arm(partition)
-		return
-	}
-	for _, lane := range lanes {
-		w.mu.Lock()
-		if w.closed {
-			w.mu.Unlock()
-			return
-		}
-		w.inflight++
-		w.wg.Add(1)
-		w.mu.Unlock()
-		go func(lane []store.Claim) {
-			defer w.wg.Done()
-			w.runLane(w.ctx, lane)
-			w.mu.Lock()
-			w.inflight--
-			w.mu.Unlock()
-			// The lane's next item, or other rooms' work, may now be claimable.
-			w.cfg.Sched.Wake(partition)
-		}(lane)
-	}
-}
-
-// DrainOnce claims up to MaxConcurrent lanes of partition and delivers them,
-// returning after they finish. It reports whether anything was claimed. Tests
-// and shutdown drains use it; production runs through Start.
-func (w *Worker) DrainOnce(ctx context.Context, partition string) (bool, error) {
-	lanes, err := w.claim(ctx, partition, w.cfg.MaxConcurrent)
-	if err != nil || len(lanes) == 0 {
-		return false, err
-	}
-	var wg sync.WaitGroup
-	for _, lane := range lanes {
-		wg.Add(1)
-		go func(lane []store.Claim) {
-			defer wg.Done()
-			w.runLane(ctx, lane)
-		}(lane)
-	}
-	wg.Wait()
-	return true, nil
-}
-
-// arm schedules the partition's next due work. A due time that is already
-// past while nothing was claimable is retried shortly rather than in a loop.
-func (w *Worker) arm(partition string) {
-	var due store.UnixMillis
-	var ok bool
-	err := w.cfg.Store.View(w.ctx, func(tx store.ReadTx) error {
-		var err error
-		due, ok, err = tx.NextDue(partition, []string{w.cfg.Kind})
-		return err
-	})
-	if err != nil {
-		if w.ctx.Err() == nil {
-			w.cfg.Logger.Warn("delivery next-due read failed", "error", err)
-			w.cfg.Sched.Schedule(partition, w.cfg.Clock.Now().Add(idleRetry))
-		}
-		return
-	}
-	if !ok {
-		return
-	}
-	at := time.UnixMilli(int64(due))
-	if now := w.cfg.Clock.Now(); !at.After(now) {
-		at = now.Add(idleRetry)
-	}
-	w.cfg.Sched.Schedule(partition, at)
-}
-
-func (w *Worker) claim(ctx context.Context, partition string, lanes int) ([][]store.Claim, error) {
-	if lanes > 64 {
-		lanes = 64
-	}
-	var claims []store.Claim
-	err := w.cfg.Store.InTx(ctx, func(tx store.Tx) error {
-		var err error
-		claims, err = tx.ClaimDue(store.ClaimRequest{Partition: partition, Kinds: []string{w.cfg.Kind}, Owner: w.cfg.Owner,
-			Now: w.now(), LeaseFor: leaseMs, MaxLanes: lanes, PerLane: perLane, MaxBytes: claimBytes})
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	if len(claims) > 0 {
-		w.cfg.Metrics.Observe("lockers.delivery.attempts", float64(len(claims)), w.label()...)
-	}
-	// Group by lane, keeping each lane's order.
-	index := map[string]int{}
-	var out [][]store.Claim
-	for _, c := range claims {
-		k := string(c.Item.Lane)
-		i, ok := index[k]
-		if !ok {
-			i = len(out)
-			index[k] = i
-			out = append(out, nil)
-		}
-		out[i] = append(out[i], c)
-	}
-	return out, nil
-}
-
-func (w *Worker) runLane(ctx context.Context, lane []store.Claim) {
-	for _, c := range lane {
-		if ctx.Err() != nil {
-			return // leases expire and another drain recovers them
-		}
-		w.process(ctx, c)
-	}
-}
 
 // outcome errors classify a failed delivery page.
 type parkError struct{ reason string }
@@ -338,18 +201,21 @@ func (w *Worker) isLocal(node string) bool {
 	return node == "" || node == w.cfg.Node || w.cfg.Remote == nil
 }
 
-// process delivers one claimed event, page by page of recipients.
-func (w *Worker) process(ctx context.Context, c store.Claim) {
+// process delivers one claimed event, page by page of recipients. Each page
+// resolves recipients and accepts local/offline groups in one transaction
+// that also advances the durable recipient cursor; remote groups advance it
+// only after their peers accepted. The final page's settlement (Complete) is
+// left to the WorkDrainer; a crash before it re-delivers that page, which the
+// inbox deduplicates.
+func (w *Worker) process(ctx context.Context, c store.Claim) error {
 	ev, encoded, err := decode(c.Item)
 	if err != nil {
-		w.fail(ctx, c, err)
-		return
+		return err
 	}
 	renewed := w.cfg.Clock.Now()
 	for {
 		if err := w.renew(ctx, c, &renewed); err != nil {
-			w.fail(ctx, c, err)
-			return
+			return err
 		}
 		now := w.now()
 		var res store.Resolution
@@ -379,14 +245,13 @@ func (w *Worker) process(ctx context.Context, c store.Claim) {
 					return resultError(out.Result)
 				}
 			}
-			if len(remote) > 0 {
-				return nil // progress is recorded after the peers accept
+			if len(remote) > 0 || res.Done {
+				return nil
 			}
-			return w.settle(tx, c, res, now)
+			return tx.AdvanceWork(c, res.Cursor)
 		})
 		if err != nil {
-			w.fail(ctx, c, err)
-			return
+			return err
 		}
 		out.AfterCommit()
 		if out != nil {
@@ -394,25 +259,18 @@ func (w *Worker) process(ctx context.Context, c store.Claim) {
 		}
 		if len(remote) > 0 {
 			if err := w.postRemote(ctx, c, &renewed, remote, ev, len(encoded)); err != nil {
-				w.fail(ctx, c, err)
-				return
+				return err
 			}
-			if err := w.cfg.Store.InTx(ctx, func(tx store.Tx) error { return w.settle(tx, c, res, w.now()) }); err != nil {
-				w.fail(ctx, c, err)
-				return
+			if !res.Done {
+				if err := w.cfg.Store.InTx(ctx, func(tx store.Tx) error { return tx.AdvanceWork(c, res.Cursor) }); err != nil {
+					return err
+				}
 			}
 		}
 		if res.Done {
-			return
+			return nil
 		}
 	}
-}
-
-func (w *Worker) settle(tx store.Tx, c store.Claim, res store.Resolution, now store.UnixMillis) error {
-	if res.Done {
-		return tx.CompleteWork(c, now)
-	}
-	return tx.AdvanceWork(c, res.Cursor)
 }
 
 func (w *Worker) renew(ctx context.Context, c store.Claim, last *time.Time) error {
@@ -421,7 +279,7 @@ func (w *Worker) renew(ctx context.Context, c store.Claim, last *time.Time) erro
 		return nil
 	}
 	*last = now
-	return w.cfg.Store.InTx(ctx, func(tx store.Tx) error { return tx.RenewWork(c, w.now(), leaseMs) })
+	return w.cfg.Store.InTx(ctx, func(tx store.Tx) error { return tx.RenewWork(c, w.now(), leaseFor.Milliseconds()) })
 }
 
 // postRemote sends the remote groups to their gateways in bounded batches. A
@@ -484,13 +342,18 @@ func (w *Worker) postBatch(ctx context.Context, client gateway.Client, batch []r
 	return nil
 }
 
-// fail records a failed attempt: park permanent failures, persist a retry due
-// time for everything else. A lost lease means another owner took over.
-func (w *Worker) fail(ctx context.Context, c store.Claim, err error) {
-	if errors.Is(err, store.ErrLeaseLost) {
-		return
+// handle is the WorkDrainer handler: deliver one claimed event and decide
+// its settlement. Permanent failures park; everything else persists a retry
+// due time; a lost lease abandons (another owner took over).
+func (w *Worker) handle(ctx context.Context, c store.Claim) sched.Outcome {
+	err := w.process(ctx, c)
+	switch {
+	case err == nil:
+		w.cfg.Metrics.Inc("lockers.delivery.completed", w.label()...)
+		return sched.Outcome{Action: sched.Complete}
+	case errors.Is(err, store.ErrLeaseLost), ctx.Err() != nil:
+		return sched.Outcome{Action: sched.Abandon}
 	}
-	now := w.now()
 	var park parkError
 	if errors.As(err, &park) || errors.Is(err, store.ErrQuota) {
 		reason := "recipient exceeds the delivery expansion budget"
@@ -498,25 +361,18 @@ func (w *Worker) fail(ctx context.Context, c store.Claim, err error) {
 			reason = park.reason
 		}
 		w.cfg.Metrics.Inc("lockers.delivery.parked", w.label()...)
-		if perr := w.cfg.Store.InTx(context.WithoutCancel(ctx), func(tx store.Tx) error { return tx.ParkWork(c, reason, now) }); perr != nil &&
-			!errors.Is(perr, store.ErrLeaseLost) {
-			w.cfg.Logger.Warn("delivery park failed", "error", perr)
-		}
-		return
+		return sched.Outcome{Action: sched.Park, Reason: reason}
 	}
 	w.cfg.Metrics.Inc("lockers.delivery.failures", w.label()...)
-	var retry retryError
 	reason := "delivery failed"
+	var retry retryError
 	if errors.As(err, &retry) {
 		reason = retry.reason
-	} else if ctx.Err() == nil {
+	} else {
 		w.cfg.Logger.Warn("delivery attempt failed; event remains recoverable", "error", err)
 	}
-	at := now + store.UnixMillis(backoff(c.Item.Attempts))
-	if rerr := w.cfg.Store.InTx(context.WithoutCancel(ctx), func(tx store.Tx) error { return tx.RetryWork(c, at, reason) }); rerr != nil &&
-		!errors.Is(rerr, store.ErrLeaseLost) {
-		w.cfg.Logger.Warn("delivery retry scheduling failed", "error", rerr)
-	}
+	return sched.Outcome{Action: sched.Retry, Reason: reason,
+		At: w.cfg.Clock.Now().Add(time.Duration(backoff(c.Item.Attempts)) * time.Millisecond)}
 }
 
 // backoff is DeliveryOutboxStore.retryIfPending's delay: 100ms doubling per

@@ -205,7 +205,7 @@ func (h *Host) open(ctx context.Context) error {
 	runCtx, cancel := context.WithCancel(context.Background())
 	h.cancel = cancel
 	h.sched = newScheduler(runCtx, h.cfg.Clock)
-	h.session.open(h.cfg, h.sched)
+	h.session.open(runCtx, h.cfg)
 	deps := HostDeps{DB: db, Dialect: dialect, Clock: h.cfg.Clock, Wake: h.sched, Lockers: domainStub{}, Metrics: h.cfg.Metrics}
 	for _, ext := range h.exts {
 		if err := ext.Start(runCtx, deps); err != nil {
