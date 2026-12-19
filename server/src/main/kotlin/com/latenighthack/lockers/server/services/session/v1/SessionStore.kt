@@ -3,6 +3,7 @@ package com.latenighthack.lockers.server.services.session.v1
 import com.latenighthack.ktstore.*
 import com.latenighthack.lockers.server.storage.v1.*
 import com.latenighthack.lockers.server.ServerResourceLimits
+import com.latenighthack.lockers.server.tools.withCommitWakes
 
 enum class SessionAdmission { CREATED, EXISTS, EXHAUSTED, NAMESPACE_EXHAUSTED }
 
@@ -42,8 +43,9 @@ interface SessionStore {
 }
 
 class SessionStoreImpl(private val database: Database) : SessionStore, Store<ServerSession>(database, SessionStoreImplDefinitionV1) {
+    // A commit scope: wakes fired by nested stores (the push-delivery outbox) follow this commit.
     override suspend fun <T> atomic(sessionId: ServerSessionId, block: suspend () -> T): T =
-        database.transaction("lockers.session-authority", block)
+        withCommitWakes { database.transaction("lockers.session-authority", block) }
 
     private class Revocations(database: Database) : Store<ServerSessionId>(database, RevokedSessionDefinitionV2) {
         suspend fun contains(id: ServerSessionId) = get(RevokedSessionDefinitionV2.sessionId.eq(id.toByteArray())) != null

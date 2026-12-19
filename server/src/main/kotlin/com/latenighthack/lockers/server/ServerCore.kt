@@ -54,19 +54,40 @@ abstract class ServerCore(
         overrideCoroutineContext + kotlinx.coroutines.SupervisorJob(overrideCoroutineContext[kotlinx.coroutines.Job])
     }
     @get:Provides val coroutineContext: kotlin.coroutines.CoroutineContext get() = contextHolder.value
-    suspend fun closeAndJoin() { coroutineContext[kotlinx.coroutines.Job]?.let { it.cancel(); it.join() } }
+    suspend fun closeAndJoin() {
+        try { coroutineContext[kotlinx.coroutines.Job]?.let { it.cancel(); it.join() } }
+        finally { if (wakeSourceHolder.isInitialized()) wakeSourceHolder.value.closeAndJoin() }
+    }
 
     @get:Provides var workTelemetry: OpenTelemetry = GlobalOpenTelemetry.get()
 
     @get:Provides val cpuAdmission by lazy { CpuAdmission(config.resourceLimits) }
 
+    /**
+     * Wakes for committed work. Defaults to Postgres `LISTEN/NOTIFY` whenever the database is a
+     * [ServerStorage.postgres] handle (in every ownership mode), else in-process only. Set before
+     * service construction to override (tests, custom backends).
+     */
+    var overrideWakeSource: com.latenighthack.lockers.server.tools.WakeSource? = null
+        set(value) {
+            check(!wakeSourceHolder.isInitialized()) { "Wake source must be configured before service construction" }
+            field = value
+        }
+    private val wakeSourceHolder = lazy {
+        overrideWakeSource ?: ServerStorage.postgresUrl(storageDelegate)?.let {
+            com.latenighthack.lockers.server.tools.PostgresNotifyWakeSource(it, meterRegistry)
+        } ?: com.latenighthack.lockers.server.tools.InProcessWakeSource()
+    }
+    @get:Provides val wakeSource: com.latenighthack.lockers.server.tools.WakeSource get() = wakeSourceHolder.value
+    private val cleanupSlot get() = com.latenighthack.lockers.server.tools.CleanupSlot(config.cleanupSlotUtcMinutes)
+
     private val pushDeliveryImpl by lazy {
         com.latenighthack.lockers.server.services.session.v1.PushDeliveryStore(storageDelegate,
-            QueueMetrics(meterRegistry, "push_delivery")) }
+            QueueMetrics(meterRegistry, "push_delivery"), wakeSource, cleanupSlot) }
     @get:Provides val pushDelivery: com.latenighthack.lockers.server.services.session.v1.PushDeliveryStore? get() = pushDeliveryImpl
     private val deliveryOutboxImpl by lazy {
         com.latenighthack.lockers.server.services.room.v1.DeliveryOutboxStore(storageDelegate, metrics =
-            QueueMetrics(meterRegistry, "room_delivery")) }
+            QueueMetrics(meterRegistry, "room_delivery"), wakes = wakeSource, cleanupSlot = cleanupSlot) }
     @get:Provides val deliveryOutbox: com.latenighthack.lockers.server.services.room.v1.DeliveryOutboxStore? get() = deliveryOutboxImpl
 
     private val sessionStoreImpl by lazy { SessionStoreImpl(storageDelegate) }
@@ -75,7 +96,9 @@ abstract class ServerCore(
     private val lockerStoreImpl by lazy { LockerStoreImpl(storageDelegate, config.resourceLimits) }
     private val lockStoreImpl by lazy { LockStoreImpl(storageDelegate, config.resourceLimits) }
     private val pushSessionStoreImpl by lazy { PushSessionStoreImpl(storageDelegate) }
-    private val pushQueueStoreImpl by lazy { PushQueueStoreImpl(storageDelegate) }
+    private val pushQueueStoreImpl by lazy {
+        PushQueueStoreImpl(storageDelegate, wakes = wakeSource, cleanupSlot = cleanupSlot)
+    }
     private val pushDeadLetterStoreImpl by lazy { PushDeadLetterStoreImpl(storageDelegate) }
 
     @get:Provides val sessionProofVerifier by lazy { com.latenighthack.lockers.server.services.session.v1.SessionProofVerifier(storageDelegate, sessionStore, limits = config.resourceLimits, cpuAdmission = cpuAdmission) }
@@ -85,7 +108,8 @@ abstract class ServerCore(
     @get:Provides val lockerStore: LockerStore = lockerStoreImpl
     @get:Provides val lockStore: LockStore = lockStoreImpl
     @get:Provides val pushStore: PushSessionStore = pushSessionStoreImpl
-    @get:Provides val pushQueueStore: PushQueueStore = pushQueueStoreImpl
+    // Lazy: the queue binds the wake source, which embedders may override after construction.
+    @get:Provides val pushQueueStore: PushQueueStore get() = pushQueueStoreImpl
     @get:Provides val pushDeadLetterStore: PushDeadLetterStore = pushDeadLetterStoreImpl
 
     private val registryHolder = lazy { overrideMeterRegistry ?: SimpleMeterRegistry() }
@@ -142,5 +166,7 @@ abstract class ServerCore(
 
         storageDelegate.open()
         sessionInboxStoreImpl.initializeAdmission()
+        // LISTEN before any worker starts, so nothing another node commits from here is missed.
+        wakeSource.start()
     }
 }

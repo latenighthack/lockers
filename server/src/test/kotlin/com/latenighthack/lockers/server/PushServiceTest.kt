@@ -1,6 +1,8 @@
 package com.latenighthack.lockers.server
 
 import assertk.assertThat
+import com.latenighthack.lockers.server.tools.InProcessWakeSource
+import com.latenighthack.lockers.server.tools.WakeSource
 import assertk.assertions.contains
 import assertk.assertions.containsExactlyInAnyOrder
 import assertk.assertions.doesNotContain
@@ -50,9 +52,10 @@ class PushServiceTest {
         providers: List<PushProvider>,
         dispatch: PushDispatchConfig = PushDispatchConfig.DEFAULT,
         delegate: Database = com.latenighthack.lockers.server.ServerStorage.inMemory(),
+        wakes: WakeSource = InProcessWakeSource(),
     ): Harness {
         val sessionStore = PushSessionStoreImpl(delegate)
-        val queueStore = PushQueueStoreImpl(delegate)
+        val queueStore = PushQueueStoreImpl(delegate, wakes = wakes)
         val deadLetterStore = PushDeadLetterStoreImpl(delegate)
         sessionStore.prepare()
         queueStore.prepare()
@@ -230,9 +233,11 @@ class PushServiceTest {
     @Test fun `worker discovers pushes saved by an API-only replica after startup`() = runBlocking {
         val database = ServerStorage.inMemory()
         val provider = RecordingPushProvider(PushBackendKind.APNS)
-        val worker = harness(listOf(provider), delegate = database)
-        val api = PushServiceImpl(worker.sessionStore, PushQueueStoreImpl(database), worker.deadLetterStore,
-            SimpleMeterRegistry(), emptyList(), PushDispatchConfig(workerEnabled = false))
+        // Replicas share the database and its wakes (Postgres NOTIFY in production); nothing polls.
+        val wakes = InProcessWakeSource()
+        val worker = harness(listOf(provider), delegate = database, wakes = wakes)
+        val api = PushServiceImpl(worker.sessionStore, PushQueueStoreImpl(database, wakes = wakes),
+            worker.deadLetterStore, SimpleMeterRegistry(), emptyList(), PushDispatchConfig(workerEnabled = false))
         try {
             worker.impl.start()
             delay(100) // The startup snapshot has completed before the other replica enqueues.

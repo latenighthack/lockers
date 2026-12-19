@@ -145,6 +145,13 @@ object ServerStorage {
         val delegate = com.latenighthack.lockers.server.tools.MeasuredStoreDelegate(
             SqlStoreDelegate(driver, "BYTEA", configuration), meterRegistry, telemetry,
         )
-        return Database(configuration, delegate, ReadCacheConfiguration.Disabled)
+        return Database(configuration, delegate, ReadCacheConfiguration.Disabled).also {
+            postgresUrls[it] = "jdbc:postgresql:" + location.removePrefix("jdbc:postgresql:")
+        }
     }
+
+    private val postgresUrls = java.util.Collections.synchronizedMap(java.util.WeakHashMap<Database, String>())
+
+    /** The JDBC URL of a handle built by [postgres], or null for any other backend. */
+    fun postgresUrl(database: Database): String? = postgresUrls[database]
 }

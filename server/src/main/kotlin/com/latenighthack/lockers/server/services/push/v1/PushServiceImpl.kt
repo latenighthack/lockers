@@ -16,6 +16,7 @@ import com.latenighthack.lockers.server.services.push.v1.providers.PushResult
 import com.latenighthack.lockers.server.services.push.v1.providers.WebPushProvider
 import com.latenighthack.lockers.server.storage.v1.*
 import com.latenighthack.lockers.server.tools.*
+import com.latenighthack.lockers.server.tools.DueTimer
 import io.micrometer.core.instrument.MeterRegistry
 import com.latenighthack.lockers.observability.*
 import io.micrometer.core.instrument.Tag
@@ -92,11 +93,7 @@ class LocalPushGatewayDiscovery(private val pushGatewayServer: PushGatewayServer
 private const val LAST_BACKEND_VALUE = 3
 private const val MILLIS_PER_SECOND = 1000.0
 private const val OPERATIONS_TIMEOUT_MILLIS = 4_000L
-private const val OPERATIONS_INTERVAL_MILLIS = 5_000L
-private const val MAINTENANCE_MIN_MILLIS = 1_000L
-private const val MAINTENANCE_MAX_MILLIS = 30_000L
-private const val CLAIM_POLL_MIN_MILLIS = 250L
-private const val CLAIM_POLL_MAX_MILLIS = 5_000L
+private const val CLAIM_RETRY_MS = 250L
 
 @ServiceScope
 @Inject
@@ -124,7 +121,29 @@ class PushServiceImpl(
         Semaphore(dispatch.sendConcurrencyPerBackend.coerceAtLeast(1))
     }
 
-    private val workAvailable = Channel<Unit>(Channel.CONFLATED)
+    /** Committed-work notices per backend; enqueues and other nodes' wakes land here. */
+    private val workAvailable = (0..LAST_BACKEND_VALUE).associateWith { Channel<Unit>(Channel.CONFLATED) }
+    /** One due-time timer per backend lane: retries, leases left by a dead worker. */
+    private val dueTimers = (0..LAST_BACKEND_VALUE).associateWith { DueTimer() }
+    private fun signalAll() {
+        workAvailable.values.forEach { it.trySend(Unit) }; dueTimers.values.forEach { it.signal() }
+    }
+    private val wakeSubscriptions = if (!pushQueueStore.supportsClaims) emptyList() else listOf(
+        pushQueueStore.wakes.subscribe(WakeKind.PUSH) { payload ->
+            val wake = DueWake.parse(payload)
+            val backend = wake?.target?.toIntOrNull()
+            when {
+                wake == null -> signalAll()
+                backend == null || backend !in 0..LAST_BACKEND_VALUE -> {}
+                wake.dueAt == null -> workAvailable.getValue(backend).trySend(Unit)
+                else -> dueTimers.getValue(backend).pullEarlier(wake.dueAt)
+            }
+        },
+        pushQueueStore.wakes.onReconnect { signalAll() },
+    )
+    private val gauges = SnapshotRefresher("push") { collectOperations(); seedGauges() }
+    private val activity =
+        if (!pushQueueStore.supportsClaims) null else pushQueueStore.wakes.onActivity { gauges.touch() }
     private val processorScope = CoroutineScope(coroutineContext + Dispatchers.IO + SupervisorJob(coroutineContext[Job]) + ServiceLifecycle.context)
     private val closing = kotlinx.coroutines.sync.Mutex()
     private var closed = false
@@ -194,23 +213,25 @@ class PushServiceImpl(
         queueMetrics.enabled.set(if (dispatch.workerEnabled) 1 else 0)
         queueMetrics.capacity.set(if (dispatch.workerEnabled) dispatch.sendConcurrencyPerBackend.coerceIn(1,
             256) * pushProviders.filter { it.isConfigured }.map { it.backend }.distinct().size + 1 else 0)
-        processorScope.launch { while (isActive) { collectOperations(); delay(OPERATIONS_INTERVAL_MILLIS) } }
+        // Gauges follow queue activity (local and other nodes' wakes); an idle queue is never read.
+        gauges.start(processorScope)
         if (!dispatch.workerEnabled) {
             // API-only replica: still report depths from the shared stores, but do
             // not drain. Enabled replicas coordinate through durable claims.
             logger.info("Push worker disabled on this replica; queue drain not started")
-            processorScope.launch { seedGauges() }
             return
         }
         logger.info("Starting push service processor")
         check(pushQueueStore.supportsClaims) { "Push workers require a durable queue with atomic claims" }
         check(processorJob == null) { "Push processor already started" }
+        // Expired pending pushes and completed-push retention run in the daily cleanup slot.
+        pushQueueStore.cleanup?.start(processorScope)
         processorJob = processorScope.launch {
             coroutineScope {
-                launch { maintainWhileActive() }
                 for (backend in listOf(0) + pushProviders.filter { it.isConfigured }.map { it.backend.protoValue }.distinct()) {
                     val count = if (backend == 0) 1 else dispatch.sendConcurrencyPerBackend.coerceIn(1, 256)
                     val slots = Semaphore(count)
+                    val freed = Channel<Unit>(Channel.CONFLATED)
                     val claimed = Channel<PushClaim>(count)
                     repeat(count) { launch {
                         for (claim in claimed) {
@@ -221,50 +242,60 @@ class PushServiceImpl(
                                     catch (cancelled: CancellationException) { if (!currentCoroutineContext().isActive) throw cancelled }
                                     catch (error: Exception) { logger.warn("push attempt failed; claim remains recoverable", error) }
                                 }
-                            } finally { slots.release(); workAvailable.trySend(Unit) }
+                            } finally { slots.release(); freed.trySend(Unit) }
                         }
                     } }
-                    launch {
-                        // Local enqueues signal workAvailable; the fallback poll backs off while idle.
-                        var idle = CLAIM_POLL_MIN_MILLIS
-                        while (isActive) {
-                            var available = 0
-                            repeat(count) { if (slots.tryAcquire()) available++ }
-                            if (available == 0) { withTimeoutOrNull(250) { workAvailable.receive() }; continue }
-                            queueMetrics.heartbeat()
-                            val claiming = System.nanoTime()
-                            val batch = try { pushQueueStore.claim(backend, workerId, System.currentTimeMillis(), available) }
-                                catch (cancelled: CancellationException) { repeat(available) { slots.release() }; throw cancelled }
-                                catch (error: Exception) { repeat(available) { slots.release() }; logger.warn("push claim failed; retrying durable queue", error); delay(250); continue }
-                            meterRegistry.safeMeters { queueMetrics.claim.record(System.nanoTime() - claiming,
-                                TimeUnit.NANOSECONDS) }
-                            repeat(available - batch.size) { slots.release() }
-                            batch.forEach { claim -> localClaims[requireNotNull(claim.push.pushId)] = claim; claimed.send(claim) }
-                            idle = when {
-                                batch.isNotEmpty() -> CLAIM_POLL_MIN_MILLIS
-                                withTimeoutOrNull(idle) { workAvailable.receive() } != null -> CLAIM_POLL_MIN_MILLIS
-                                else -> minOf(idle * 2, CLAIM_POLL_MAX_MILLIS)
-                            }
-                        }
-                    }
+                    launch { claimLoop(backend, count, slots, freed, claimed) }
                 }
             }
         }
     }
 
-    /** Maintenance parks expired pending pushes; with nothing pending it backs off. */
-    private suspend fun maintainWhileActive() {
-        var interval = MAINTENANCE_MIN_MILLIS
+    /**
+     * Claims while there is free capacity and due work. When a claim comes back empty, waits for a
+     * wake or the earliest stored due time (a retry or a lease). Nothing polls.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun claimLoop(backend: Int, count: Int, slots: Semaphore, freed: Channel<Unit>,
+        claimed: Channel<PushClaim>) {
+        val work = workAvailable.getValue(backend)
+        val timer = dueTimers.getValue(backend)
         while (currentCoroutineContext().isActive) {
-            val pending = try { pushQueueStore.maintain(); seedGauges() }
-                catch (cancelled: CancellationException) { throw cancelled }
-                catch (error: Exception) { logger.warn("push maintenance failed", error); 1L }
-            interval = if (pending > 0) MAINTENANCE_MIN_MILLIS else minOf(interval * 2, MAINTENANCE_MAX_MILLIS)
-            delay(interval)
+            var available = 0
+            repeat(count) { if (slots.tryAcquire()) available++ }
+            if (available == 0) { freed.receive(); continue }
+            queueMetrics.heartbeat()
+            val claiming = System.nanoTime()
+            val batch = try { pushQueueStore.claim(backend, workerId, System.currentTimeMillis(), available) }
+                catch (cancelled: CancellationException) { repeat(available) { slots.release() }; throw cancelled }
+                catch (error: Exception) {
+                    repeat(available) { slots.release() }
+                    logger.warn("push claim failed; retrying durable queue", error); delay(CLAIM_RETRY_MS); continue
+                }
+            meterRegistry.safeMeters { queueMetrics.claim.record(System.nanoTime() - claiming,
+                TimeUnit.NANOSECONDS) }
+            repeat(available - batch.size) { slots.release() }
+            batch.forEach { claim -> localClaims[requireNotNull(claim.push.pushId)] = claim; claimed.send(claim) }
+            if (batch.isNotEmpty()) continue
+            armNextDue(backend, timer)
+            // A pulled-in instant only shortens the wait; it needs no query.
+            while (timer.await(work) == DueTimer.Wake.WAIT) currentCoroutineContext().ensureActive()
         }
     }
 
-    /** Returns the pending total so idle maintenance can back off. */
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun armNextDue(backend: Int, timer: DueTimer) {
+        try {
+            timer.disarm()
+            timer.arm(pushQueueStore.nextDueAt(backend, System.currentTimeMillis()))
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: Exception) {
+            logger.warn("push due-time read failed; retrying", error)
+            timer.arm(System.currentTimeMillis() + CLAIM_RETRY_MS)
+        }
+    }
+
+    /** Reads queue and dead-letter depths into the gauges (on start and after activity). */
     private suspend fun seedGauges(): Long {
         val pending = pushQueueStore.pendingCounts()
         val dead = pushDeadLetterStore.counts()
@@ -293,7 +324,8 @@ class PushServiceImpl(
                 }
                 localClaims.clear()
                 pushProviders.forEach { try { it.closeAndJoin() } catch (failure: Throwable) { record(failure) } }
-                workAvailable.close()
+                wakeSubscriptions.forEach { it.close() }; activity?.close()
+                workAvailable.values.forEach { it.close() }
                 failed?.let { throw it }
             }
         }
@@ -551,9 +583,9 @@ class PushServiceImpl(
                     this.backend = registration.backend
                     this.encodedPush = encodedPush
                 }
+                // The committed enqueue wakes this backend's workers here and on other nodes.
                 if (!pushQueueStore.enqueue(serverPush, stableIdentity = request.deliveryId.isNotEmpty())) continue
                 backend?.let { counter("lockers.push.enqueued", it).increment() }
-                workAvailable.trySend(Unit)
             }
 
             SendPushResponse { result = SendPushResponse.Result.OK }
@@ -602,7 +634,7 @@ class PushServiceImpl(
     ): DrainQueueResponse {
         authorizeAdmin(context)
         val pending = pushQueueStore.pendingCounts().values.sum()
-        workAvailable.trySend(Unit)
+        signalAll()
         logger.info("Drain re-fed $pending queued pushes to the processor")
         return DrainQueueResponse { drained = pending }
     }
@@ -639,7 +671,6 @@ class PushServiceImpl(
                 PushBackendKind.fromProtoValue(dead.backend)?.let { counter("lockers.push.enqueued", it).increment() }
                 retried++
             }
-            workAvailable.trySend(Unit)
         }
         logger.info("Retried $retried dead letters")
         return RetryDeadLettersResponse { this.retried = retried }

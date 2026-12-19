@@ -47,7 +47,7 @@ dependencies {
     // The unshaded Netty BOM cannot update gRPC's relocated transport.
     implementation(platform(libs.grpc.bom))
     // Own the library runtime floor too, rather than relying on :server:run to override it.
-    runtimeOnly(libs.postgresql)
+    implementation(libs.postgresql)
     implementation(libs.pushy)
     implementation(libs.firebase.admin)
     implementation(libs.webpush)

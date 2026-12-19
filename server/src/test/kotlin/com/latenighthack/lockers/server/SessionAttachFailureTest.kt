@@ -82,9 +82,15 @@ class SessionAttachFailureTest {
         val sessions = SessionStoreImpl(database).also { it.prepare() }
         val inbox = SessionInboxStoreImpl(database).also { it.prepare() }
         database.open()
-        val service = SessionServiceImpl(sessions, inbox, SimpleMeterRegistry(), object : PushGatewayDiscovery {
+        // Nodes share the database and its wakes (Postgres NOTIFY in production); nothing polls.
+        val wakes = com.latenighthack.lockers.server.tools.InProcessWakeSource()
+        val pushes = object : PushGatewayDiscovery {
             override suspend fun findServer(sessionId: SessionId): PushGatewayService? = null
-        }, LocalSessionOwnership(), LockersConfig.defaults())
+        }
+        val service = SessionServiceImpl(sessions, inbox, SimpleMeterRegistry(), pushes, LocalSessionOwnership(),
+            LockersConfig.defaults(), wakeSource = wakes)
+        val other = SessionServiceImpl(SessionStoreImpl(database), SessionInboxStoreImpl(database),
+            SimpleMeterRegistry(), pushes, LocalSessionOwnership(), LockersConfig.defaults(), wakeSource = wakes)
         val context = GrpcRequestContext("", emptyMap(), emptyMap(), emptyMap(), SessionServer.Descriptor, SessionServer.Descriptor.methods[0])
         val sid = SessionId(byteArrayOf(2))
         val public = Secp256r1KeyPair.generate().publicKey.encode()
@@ -100,11 +106,11 @@ class SessionAttachFailureTest {
                 }
             }
             opened.await()
-            // A distinct instance using the shared database destroys it without touching local maps.
-            SessionStoreImpl(database).destroySession(ServerSessionId(sid.rawValue))
+            // Another node destroys it; its committed destruction wakes this node's stream.
+            other.destroySession(context, DestroySessionRequest(sessionId = sid))
             closed.await()
             Unit
-        } finally { service.close() }
+        } finally { service.close(); other.close() }
     }
 
 }

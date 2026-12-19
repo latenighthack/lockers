@@ -90,8 +90,6 @@ class LocalSessionGatewayDiscovery(private val sessionGatewayServer: SessionGate
 private data class OnlineServerSessionEvent(val event: ServerSessionEvent? = null, val receiveTime: Long = 0L, val sequence: Long = 0L, val clientEvent: Event? = null, val catchUp: Boolean = false)
 
 private const val BROADCAST_EVENT_ID_BYTES = 16
-private const val SESSION_WATCH_MIN_MILLIS = 1_000L
-private const val SESSION_WATCH_MAX_MILLIS = 10_000L
 
 @ServiceScope
 @Inject
@@ -111,6 +109,7 @@ class SessionServiceImpl(
     private val cpuAdmission: CpuAdmission = CpuAdmission(config.resourceLimits),
 
     private val workTelemetry: OpenTelemetry = GlobalOpenTelemetry.get(),
+    private val wakeSource: WakeSource = InProcessWakeSource(),
 ) : BaseServiceImpl(), SessionServer, SessionGatewayServer, BroadcastAdminServer {
     private val lifecycleStarted = java.util.concurrent.atomic.AtomicBoolean(false)
     private val lifecycleClosed = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -133,6 +132,24 @@ class SessionServiceImpl(
         it.rawValue.contentHashCode()
     }
     private val openStreamCancellationChannels = ConcurrentHashMap<ServerSessionId, Channel<Unit>>()
+    // Destruction on another node arrives as a wake; nothing polls the session row. Attachment
+    // and destruction share the session-authority lock and the wake follows the commit, so a
+    // stream is either rejected at attach or registered before the wake arrives.
+    private val sessionWakes = wakeSource.subscribe(WakeKind.SESSION) { hex ->
+        if (hex.isNotEmpty()) hexToBytes(hex)?.let { closeSessionStream(ServerSessionId(it)) }
+    }
+    // A reconnected listener may have missed destructions: re-check each open stream's row once.
+    private val sessionReconnects = wakeSource.onReconnect {
+        val open = openStreamCancellationChannels.keys.toList()
+        if (open.isNotEmpty()) deliveryScope.launch { open.forEach { recheckSession(it) } }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun recheckSession(id: ServerSessionId) {
+        try { if (sessionStore.getSessionById(id) == null) closeSessionStream(id) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: Exception) { logger.warn("Session re-check after wake reconnect failed", error) }
+    }
     // Live delivery must never suspend the emitter: enqueueEvent runs on the session shard inside
     // the room shard's postLockerChange, so a stalled stream collector would wedge both shards for
     // every room hashed to them. Sequence gaps trigger immediate inbox catch-up; reconnect also
@@ -169,6 +186,8 @@ class SessionServiceImpl(
         val storedId = ServerSessionId(id.rawValue)
         sessionStore.destroySession(storedId)
         closeSessionStream(storedId)
+        // Other nodes close their streams for this session from the wake (sent after commit).
+        wakeSource.wake(WakeKind.SESSION, storedId.rawValue.toHex())
         return DestroySessionResponse(result = DestroySessionResponse.Result.OK)
     }
 
@@ -283,6 +302,7 @@ class SessionServiceImpl(
                         val response = dispatchers.runOnDispatcher(SessionId(sessionId.rawValue)) {
                             dispatcherWaitTimer.record(System.nanoTime() - startTime, java.util.concurrent.TimeUnit.NANOSECONDS)
                             sessionInboxStore.deleteEvents(ack.acks.mapNotNull { it.eventId?.let { id -> ServerEventId(id.rawValue) } }, sessionId)
+                            wakeSource.activity()
                             ack.acks.mapNotNull { it.eventId?.rawValue?.toList() }.forEach(pendingDelivered::remove)
                             inboxDeletesCounter.increment(ack.acks.size.toDouble())
 
@@ -327,20 +347,8 @@ class SessionServiceImpl(
                 // Rejection response and Close already emitted; end this branch normally.
             }
         }, cancellationChannel.receiveAsFlow().map {
+            // Local destruction (closeSessionStream) or another node's, via the session wake.
             StreamControlEvent.Close()
-        }, flow {
-            val os = openState.await() ?: return@flow
-            // Local destruction closes the stream directly (closeSessionStream). This read only
-            // observes destruction by another node, so it backs off while the session lives.
-            var interval = SESSION_WATCH_MIN_MILLIS
-            while (currentCoroutineContext().isActive) {
-                delay(interval)
-                interval = minOf(interval * 2, SESSION_WATCH_MAX_MILLIS)
-                if (sessionStore.getSessionById(os.sessionId) == null) {
-                    cancellationChannel.trySend(Unit)
-                    return@flow
-                }
-            }
         }, flow {
             val os = openState.await() ?: return@flow
             val sessionId = os.sessionId
@@ -466,6 +474,7 @@ class SessionServiceImpl(
     suspend fun closeAndJoin() {
         ServiceLifecycle.requireExternalClose()
         lifecycleClosed.set(true)
+        sessionWakes.close(); sessionReconnects.close()
         deliveryScope.coroutineContext[Job]!!.cancelAndJoin()
         pushWorker?.closeAndJoin()
         dispatchers.closeAndJoin()
@@ -579,6 +588,7 @@ class SessionServiceImpl(
         }
         val events = recipients.inserted.map { sessionId -> ServerSessionEvent(ServerSessionId(sessionId.rawValue), ServerRoomId(roomIdRaw),
             ServerEventId(eventIdRaw), encodedPayload, encodedLocker, event.roomSequence) }
+        if (events.isNotEmpty()) wakeSource.activity()
         inboxSavesCounter.increment(events.size.toDouble())
         eventsPostedCounter.increment(events.size.toDouble())
         eventsQueuedCounter.increment(events.size.toDouble())

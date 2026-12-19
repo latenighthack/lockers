@@ -200,6 +200,9 @@ class AgentWorkflowTest {
             delay(150)
             assertNull(h.lockers.getLocker(ServerRoomId(room.rawValue), 0, ServerLockerId(derivedId.rawValue)))
             local = true
+            // Regaining a room is a recovery trigger (a claim steal or shard handoff wakes every
+            // local queue); nothing polls for it.
+            h.outbox.wakes.wakeAllLocal()
             awaitState(h, req, WriteOutcome.AgentState.APPLIED)
             caller.await()
         } finally { release.complete(Unit); h.close() }

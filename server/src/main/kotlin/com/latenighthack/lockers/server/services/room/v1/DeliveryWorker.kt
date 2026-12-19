@@ -16,15 +16,18 @@ import java.util.UUID
 import io.micrometer.core.instrument.MeterRegistry
 import com.latenighthack.lockers.observability.*
 import com.latenighthack.lockers.server.tools.safeMeters
+import com.latenighthack.lockers.server.tools.DueTimer
 import java.util.concurrent.TimeUnit
-
-private const val IDLE_POLL_MIN_MS = 250L
-private const val IDLE_POLL_MAX_MS = 5_000L
-private const val IDLE_LANE_POLL_MS = 30_000L
 
 private data class RoutedDelivery(val intent: ServerDeliveryIntent, val request: PostEventRequest, val expansionBytes: Long)
 
-/** Leases recover after process death; stable event ids make retries safe at the gateway. */
+/**
+ * Leases recover after process death; stable event ids make retries safe at the gateway.
+ *
+ * Nothing polls: lanes drain until a claim comes back empty and then wait for a committed-work
+ * wake. Lane 0 alone also holds the queue's [DeliveryOutboxStore.dueTimer], armed for the
+ * earliest future due time (a retry, or a lease left by a dead worker).
+ */
 // Composition keeps optional instrumentation alongside existing injected dependencies.
 @Suppress("LongParameterList")
 class DeliveryWorker(private val store: DeliveryOutboxStore, private val discovery: SessionGatewayDiscovery,
@@ -41,9 +44,11 @@ class DeliveryWorker(private val store: DeliveryOutboxStore, private val discove
     private val logger = LoggerFactory.getLogger(DeliveryWorker::class.java)
     private var job: Job? = null
     @Volatile private var stopping = false
+    private val stopSignal = CompletableDeferred<Unit>()
     fun start() {
         check(job == null && !stopping && scope.isActive) { "Delivery worker already started or closed" }
         active.set(1)
+        store.cleanup.start(scope)
         store.metrics?.enabled?.set(1)
         store.metrics?.capacity?.set(4)
         job = scope.launch {
@@ -51,16 +56,24 @@ class DeliveryWorker(private val store: DeliveryOutboxStore, private val discove
             // unrelated rooms. All lanes share the same four network permits.
             coroutineScope {
                 repeat(4) { lane -> launch {
-                    // Local commits signal the store. Only lane 0 keeps a short fallback poll for
-                    // retries, expired leases and other nodes' commits; it backs off while idle.
-                    var idle = IDLE_POLL_MIN_MS
                     while (isActive && !stopping) {
                         store.metrics?.heartbeat()
                         try {
-                            val fallback = if (lane == 0) idle else IDLE_LANE_POLL_MS
-                            if (drainOnce(roomLimit = 1)) { idle = IDLE_POLL_MIN_MS; store.signalWork() }
-                            else if (store.awaitWork(fallback)) idle = IDLE_POLL_MIN_MS
-                            else if (lane == 0) idle = minOf(idle * 2, IDLE_POLL_MAX_MS)
+                            // A successful drain hands the notice on so idle lanes join in.
+                            if (drainOnce(roomLimit = 1)) { store.signalWork(); continue }
+                            if (lane == 0) {
+                                // The startup drain's read includes leases left by a dead process.
+                                val timer = store.dueTimer
+                                timer.disarm()
+                                timer.arm(store.nextDueAt(System.currentTimeMillis()))
+                                // A pulled-in instant only shortens the wait; it needs no query.
+                                while (timer.await(store.workSignals) == DueTimer.Wake.WAIT) {
+                                    if (!isActive || stopping) break
+                                }
+                            } else kotlinx.coroutines.selects.select {
+                                store.workSignals.onReceive { }
+                                stopSignal.onAwait { }
+                            }
                         }
                         catch (e: CancellationException) { throw e }
                         catch (e: Exception) { meters?.safeMeters { counter("lockers.delivery.failures", "queue", queue).increment() }; logger.warn("delivery outbox iteration failed", e); delay(250) }
@@ -175,11 +188,14 @@ class DeliveryWorker(private val store: DeliveryOutboxStore, private val discove
         return true
     }
     /** Stops claiming. Await in-flight acceptance before disabling the last worker. */
-    suspend fun stop() { stopping = true; job?.join(); active.set(0); store.metrics?.enabled?.set(0); scope.cancel() }
+    suspend fun stop() {
+        stopping = true; stopSignal.complete(Unit); store.dueTimer.signal()
+        job?.join(); active.set(0); store.metrics?.enabled?.set(0); scope.cancel()
+    }
     suspend fun drain(timeoutMs: Long = 30_000) = withTimeout(timeoutMs) {
-        stopping = true
+        stopping = true; stopSignal.complete(Unit); store.dueTimer.signal()
         job?.join()
-        while (store.pendingCount() > 0) { if (!drainOnce()) store.awaitWork() }
+        while (store.pendingCount() > 0) { if (!drainOnce()) store.awaitWork(250) }
     }
     suspend fun closeAndJoin() {
         com.latenighthack.lockers.server.tools.ServiceLifecycle.requireExternalClose()

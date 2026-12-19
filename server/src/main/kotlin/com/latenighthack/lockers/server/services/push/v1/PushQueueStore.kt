@@ -1,6 +1,13 @@
 package com.latenighthack.lockers.server.services.push.v1
 
+import com.latenighthack.lockers.server.tools.CleanupSlot
+import com.latenighthack.lockers.server.tools.DailyCleanup
+import com.latenighthack.lockers.server.tools.DueWake
+import com.latenighthack.lockers.server.tools.InProcessWakeSource
 import com.latenighthack.lockers.server.tools.QueueSnapshot
+import com.latenighthack.lockers.server.tools.WakeKind
+import com.latenighthack.lockers.server.tools.WakeSource
+import com.latenighthack.lockers.server.tools.withCommitWakes
 import com.latenighthack.lockers.server.tools.producerTraceparent
 import com.latenighthack.ktstore.*
 import com.latenighthack.ktcrypto.SHA256
@@ -18,6 +25,13 @@ interface PushQueueStore {
     suspend fun resolveParked(pushId: ServerPushId): Boolean = throw UnsupportedOperationException("Durable parked resolution required")
     suspend fun pendingCounts(): Map<Int, Long> = throw UnsupportedOperationException("Indexed queue counts required")
     suspend fun maintain(now: Long = System.currentTimeMillis()): Unit = throw UnsupportedOperationException("Bounded queue retention required")
+    /** The earliest [backend] row due strictly after [now] (a retry or a lease), or null. */
+    suspend fun nextDueAt(backend: Int, now: Long): Long? =
+        throw UnsupportedOperationException("Indexed due times required")
+    /** Wakes the push workers share with this store's writers. */
+    val wakes: WakeSource get() = throw UnsupportedOperationException("Durable push queue requires wakes")
+    /** Daily retention and expiry; null when the store keeps no retained rows. */
+    val cleanup: DailyCleanup? get() = null
     suspend fun savePush(push: ServerPush)
     suspend fun getPendingPushes(): List<ServerPush>
     suspend fun clearPush(pushId: ServerPushId)
@@ -37,8 +51,26 @@ interface PushQueueStore {
         throw UnsupportedOperationException("Durable push queue requires session cleanup")
 }
 
-class PushQueueStoreImpl(private val database: Database, private val policy: PushRetentionPolicy = PushRetentionPolicy(), private val clock: () -> Long = System::currentTimeMillis): PushQueueStore, Store<ServerPush>(database, PushQueueStoreImplDefinitionV1) {
+/**
+ * Durable push queue. Enqueues wake [WakeKind.PUSH] with the backend after commit; leases and
+ * retries wake it with their due instant, so workers arm a timer rather than poll. Pending
+ * pushes past [PushRetentionPolicy.retryWindowMs] and completions past their retention are
+ * handled by [cleanup] in its daily slot.
+ */
+@Suppress("LongParameterList")
+class PushQueueStoreImpl(private val database: Database, private val policy: PushRetentionPolicy = PushRetentionPolicy(),
+    private val clock: () -> Long = System::currentTimeMillis, override val wakes: WakeSource = InProcessWakeSource(),
+    cleanupSlot: CleanupSlot = CleanupSlot.DEFAULT,
+): PushQueueStore, Store<ServerPush>(database, PushQueueStoreImplDefinitionV1) {
     override val supportsClaims = true
+    override val cleanup = DailyCleanup("push_queue", cleanupSlot, clock, ::nextExpiryAt, { now -> maintainPage(now) })
+    private suspend fun <T> tx(block: suspend () -> T): T = withCommitWakes { database.transaction(lock, block) }
+    private suspend fun wake(backend: Int, dueAt: Long? = null) =
+        wakes.wake(WakeKind.PUSH, DueWake.format(backend.toString(), dueAt))
+    private suspend fun expires(at: Long, after: Long) {
+        val expiry = if (at > Long.MAX_VALUE - after) Long.MAX_VALUE else at + after
+        com.latenighthack.lockers.server.tools.afterCommit { cleanup.expiresAt(expiry) }
+    }
     private val pushIdKey = PushQueueStoreImplDefinitionV1.pushIdKey
     private class WorkStore(database: Database) : Store<ServerPushWork>(database, PushWorkDefinitionV3) {
         suspend fun find(query: StoreRelation) = get(query)
@@ -67,26 +99,29 @@ class PushQueueStoreImpl(private val database: Database, private val policy: Pus
     private fun active(current: ServerPushWork?, claim: PushClaim) = current != null && current.leaseOwner == claim.work.leaseOwner
 
     /** Admin retry explicitly resets a parked generation; ordinary gateway replay cannot do so. */
-    override suspend fun savePush(push: ServerPush) = database.transaction(lock) {
+    override suspend fun savePush(push: ServerPush) = tx {
         val old = find(requireNotNull(push.pushId).rawValue)
         check(old == null || clock() - old.createdAt < policy.retryWindowMs) { "Expired push requires a new delivery identity" }
         if (old == null) check(database.count(PushWorkDefinitionV3.storeName,
             PushWorkDefinitionV3.id.query(1)) < policy.retainedGlobal) { "Push retained capacity exceeded" }
         save(push)
-        work.put(metadata(push, old?.deduplicated == true).copy(createdAt = old?.createdAt ?: clock().coerceAtLeast(1)))
+        val row = metadata(push, old?.deduplicated == true).copy(createdAt = old?.createdAt ?: clock().coerceAtLeast(1))
+        work.put(row)
+        expires(row.createdAt, policy.retryWindowMs)
+        wake(push.backend)
     }
 
     override suspend fun enqueue(push: ServerPush, stableIdentity: Boolean, maxPendingPerSession: Int): Boolean {
         initialize()
-        return database.transaction(lock) {
+        return tx {
         require(maxPendingPerSession > 0)
         val next = metadata(push, stableIdentity)
         val old = find(next.pushId)
         if (old != null) {
             require(old.payloadDigest.contentEquals(next.payloadDigest) && old.sessionId.contentEquals(next.sessionId) && old.backend == next.backend) { "Push delivery identity reused for different content" }
-            return@transaction false
+            return@tx false
         }
-        pruneCompleted(clock())
+        // Completions past retention are removed by the daily cleanup, not on the write path.
         check(database.count(PushWorkDefinitionV3.storeName,
             PushWorkDefinitionV3.id.query(1)) < policy.retainedGlobal) { "Push retained capacity exceeded" }
         val prefix = pushSessionPrefix(next.sessionId)
@@ -95,12 +130,14 @@ class PushQueueStoreImpl(private val database: Database, private val policy: Pus
         check(count < maxPendingPerSession) { "Push queue session capacity exceeded" }
         save(push)
         work.put(next)
+        expires(next.createdAt, policy.retryWindowMs)
+        wake(next.backend)
         true
         }
     }
 
     override suspend fun getPendingPushes(): List<ServerPush> = getAll()
-    override suspend fun clearPush(pushId: ServerPushId) = database.transaction(lock) {
+    override suspend fun clearPush(pushId: ServerPushId) = tx {
         delete(pushIdKey.eq(pushId.toByteArray()))
         work.remove(PushWorkDefinitionV3.id.eq(pushId.rawValue))
     }
@@ -119,7 +156,7 @@ class PushQueueStoreImpl(private val database: Database, private val policy: Pus
         migrationDone = migrationAfter == null
     }
 
-    override suspend fun claim(backend: Int, owner: String, now: Long, limit: Int, leaseMs: Long): List<PushClaim> = database.transaction(lock) {
+    override suspend fun claim(backend: Int, owner: String, now: Long, limit: Int, leaseMs: Long): List<PushClaim> = tx {
         require(limit in 1..256 && leaseMs > 0)
         migratePage()
         val page = database.query(PushWorkDefinitionV3.storeName, PushWorkDefinitionV3.due.query(limit,
@@ -134,33 +171,54 @@ class PushQueueStoreImpl(private val database: Database, private val policy: Pus
             work.put(leased)
             claimed.add(PushClaim(push, leased))
         }
+        // Other nodes arm a timer for these leases in case this one dies.
+        if (claimed.isNotEmpty()) wake(backend, now + leaseMs)
         claimed
     }
 
-    override suspend fun renew(claim: PushClaim, now: Long, leaseMs: Long): Boolean = database.transaction(lock) {
+    override suspend fun nextDueAt(backend: Int, now: Long): Long? {
+        if (now >= Long.MAX_VALUE - 1) return null
+        // Parked and completed rows sort at Long.MAX_VALUE and are never due.
+        val range = PushWorkDefinitionV3.due.query(1, lower = pushBackendTime(backend, now + 1),
+            upper = pushBackendTime(backend, Long.MAX_VALUE - 1))
+        return database.query(PushWorkDefinitionV3.storeName, range).records.firstOrNull()
+            ?.let(::decodeWork)?.let { maxOf(it.leaseUntil, it.retryAfter) }
+    }
+
+    override suspend fun renew(claim: PushClaim, now: Long, leaseMs: Long): Boolean = tx {
         val current = find(claim.work.pushId)
         if (!active(current, claim)) false else { work.put(current!!.copy(leaseUntil = now + leaseMs)); true }
     }
-    override suspend fun finish(claim: PushClaim, parkedReason: String?, mutation: suspend () -> Unit): Boolean = database.transaction(lock) {
+    override suspend fun finish(claim: PushClaim, parkedReason: String?, mutation: suspend () -> Unit): Boolean = tx {
         val current = find(claim.work.pushId)
-        if (!active(current, claim)) return@transaction false
+        if (!active(current, claim)) return@tx false
         mutation()
         delete(pushIdKey.eq(ServerPushId(claim.work.pushId).toByteArray()))
         if (parkedReason != null) work.put(current!!.copy(leaseOwner = "", leaseUntil = 0, parkedReason = parkedReason, attempt = claim.push.attempt))
-        else if (current!!.deduplicated) work.put(current.copy(leaseOwner = "", leaseUntil = 0, completedAt = clock().coerceAtLeast(1)))
+        else if (current!!.deduplicated) {
+            val completedAt = clock().coerceAtLeast(1)
+            work.put(current.copy(leaseOwner = "", leaseUntil = 0, completedAt = completedAt))
+            expires(completedAt, policy.completedRetentionMs)
+        }
         else work.remove(PushWorkDefinitionV3.id.eq(current.pushId))
         true
     }
-    override suspend fun retry(claim: PushClaim, nextAttempt: Int, retryAfter: Long): Boolean = database.transaction(lock) {
+    override suspend fun retry(claim: PushClaim, nextAttempt: Int, retryAfter: Long): Boolean = tx {
         val current = find(claim.work.pushId)
-        if (!active(current, claim)) return@transaction false
+        if (!active(current, claim)) return@tx false
         save(claim.push.copy(attempt = nextAttempt))
         work.put(current!!.copy(leaseOwner = "", leaseUntil = 0, attempt = nextAttempt, retryAfter = retryAfter))
+        wake(current.backend, retryAfter)
         true
     }
-    override suspend fun release(claim: PushClaim, retryAfter: Long): Boolean = database.transaction(lock) {
+    override suspend fun release(claim: PushClaim, retryAfter: Long): Boolean = tx {
         val current = find(claim.work.pushId)
-        if (!active(current, claim)) false else { work.put(current!!.copy(leaseOwner = "", leaseUntil = 0, retryAfter = maxOf(current.retryAfter, retryAfter))); true }
+        if (!active(current, claim)) false else {
+            val dueAt = maxOf(current!!.retryAfter, retryAfter)
+            work.put(current.copy(leaseOwner = "", leaseUntil = 0, retryAfter = dueAt))
+            wake(current.backend, dueAt)
+            true
+        }
     }
     private suspend fun initialize() {
         while (!migrationDone) database.transaction(lock) { migratePage() }
@@ -176,10 +234,12 @@ class PushQueueStoreImpl(private val database: Database, private val policy: Pus
         }
     }
     override suspend fun <T> adminTransaction(block: suspend () -> T): T = database.transaction(lock, block)
-    override suspend fun resolveParked(pushId: ServerPushId): Boolean = database.transaction(lock) {
-        val row = find(pushId.rawValue) ?: return@transaction false
-        if (row.parkedReason.isEmpty()) return@transaction false
-        work.put(row.copy(parkedReason = "", completedAt = clock().coerceAtLeast(1), leaseOwner = "", leaseUntil = 0))
+    override suspend fun resolveParked(pushId: ServerPushId): Boolean = tx {
+        val row = find(pushId.rawValue) ?: return@tx false
+        if (row.parkedReason.isEmpty()) return@tx false
+        val completedAt = clock().coerceAtLeast(1)
+        work.put(row.copy(parkedReason = "", completedAt = completedAt, leaseOwner = "", leaseUntil = 0))
+        expires(completedAt, policy.completedRetentionMs)
         true
     }
     override suspend fun snapshotsByBackend(): Map<Int, QueueSnapshot> {
@@ -212,16 +272,31 @@ class PushQueueStoreImpl(private val database: Database, private val policy: Pus
             PushWorkDefinitionV3.due.query(1, lower = pushBackendTime(backend, 0), upper =
                 pushBackendTime(backend, Long.MAX_VALUE - 1))) } }
     }
-    private suspend fun pruneCompleted(now: Long) {
-        val rows = database.query(PushWorkDefinitionV3.storeName, PushWorkDefinitionV3.completed.query(128,
+    private suspend fun pruneCompleted(now: Long, limit: Int): Int {
+        val rows = database.query(PushWorkDefinitionV3.storeName, PushWorkDefinitionV3.completed.query(limit,
             upper = OrderedKeyEncoding.long(now - policy.completedRetentionMs)))
+        var removed = 0
         rows.records.forEach { raw ->
             val row = if (raw is ServerPushWork) raw else ServerPushWork.fromByteArray(raw as ByteArray)
             if (row.completedAt > 0 &&
                 now - row.completedAt >= policy.completedRetentionMs) {
-                work.remove(PushWorkDefinitionV3.id.eq(row.pushId))
+                work.remove(PushWorkDefinitionV3.id.eq(row.pushId)); removed++
             }
         }
+        return removed
+    }
+    private fun decodeWork(raw: Any) =
+        if (raw is ServerPushWork) raw else ServerPushWork.fromByteArray(raw as ByteArray)
+    /** The earliest pending-push window expiry or completion retention expiry, or null. */
+    suspend fun nextExpiryAt(): Long? {
+        initialize()
+        fun plus(at: Long, delta: Long) = if (at > Long.MAX_VALUE - delta) Long.MAX_VALUE else at + delta
+        val pending = database.query(PushRetentionDefinitionV3.storeName, PushRetentionDefinitionV3.pendingCreated.query(1))
+            .records.firstOrNull()?.let(::decodeWork)?.createdAt?.let { plus(it, policy.retryWindowMs) }
+        val completed = database.query(PushWorkDefinitionV3.storeName, PushWorkDefinitionV3.completed.query(1,
+            lower = OrderedKeyEncoding.long(1))).records.firstOrNull()?.let(::decodeWork)?.completedAt
+            ?.let { plus(it, policy.completedRetentionMs) }
+        return listOfNotNull(pending, completed).minOrNull()
     }
     private suspend fun parkExpired(row: ServerPushWork, push: ServerPush, now: Long) {
         val reason = "Automatic push retry window expired; reconciliation requires a fresh identity"
@@ -230,19 +305,28 @@ class PushQueueStoreImpl(private val database: Database, private val policy: Pus
         delete(pushIdKey.eq(requireNotNull(push.pushId).toByteArray()))
         work.put(row.copy(leaseOwner = "", leaseUntil = 0, parkedReason = reason))
     }
-    override suspend fun maintain(now: Long) {
+    /** Runs every cleanup page due at [now]. */
+    override suspend fun maintain(now: Long) { cleanup.runOnce(now) }
+
+    /**
+     * One bounded cleanup page: prunes completions past retention and dead-letters pending pushes
+     * past their retry window. Returns the larger of the two page counts (a short page ends the run).
+     */
+    suspend fun maintainPage(now: Long, limit: Int = DailyCleanup.PAGE_SIZE): Int {
         initialize()
-        database.transaction(lock) {
-            pruneCompleted(now)
-            val rows = database.query(PushRetentionDefinitionV3.storeName, PushRetentionDefinitionV3.pendingCreated.query(128,
+        return database.transaction(lock) {
+            val pruned = pruneCompleted(now, limit)
+            var parked = 0
+            val rows = database.query(PushRetentionDefinitionV3.storeName, PushRetentionDefinitionV3.pendingCreated.query(limit,
                 upper = OrderedKeyEncoding.long(now - policy.retryWindowMs)))
             rows.records.forEach { raw ->
                 val stale = if (raw is ServerPushWork) raw else ServerPushWork.fromByteArray(raw as ByteArray)
                 val row = find(stale.pushId) ?: return@forEach
                 if (row.completedAt != 0L || row.parkedReason.isNotEmpty() || row.leaseUntil > now) return@forEach
                 val push = get(pushIdKey.eq(ServerPushId(row.pushId).toByteArray())) ?: return@forEach
-                parkExpired(row, push, now)
+                parkExpired(row, push, now); parked++
             }
+            maxOf(pruned, parked)
         }
     }
     override suspend fun clearForSession(sessionId: ServerSessionId) {

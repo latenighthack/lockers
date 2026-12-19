@@ -101,6 +101,7 @@ data class ShardingConfig(
  *                                LOCKERS_ADVERTISE_ADDR; `ring` is deprecated (see docs/design)
  *   LOCKERS_CLAIM_TTL_MS         claim-mode room/session lease TTL (default 15000)
  *   LOCKERS_CLAIM_RENEW_MS       claim-mode renew interval; must be < TTL/2 (default 5000)
+ *   LOCKERS_CLEANUP_SLOT_UTC     daily UTC slot (HH:MM) for retention and expiry cleanup (default 04:00)
  *   LOCKERS_RING_MAX_CONNECTIONS boot guard for ring mode: refuse to start when the room shard
  *                                count exceeds this (each shard pins a Postgres connection;
  *                                default 64)
@@ -132,6 +133,8 @@ data class LockersConfig(
     /** Shared cluster credential for the internal peer listener; never passed to public clients. */
     val peerToken: String? = null,
     val resourceLimits: ServerResourceLimits = ServerResourceLimits(),
+    /** UTC minute of day for the daily retention/expiry slot (LOCKERS_CLEANUP_SLOT_UTC, HH:MM). */
+    val cleanupSlotUtcMinutes: Int = com.latenighthack.lockers.server.tools.CleanupSlot.DEFAULT.minuteOfDayUtc,
 ) {
     val shardCount: Int get() = (Runtime.getRuntime().availableProcessors() * shardMultiplier).coerceAtLeast(1)
 
@@ -197,6 +200,9 @@ data class LockersConfig(
                 claimTtlMs = long("LOCKERS_CLAIM_TTL_MS", 15_000),
                 claimRenewMs = long("LOCKERS_CLAIM_RENEW_MS", 5_000),
                 ringMaxConnections = int("LOCKERS_RING_MAX_CONNECTIONS", 64),
+                cleanupSlotUtcMinutes = env("LOCKERS_CLEANUP_SLOT_UTC")?.takeIf { it.isNotBlank() }
+                    ?.let { com.latenighthack.lockers.server.tools.CleanupSlot.parse(it).minuteOfDayUtc }
+                    ?: com.latenighthack.lockers.server.tools.CleanupSlot.DEFAULT.minuteOfDayUtc,
             )
         }
 

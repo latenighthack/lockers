@@ -33,6 +33,7 @@ import com.latenighthack.lockers.server.services.session.v1.SessionGatewayDiscov
 import com.latenighthack.lockers.session.v1.SessionGatewayService
 import com.latenighthack.lockers.server.storage.v1.ServerRoomId
 import com.latenighthack.lockers.server.storage.v1.ServerSessionId
+import com.latenighthack.lockers.server.tools.CleanupSlot
 import com.latenighthack.lockers.server.tools.CountingSqlDriver
 import com.latenighthack.lockers.server.tools.CountingStoreDelegate
 import com.latenighthack.lockers.server.tools.MeasuredStoreDelegate
@@ -130,8 +131,8 @@ class MoveStoreCostTest {
             assertTrue(move.backgroundOps <= agentBudget, "agent side: ${move.backgroundOps} > $agentBudget\n$move")
             // A logical lock the transaction already holds is not requested from Postgres again.
             lockBudget?.let { assertTrue(move.requestLocks <= it, "advisory lock statements: $move") }
-            // Discovery is woken in-process; an idle room service only runs its slow safety-net scan.
-            assertTrue(idle.backgroundOps <= IDLE_ROOM_BUDGET, "idle room service storage calls in 3s: $idle")
+            // Nothing polls: an idle room service makes no storage calls at all.
+            assertEquals(0, idle.backgroundOps + idle.requestOps, "idle room service storage calls in 3s: $idle")
         } finally { h.service.closeAndJoin(); h.db.close() }
     }
 
@@ -142,8 +143,6 @@ class MoveStoreCostTest {
         // One receipt read before preparing keeps a retried move from calling the agent again.
         const val INLINE_REQUEST_BUDGET = 17
         const val INLINE_AGENT_BUDGET = 0
-        const val IDLE_ROOM_BUDGET = 4
-        const val IDLE_POLL_BUDGET = 3
         const val SETTLE_MS = 300L
         const val IDLE_WINDOW_MS = 3_000L
         const val WARMUP_MS = 5_000L
@@ -178,8 +177,8 @@ class MoveStoreCostTest {
             delay(SERVER_WINDOW_MS)
             val blocked = h.counter.snapshot()
             println("BLOCKED ROOM 5s\n$blocked")
-            // Each safety-net scan costs a discovery read and one claim attempt for the blocked room.
-            assertTrue(blocked.backgroundOps <= 2 * IDLE_POLL_BUDGET, "blocked room discovery: $blocked")
+            // A blocked room costs nothing until reconciliation or another commit wakes discovery.
+            assertEquals(0, blocked.backgroundOps, "blocked room discovery: $blocked")
         } finally { h.service.closeAndJoin(); h.db.close() }
     }
 
@@ -198,15 +197,19 @@ class MoveStoreCostTest {
             delay(SERVER_WINDOW_MS)
             val idle = counter.snapshot()
             println("FULL SERVER IDLE 5s\n$idle")
-            // Work queues wait on in-process signals; their fallback polls back off to seconds.
-            // The fixed five-second operations snapshot is observability, not a work poll.
-            fun calls(key: String) = idle.background[key] ?: 0
-            assertTrue(calls("query:agent_work_v2/due_ordered") <= IDLE_POLL_BUDGET, "agent discovery: $idle")
-            assertTrue(idle.background.keys.none { it.startsWith("deleteBatch:") }, "retention pruning: $idle")
-            assertTrue(calls("query:delivery_outbox_heads_v2/due_time") <= IDLE_POLL_BUDGET, "room outbox polls: $idle")
-            val pushOutboxPolls = calls("query:push_delivery_outbox_heads_v2/due_time")
-            assertTrue(pushOutboxPolls <= IDLE_POLL_BUDGET, "push outbox polls: $idle")
-            assertTrue(calls("query:push_work_v2/backend_due_ordered") <= IDLE_POLL_BUDGET, "push claim polls: $idle")
+            // Work queues, cleanup and gauges all follow writes; an idle server makes no calls.
+            assertEquals(0, idle.backgroundOps + idle.requestOps, "idle server storage calls: $idle")
+            // Only the daily cleanup slots are armed, and no delivery due timer.
+            val outboxes = listOfNotNull(core.deliveryOutbox, core.pushDelivery?.outbox)
+            assertTrue(outboxes.all { it.dueTimer.armedAt == null }, "delivery timers armed while idle")
+            val now = System.currentTimeMillis()
+            val cleanups = outboxes.map { it.cleanup } +
+                listOfNotNull(core.deliveryOutbox?.agentCleanup, core.pushQueueStore.cleanup)
+            for (cleanup in cleanups) {
+                val at = requireNotNull(cleanup.armedAt) { "cleanup slot not armed" }
+                assertTrue(at > now && at <= now + CleanupSlot.DAY_MS, "cleanup armed at $at")
+                assertEquals(at, CleanupSlot.DEFAULT.onOrAfter(at))
+            }
         } finally { component.stop() }
     }
 

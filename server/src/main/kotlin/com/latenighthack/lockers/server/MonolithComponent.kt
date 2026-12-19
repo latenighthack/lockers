@@ -42,7 +42,6 @@ import kotlinx.coroutines.runBlocking
  * contribute their own gRPC services and HTTP routes on top of the built-ins.
  */
 private const val OPERATIONS_TIMEOUT_MILLIS = 4_000L
-private const val OPERATIONS_INTERVAL_MILLIS = 5_000L
 
 class MonolithComponent(
     private val serverCore: ServerCore,
@@ -120,12 +119,15 @@ class MonolithComponent(
                 keyspaces = cluster.roomKeyspaces,
                 onShardsDropped = { roomServiceModule.serverImpl.evictRoomCaches() },
                 metrics = cluster.ownerMetrics,
+                // A lease changing hands is a recovery trigger: re-read every local due time.
+                onLeasesChanged = { serverCore.wakeSource.wakeAllLocal() },
             )
         }
 
     /** Claim-mode room ownership; kept as the concrete type so the renewal service can drive it. */
     private val claimRoomOwnership: ClaimRoomOwnership? =
-        claim?.let { ClaimRoomOwnership(it.roomClaims, it.nodeId, it.advertiseAddr, it.ttlMs, it.renewMs, it.meters) }
+        claim?.let { ClaimRoomOwnership(it.roomClaims, it.nodeId, it.advertiseAddr, it.ttlMs, it.renewMs, it.meters)
+            .also { ownership -> ownership.onSteal = { serverCore.wakeSource.wakeAllLocal() } } }
 
     private val roomOwnership: RoomOwnership =
         claimRoomOwnership
@@ -149,7 +151,10 @@ class MonolithComponent(
                 ttlMs = ctx.ttlMs,
                 renewIntervalMs = ctx.renewMs,
                 meters = ctx.meters,
-                onDemoted = { roomServiceModule.serverImpl.evictRoomCaches() },
+                onDemoted = {
+                    roomServiceModule.serverImpl.evictRoomCaches()
+                    serverCore.wakeSource.wakeAllLocal()
+                },
                 sessionRenewRound = { (sessionRegistry as ClaimSessionRegistry).renewRound() },
                 sessionReleaseAll = { (sessionRegistry as ClaimSessionRegistry).releaseAll() },
                 telemetry = telemetry,
@@ -213,35 +218,40 @@ class MonolithComponent(
         }
     }
 
+    /**
+     * Operator queue gauges. Snapshots are read once at start and then only after queue activity
+     * (local writes and other nodes' wakes), at most every few seconds; there is no timer, so an
+     * idle database is never read, and a scrape reads only cached values.
+     */
     private fun startOperationsReporting() {
         val inbox = QueueMetrics(meterRegistry, "session_inbox")
         val receipts = QueueMetrics(meterRegistry, "agent_receipts")
         val presence = InboxPresenceMetrics(meterRegistry, claim?.sessionGateways?.supportsInboxPresence == true)
-        operationsScope.launch {
-            suspend fun collect(metrics: QueueMetrics, snapshot: suspend () -> QueueSnapshot?) {
-                try { withTimeout(OPERATIONS_TIMEOUT_MILLIS) { snapshot()?.let(metrics::update) } }
-                catch (_: TimeoutCancellationException) { meterRegistry.safeMeters {
-                    metrics.collectionFailures.increment() } }
-                catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { meterRegistry.safeMeters { metrics.collectionFailures.increment() } }
+        suspend fun collect(metrics: QueueMetrics, snapshot: suspend () -> QueueSnapshot?) {
+            try { withTimeout(OPERATIONS_TIMEOUT_MILLIS) { snapshot()?.let(metrics::update) } }
+            catch (_: TimeoutCancellationException) { meterRegistry.safeMeters {
+                metrics.collectionFailures.increment() } }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { meterRegistry.safeMeters { metrics.collectionFailures.increment() } }
+        }
+        val refresher = com.latenighthack.lockers.server.tools.SnapshotRefresher("operations") {
+            for (store in listOfNotNull(serverCore.deliveryOutbox, serverCore.pushDelivery?.outbox)) {
+                store.metrics?.let { metrics -> collect(metrics) { store.snapshot() } }
             }
-            while (isActive) {
-                for (store in listOfNotNull(serverCore.deliveryOutbox, serverCore.pushDelivery?.outbox)) {
-                    store.metrics?.let { metrics -> collect(metrics) { store.snapshot() } }
-                }
-                collect(inbox) { serverCore.sessionInboxStore.snapshot() }
-                collect(receipts) { serverCore.deliveryOutbox?.pendingReceipts() }
-                if (claim?.sessionGateways?.supportsInboxPresence == true) {
-                    try { withTimeout(OPERATIONS_TIMEOUT_MILLIS) {
-                        claim.sessionGateways.inboxPresenceSnapshot()?.let(presence::update) } }
-                    catch (_: TimeoutCancellationException) { meterRegistry.safeMeters {
-                        presence.failures.increment() } }
-                    catch (cancelled: CancellationException) { throw cancelled }
-                    catch (_: Exception) { meterRegistry.safeMeters { presence.failures.increment() } }
-                }
-                delay(OPERATIONS_INTERVAL_MILLIS)
+            collect(inbox) { serverCore.sessionInboxStore.snapshot() }
+            collect(receipts) { serverCore.deliveryOutbox?.pendingReceipts() }
+            if (claim?.sessionGateways?.supportsInboxPresence == true) {
+                try { withTimeout(OPERATIONS_TIMEOUT_MILLIS) {
+                    claim.sessionGateways.inboxPresenceSnapshot()?.let(presence::update) } }
+                catch (_: TimeoutCancellationException) { meterRegistry.safeMeters {
+                    presence.failures.increment() } }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { meterRegistry.safeMeters { presence.failures.increment() } }
             }
         }
+        val activity = serverCore.wakeSource.onActivity { refresher.touch() }
+        operationsScope.coroutineContext[Job]!!.invokeOnCompletion { activity.close() }
+        refresher.start(operationsScope)
     }
 
     /** Drains service work before releasing ownership or closing providers and coordination. */

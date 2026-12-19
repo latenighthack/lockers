@@ -3,7 +3,10 @@ package com.latenighthack.lockers.server.services.room.v1
 import com.latenighthack.ktstore.LocalContinuation
 import com.latenighthack.lockers.common.v1.RoomId
 import com.latenighthack.lockers.server.storage.v2.ServerAgentWork
+import com.latenighthack.lockers.server.tools.DueTimer
+import com.latenighthack.lockers.server.tools.DueWake
 import com.latenighthack.lockers.server.tools.ServiceLifecycle
+import com.latenighthack.lockers.server.tools.WakeKind
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,36 +44,45 @@ internal class AgentWorkSignals {
 /**
  * Fixed owned recovery workers; source request cancellation cannot cancel accepted agent work.
  *
- * Discovery is woken in-process when a commit enqueues agent work or an execution finishes. A slow
- * safety-net scan (backing off from [idleScanMinMs] to [idleScanMaxMs]) still finds work committed by
- * another node, recovered after a crash, or delayed by a retry, so no work depends on a notice.
+ * Nothing polls. Discovery scans when a commit enqueues agent work, an execution finishes, or
+ * another node wakes [WakeKind.AGENT]; between scans it holds one [DueTimer] armed for the
+ * earliest future due time (a retry, a deferred item, or another worker's lease), however far
+ * out. Leases and retries pull that timer in through their wake, without a scan.
  */
 @Suppress("LongParameterList")
 internal class AgentWorkflow(private val outbox: DeliveryOutboxStore, private val ownership: RoomOwnership,
     private val version: String, private val execute: suspend (ServerAgentWork, RoomMutationFence) -> Unit,
-    parent: CoroutineContext, private val idleScanMinMs: Long = IDLE_SCAN_MIN_MS,
-    private val idleScanMaxMs: Long = IDLE_SCAN_MAX_MS,
+    parent: CoroutineContext,
     private val workers: Int = WORKERS, private val recountCapacityAfterMs: Long = RECOUNT_CAPACITY_AFTER_MS,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private companion object {
-        const val IDLE_SCAN_MIN_MS = 1_000L
-        const val IDLE_SCAN_MAX_MS = 5_000L
         const val WORKERS = 4
         const val RECOUNT_CAPACITY_AFTER_MS = 10 * 60_000L
         const val FAILURE_RETRY_MS = 250L
     }
-    init { require(idleScanMinMs in 1..idleScanMaxMs && workers > 0) }
+    init { require(workers > 0) }
     private val scope = CoroutineScope(parent + Dispatchers.IO + SupervisorJob(parent[Job]) + ServiceLifecycle.context)
     private val logger = LoggerFactory.getLogger(AgentWorkflow::class.java)
     private val started = java.util.concurrent.atomic.AtomicBoolean(false)
     private val wakeups = Channel<Unit>(Channel.CONFLATED)
+    /** Discovery's timer: the earliest future due time it has seen or been told about. */
+    val timer = DueTimer(clock)
+    private val subscription = outbox.wakes.subscribe(WakeKind.AGENT) { payload ->
+        val due = DueWake.parse(payload)?.dueAt
+        if (due == null) wakeups.trySend(Unit) else timer.pullEarlier(due)
+    }
+    private val reconnect = outbox.wakes.onReconnect { wakeups.trySend(Unit) }
     private val dispatched = Channel<ByteArray>(Channel.UNLIMITED)
     // At most one item per room is in flight; the claim only admits a room's first active item.
     private val busyRooms = ConcurrentHashMap.newKeySet<List<Byte>>()
     val signals = AgentWorkSignals()
 
-    /** Requests a discovery scan after a commit that enqueued (or unblocked) agent work. */
-    fun wake() { wakeups.trySend(Unit) }
+    /**
+     * Requests a discovery scan after a commit that enqueued (or unblocked) agent work, here and
+     * on other nodes. Callers have committed.
+     */
+    fun wake() { outbox.wakes.wakeNow(WakeKind.AGENT) }
 
     /**
      * Runs [room]'s first due item without a discovery scan, after a local commit enqueued it. A
@@ -94,14 +106,7 @@ internal class AgentWorkflow(private val outbox: DeliveryOutboxStore, private va
                 logger.warn("Capacity counter recount failed; counters remain authoritative", error)
             }
         }
-        scope.launch {
-            while (isActive) {
-                try { outbox.pruneAgentReceipts() }
-                catch (cancelled: CancellationException) { throw cancelled }
-                catch (error: Exception) { logger.warn("Agent receipt retention maintenance failed", error) }
-                delay(60_000)
-            }
-        }
+        outbox.agentCleanup.start(scope)
     }
 
     private suspend fun discover() {
@@ -112,27 +117,28 @@ internal class AgentWorkflow(private val outbox: DeliveryOutboxStore, private va
                 logger.warn("Agent receipt adoption failed; retrying", error); delay(FAILURE_RETRY_MS)
             }
         }
-        var idle = idleScanMinMs
         while (currentCoroutineContext().isActive) {
-            val wait = try {
-                // Dispatching alone does not reset the backoff: a room blocked behind indeterminate
-                // work stays due without running. Executions wake discovery themselves.
-                val nextDue = scan()
-                val untilDue = nextDue?.let { (it - System.currentTimeMillis()).coerceAtLeast(1) } ?: Long.MAX_VALUE
-                minOf(idle, untilDue)
+            try {
+                // A room blocked behind indeterminate work stays due without running; it costs
+                // nothing until a reconciliation or another commit wakes discovery.
+                timer.disarm()
+                timer.arm(scan())
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) { logger.warn("Agent work discovery failed; retrying", error); FAILURE_RETRY_MS }
-            val woken = withTimeoutOrNull(wait) { wakeups.receive() } != null
-            idle = if (woken) idleScanMinMs else minOf(idle * 2, idleScanMaxMs)
+            catch (error: Exception) {
+                logger.warn("Agent work discovery failed; retrying", error)
+                timer.arm(clock() + FAILURE_RETRY_MS)
+            }
+            // A pulled-in instant (a lease or retry elsewhere) only shortens the wait.
+            while (timer.await(wakeups) == DueTimer.Wake.WAIT) currentCoroutineContext().ensureActive()
         }
     }
 
-    /** Dispatches due work to idle rooms; returns the next future due time within the scan horizon. */
+    /** Dispatches due work to idle rooms; returns the earliest future due time, however far out. */
     private suspend fun scan(): Long? {
-        val now = System.currentTimeMillis()
+        val now = clock()
         var after: LocalContinuation? = null
         do {
-            val page = outbox.agentWork.upcoming(now, now + idleScanMaxMs, after)
+            val page = outbox.agentWork.upcoming(now, after)
             for (candidate in page.due) {
                 if (busyRooms.add(candidate.roomId.toList())) dispatched.send(candidate.roomId)
             }
@@ -163,5 +169,8 @@ internal class AgentWorkflow(private val outbox: DeliveryOutboxStore, private va
         }
     }
 
-    suspend fun closeAndJoin() = withContext(NonCancellable) { scope.coroutineContext[Job]!!.cancelAndJoin() }
+    suspend fun closeAndJoin() = withContext(NonCancellable) {
+        subscription.close(); reconnect.close()
+        scope.coroutineContext[Job]!!.cancelAndJoin()
+    }
 }

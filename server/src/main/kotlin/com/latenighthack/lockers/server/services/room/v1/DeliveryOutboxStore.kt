@@ -1,6 +1,14 @@
 package com.latenighthack.lockers.server.services.room.v1
 
+import com.latenighthack.lockers.server.tools.CleanupSlot
+import com.latenighthack.lockers.server.tools.DailyCleanup
+import com.latenighthack.lockers.server.tools.DueTimer
+import com.latenighthack.lockers.server.tools.DueWake
+import com.latenighthack.lockers.server.tools.InProcessWakeSource
 import com.latenighthack.lockers.server.tools.QueueMetrics
+import com.latenighthack.lockers.server.tools.WakeKind
+import com.latenighthack.lockers.server.tools.WakeSource
+import com.latenighthack.lockers.server.tools.withCommitWakes
 import com.latenighthack.lockers.server.tools.QueueSnapshot
 import com.latenighthack.lockers.server.tools.producerTraceparent
 import com.latenighthack.ktstore.*
@@ -15,16 +23,44 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.sync.withLock
 
-/** Source writes, sequences, and indexed durable delivery commit on the same storage connection. */
+/**
+ * Source writes, sequences, and indexed durable delivery commit on the same storage connection.
+ *
+ * Nothing polls this queue. Commits wake the workers through [wakes] (locally and on other
+ * nodes, after commit); a single [dueTimer] holder waits for the earliest future due time
+ * ([nextDueAt]: retries and leases); retention runs in [cleanup]'s daily slot.
+ */
+@Suppress("LongParameterList")
 class DeliveryOutboxStore(private val delegate: Database, private val prefix: String = "delivery",
     private val policy: OutboxPolicy = OutboxPolicy(), private val clock: () -> Long = System::currentTimeMillis,
-    val metrics: QueueMetrics? = null,
+    val metrics: QueueMetrics? = null, val wakes: WakeSource = InProcessWakeSource(),
+    private val cleanupSlot: CleanupSlot = CleanupSlot.DEFAULT,
 ) : Store<ServerDeliveryIntent>(delegate, DeliveryOutboxStoreDefinitionV1(prefix)) {
+    /** The wake payload naming this queue on [WakeKind.DELIVERY]. */
+    val queueName: String = if (prefix == "delivery") "room" else prefix
     private val available = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
-    /** Waits for a local commit notice; returns false when the fallback interval elapsed instead. */
-    suspend fun awaitWork(timeoutMs: Long = 250): Boolean = kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { available.receive() } != null
+    /** The one coroutine per queue that waits for the earliest stored due time holds this timer. */
+    val dueTimer = DueTimer(clock)
+    private val subscription = wakes.subscribe(WakeKind.DELIVERY) { payload ->
+        when (val wake = DueWake.parse(payload)) {
+            null -> { available.trySend(Unit); dueTimer.signal() }
+            else -> if (wake.target == queueName) {
+                // A known future instant is pulled in without a query; plain wakes mean work now.
+                if (wake.dueAt == null) available.trySend(Unit) else dueTimer.pullEarlier(wake.dueAt)
+            }
+        }
+    }
+    private val reconnect = wakes.onReconnect { available.trySend(Unit); dueTimer.signal() }
+    /** Committed-work notices; the timer holder also selects on these. */
+    internal val workSignals: kotlinx.coroutines.channels.ReceiveChannel<Unit> get() = available
+    /** Waits, without a timeout, for committed work. */
+    suspend fun awaitWork() { available.receive() }
+    /** Waits for committed work for at most [timeoutMs]; false when it elapsed. */
+    suspend fun awaitWork(timeoutMs: Long): Boolean = kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { available.receive() } != null
     /** Hands a pending notice to another waiting worker lane. */
     fun signalWork() { available.trySend(Unit) }
+    /** Stops routing wakes to this store. */
+    fun closeWakes() { subscription.close(); reconnect.close() }
     private val definition = DeliveryOutboxStoreDefinitionV1(prefix)
     private val id = definition.id
     private val entriesDefinition = OutboxEntriesDefinitionV3(prefix)
@@ -63,9 +99,15 @@ class DeliveryOutboxStore(private val delegate: Database, private val prefix: St
     private val migration = Mutex()
     private var indexed = false
     private var migrationAfter: LocalContinuation? = null
-    val agentWork = AgentWorkStore(delegate, clock = clock)
+    val agentWork = AgentWorkStore(delegate, clock = clock, wakes = wakes, onExpiry = { agentCleanup.expiresAt(it) })
     suspend fun prepareStores() { prepare(); sequences.prepare(); receipts.prepare(); entries.prepare(); heads.prepare(); agentWork.prepare() }
-    suspend fun pruneAgentReceipts() = agentWork.prune { room, id -> receipts.remove(ServerRoomId(room.rawValue), id) }
+    /** Removes one page of settled agent work past retention, with its receipts; returns how many. */
+    suspend fun pruneAgentReceipts(now: Long = clock()): Int =
+        agentWork.prune(now) { room, id -> receipts.remove(ServerRoomId(room.rawValue), id) }
+    /** Daily retention for agent receipts; started by the agent workflow. */
+    val agentCleanup: DailyCleanup by lazy {
+        DailyCleanup("agent_receipts", cleanupSlot, clock, agentWork::nextExpiryAt, { now -> pruneAgentReceipts(now) })
+    }
     /**
      * Recounts every admission counter from its rows. A previous server version admits writes
      * without maintaining counters, so a rolling deployment schedules this after its overlap.
@@ -97,8 +139,9 @@ class DeliveryOutboxStore(private val delegate: Database, private val prefix: St
             receiptAfter = page.continuation; receiptsIndexed = receiptAfter == null
         }
     }
-    suspend fun <T> atomic(block: suspend () -> T): T = delegate.transaction(LOCK, block)
-    suspend fun <T> atomic(roomId: RoomId, block: suspend () -> T): T = delegate.transaction(roomMutationKey(ServerRoomId(roomId.rawValue)), block)
+    suspend fun <T> atomic(block: suspend () -> T): T = withCommitWakes { delegate.transaction(LOCK, block) }
+    suspend fun <T> atomic(roomId: RoomId, block: suspend () -> T): T =
+        withCommitWakes { delegate.transaction(roomMutationKey(ServerRoomId(roomId.rawValue)), block) }
     private suspend fun <T> mutateRoom(roomId: RoomId, block: suspend () -> T): T =
         atomic(roomId) { delegate.transaction(family.lockKey, block) }
     /** The room's sequence for the duration of one room commit, read at most once. */
@@ -179,7 +222,8 @@ class DeliveryOutboxStore(private val delegate: Database, private val prefix: St
                 }
             }
         }
-        if (events.isNotEmpty()) available.trySend(Unit)
+        // Deferred until an enclosing transaction commits, so no worker reads before it is visible.
+        if (events.isNotEmpty()) wakes.wake(WakeKind.DELIVERY, queueName)
         return result
     }
 
@@ -224,13 +268,12 @@ class DeliveryOutboxStore(private val delegate: Database, private val prefix: St
     suspend fun claim(owner: String, now: Long, leaseMs: Long = 30_000, limit: Int = 4, eventsPerRoom: Int = 1): List<ServerDeliveryIntent> {
         require(limit in 1..64 && eventsPerRoom in 1..64 && leaseMs in 1..30_000 && now >= 0 && now <= Long.MAX_VALUE - leaseMs)
         initialize()
-        pruneResolved(now)
         val candidates = delegate.query(headsDefinition.storeName, headsDefinition.due.query(limit,
             lower = OrderedKeyEncoding.long(0), upper = OrderedKeyEncoding.long(now))).records
             .map { if (it is ServerOutboxHead) it else ServerOutboxHead.fromByteArray(it as ByteArray) }
         var claimedBytes = 0L
         val byteLimit = 16L * 1024 * 1024
-        return candidates.flatMap { head -> mutateRoom(RoomId(head.roomId)) {
+        val claims = candidates.flatMap { head -> mutateRoom(RoomId(head.roomId)) {
             val claimed = mutableListOf<ServerDeliveryIntent>()
             for (entry in active(head.roomId, eventsPerRoom)) {
                 val current = get(id.eq(ServerEventId(entry.eventId).toByteArray()))
@@ -247,6 +290,17 @@ class DeliveryOutboxStore(private val delegate: Database, private val prefix: St
             refreshHead(head.roomId)
             claimed
         } }
+        // A lease is a future due time: other nodes arm a timer for it in case this one dies.
+        if (claims.isNotEmpty()) wakes.wake(WakeKind.DELIVERY, DueWake.format(queueName, now + leaseMs))
+        return claims
+    }
+
+    /** The earliest head due strictly after [now] (a retry or a lease), or null; one indexed read. */
+    suspend fun nextDueAt(now: Long): Long? {
+        if (now == Long.MAX_VALUE) return null
+        return delegate.query(headsDefinition.storeName, headsDefinition.due.query(1,
+            lower = OrderedKeyEncoding.long(now + 1))).records.firstOrNull()
+            ?.let { if (it is ServerOutboxHead) it else ServerOutboxHead.fromByteArray(it as ByteArray) }?.dueAt
     }
 
     suspend fun accepted(intent: ServerDeliveryIntent, sessions: List<SessionId>) = mutateRoom(RoomId(requireNotNull(intent.roomId).rawValue)) {
@@ -267,6 +321,7 @@ class DeliveryOutboxStore(private val delegate: Database, private val prefix: St
         }
         metrics?.event("accepted_recipient", (current.pendingSessions.size - pending.size).toDouble())
         refreshHead(requireNotNull(current.roomId).rawValue)
+        com.latenighthack.lockers.server.tools.afterCommit { wakes.activity() }
     }
 
     suspend fun renew(intents: List<ServerDeliveryIntent>, now: Long, leaseMs: Long = 30_000) {
@@ -288,6 +343,8 @@ class DeliveryOutboxStore(private val delegate: Database, private val prefix: St
         save(current.copy(leaseOwner = "", leaseUntil = 0, retryAfter = now + delay))
         refreshHead(requireNotNull(current.roomId).rawValue)
         metrics?.event("retry")
+        // The retry is a future due time; the timer holder re-reads [nextDueAt].
+        wakes.wake(WakeKind.DELIVERY, DueWake.format(queueName, now + delay))
         true
     }
 
@@ -299,30 +356,47 @@ class DeliveryOutboxStore(private val delegate: Database, private val prefix: St
     /** Trusted reconciliation; reissue delivery with a fresh event identity, never replay this one. */
     suspend fun resolveParked(eventId: ByteArray): Boolean {
         val entry = entries.find(eventId) ?: return false
-        return mutateRoom(RoomId(entry.roomId)) {
-            val current = entries.find(eventId) ?: return@mutateRoom false
-            if (current.parkedReason.isEmpty() || current.resolvedAt != 0L) return@mutateRoom false
+        return mutateRoom<Long?>(RoomId(entry.roomId)) {
+            val current = entries.find(eventId) ?: return@mutateRoom null
+            if (current.parkedReason.isEmpty() || current.resolvedAt != 0L) return@mutateRoom null
             // Resolution moves the entry from the room's parked set to the global resolved set.
             counters.adjust(listOf(roomRetained(RoomId(entry.roomId))), -1)
-            entries.put(current.copy(resolvedAt = clock().coerceAtLeast(1)))
-            true
+            val resolvedAt = clock().coerceAtLeast(1)
+            entries.put(current.copy(resolvedAt = resolvedAt))
+            metrics?.event("resolve")
+            resolvedAt
+        }.let { resolvedAt ->
+            // Computed in memory: the write path never queries for cleanup scheduling.
+            if (resolvedAt != null) cleanup.expiresAt(resolvedAt + policy.completedRetentionMs)
+            resolvedAt != null
         }
     }
-    @Volatile private var prunedAt: Long? = null
-    private suspend fun pruneResolved(now: Long) {
-        if (now <= policy.completedRetentionMs) return
-        // Retention is measured in days; idle claim polls must not rescan it every time.
-        val last = prunedAt
-        if (last != null && now in last until last + PRUNE_INTERVAL_MS) return
-        prunedAt = now
-        delegate.transaction(family.lockKey) {
-            val removed = delegate.deleteBatch(entriesDefinition.storeName, entriesDefinition.completed.query(128,
+
+    /** When the oldest resolved entry passes retention, or null; one indexed read. */
+    suspend fun nextExpiryAt(): Long? = delegate.query(entriesDefinition.storeName, entriesDefinition.completed.query(1,
+        lower = OrderedKeyEncoding.long(1))).records.firstOrNull()?.let(::decodeEntry)
+        ?.resolvedAt?.let { resolvedAt ->
+            if (resolvedAt > Long.MAX_VALUE - policy.completedRetentionMs) Long.MAX_VALUE
+            else resolvedAt + policy.completedRetentionMs
+        }
+
+    /** Removes up to [limit] resolved entries past retention; returns how many it removed. */
+    suspend fun pruneResolved(now: Long = clock(), limit: Int = DailyCleanup.PAGE_SIZE): Int {
+        if (now <= policy.completedRetentionMs) return 0
+        return delegate.transaction(family.lockKey) {
+            val removed = delegate.deleteBatch(entriesDefinition.storeName, entriesDefinition.completed.query(limit,
                 upper = OrderedKeyEncoding.long(now - policy.completedRetentionMs)))
             // An uninitialised counter recounts after this deletion, so only a stored one changes.
             val global = globalRetained()
             if (removed > 0) counters.stored(global)?.let { counters.write(listOf(global), longArrayOf(it - removed)) }
-        }
+            if (removed > 0) metrics?.event("prune", removed.toDouble())
+            removed
+        }.also { if (it > 0) wakes.activity() }
     }
+
+    /** Daily retention for operator-resolved parked entries; started by this queue's worker. */
+    val cleanup = DailyCleanup("${queueName}_outbox_resolved", cleanupSlot, clock, ::nextExpiryAt,
+        { now -> pruneResolved(now) })
     private suspend fun TransactionScope.recipientCount(): Long {
         var after: LocalContinuation? = null
         var result = 0L
@@ -373,5 +447,4 @@ class DeliveryOutboxStore(private val delegate: Database, private val prefix: St
         suspend fun set(id: ServerRoomId, sequence: Long) = save(ServerRoomSequence(id, sequence))
     }
     private val LOCK = "lockers.$prefix-outbox"
-    private companion object { const val PRUNE_INTERVAL_MS = 60_000L }
 }

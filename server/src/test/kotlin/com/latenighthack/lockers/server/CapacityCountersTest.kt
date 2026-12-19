@@ -110,7 +110,10 @@ class CapacityCountersTest {
             outbox.send(room, 3)
             assertFailsWith<IllegalStateException> { outbox.send(other, 4) }
             now = 100_000
-            outbox.claim("owner", now)
+            // Claims no longer prune; the daily cleanup does, without any traffic.
+            assertTrue(outbox.claim("owner", now).isEmpty())
+            assertFailsWith<IllegalStateException> { outbox.send(other, 5) }
+            outbox.cleanup.runOnce(now)
             outbox.send(other, 5)
             assertFailsWith<IllegalStateException> { outbox.send(third, 6) }
         }

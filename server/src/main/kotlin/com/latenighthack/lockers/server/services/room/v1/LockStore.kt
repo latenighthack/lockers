@@ -22,7 +22,8 @@ interface LockStore {
 }
 
 class LockStoreImpl(private val database: Database, private val limits: com.latenighthack.lockers.server.ServerResourceLimits = com.latenighthack.lockers.server.ServerResourceLimits()) : LockStore, Store<ServerLock>(database, LockStoreImplDefinitionV1) {
-    override suspend fun <T> atomic(roomId: ServerRoomId, block: suspend () -> T): T = database.transaction(roomMutationKey(roomId), block)
+    override suspend fun <T> atomic(roomId: ServerRoomId, block: suspend () -> T): T =
+        com.latenighthack.lockers.server.tools.withCommitWakes { database.transaction(roomMutationKey(roomId), block) }
     override fun deliveryOutbox() = DeliveryOutboxStore(database)
     private val roomIdKey = LockStoreImplDefinitionV1.roomIdKey
     private val scopeKindKey = LockStoreImplDefinitionV1.scopeKindKey

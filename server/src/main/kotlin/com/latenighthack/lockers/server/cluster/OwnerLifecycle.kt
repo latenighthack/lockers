@@ -39,6 +39,8 @@ class OwnerLifecycle(
     private val keyspaces: List<Keyspace>,
     private val onShardsDropped: suspend (Set<ShardId>) -> Unit = {},
     private val metrics: OwnerLifecycleMetrics = OwnerLifecycleMetrics.NONE,
+    /** Recovery hook after any lease changes hands (drop or acquire): wake every local queue. */
+    private val onLeasesChanged: suspend () -> Unit = {},
 ) {
     private val logger = LoggerFactory.getLogger(OwnerLifecycle::class.java)
 
@@ -113,6 +115,7 @@ class OwnerLifecycle(
             } finally { metrics.onHandoffDelta(-(dropped.size + refresh.size)) }
         }
         if (changed && prev != null) metrics.onReshardDuration(System.nanoTime() - startNanos)
+        if (changed) onLeasesChanged()
     }
 
     suspend fun stopAndRelease() {
