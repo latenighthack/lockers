@@ -19,6 +19,12 @@ matter: ktcrypto **0.0.9** (not 0.0.4) and ktbuf **1.1.12**.
   full lock table after each step); `SessionProofVerifier` scenarios; and proof-guarded
   request decoding with end-to-end authorize.
 
+- `docs/protocol/owner-read-v1.json` comes from
+  `server/src/test/kotlin/com/latenighthack/lockers/server/OwnerReadFixturesTest.kt`. It holds owner-read
+  attestation preimages and signatures, and the unsigned ktbuf bytes and digests of the requests that carry
+  an owner attestation. `owner_fixtures_test.go` checks it. To regenerate, use the same
+  `LOCKERS_WRITE_GO_FIXTURES=1` recipe with that test class. See `docs/go/OWNER-ONLY.md`.
+
 ## Algorithms
 
 | What | Algorithm |
