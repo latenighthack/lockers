@@ -120,8 +120,9 @@ func (t *tx) newToken(owner string) string {
 	return fmt.Sprintf("%s:%d", owner, t.st.tokens)
 }
 
-func (t *tx) park(k string, w workRow, reason string) {
+func (t *tx) park(k string, w workRow, reason string, now store.UnixMillis) {
 	w.State = store.WorkParked
+	w.CompletedAt = now // park time (WorkItem.CompletedAt doubles as "parked at")
 	w.ParkedReason = reason
 	w.LeaseOwner, w.LeaseToken, w.LeaseUntil = "", "", 0
 	t.st.work[k] = w
@@ -175,16 +176,16 @@ func (t *tx) ClaimDue(req store.ClaimRequest) ([]store.Claim, error) {
 					break
 				}
 				if w.Deadline > 0 && req.Now >= w.Deadline {
-					t.park(k, w, "automatic retry deadline exceeded")
+					t.park(k, w, "automatic retry deadline exceeded", req.Now)
 					continue
 				}
 				if (w.MaxAttempts > 0 && w.Attempts >= w.MaxAttempts) || w.Attempts == math.MaxInt32 {
-					t.park(k, w, "attempts exhausted")
+					t.park(k, w, "attempts exhausted", req.Now)
 					continue
 				}
 				size := int64(len(w.Payload))
 				if size > budget {
-					t.park(k, w, "work exceeds the claim byte budget")
+					t.park(k, w, "work exceeds the claim byte budget", req.Now)
 					continue
 				}
 				if used+size > budget {
@@ -285,7 +286,7 @@ func (t *tx) ParkWork(c store.Claim, reason string, now store.UnixMillis) error 
 		if err != nil {
 			return err
 		}
-		t.park(k, w, reason)
+		t.park(k, w, reason, now)
 		return nil
 	})
 }
@@ -317,6 +318,7 @@ func (t *tx) ReplayParked(kind string, id store.WorkID, now store.UnixMillis, de
 		w.NotBefore = now
 		w.Deadline = deadline
 		w.ParkedReason = ""
+		w.CompletedAt = 0
 		t.st.work[k] = w
 		return nil
 	})
