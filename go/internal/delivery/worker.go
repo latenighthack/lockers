@@ -11,6 +11,20 @@
 // batches, and only then notifies live streams. Failures persist a concrete
 // retry due time; items past their deadline park.
 //
+// Ordering: a room's events share one lane. The lane runs strictly in room
+// sequence: when an event retries, the room's later events wait behind it
+// (they are handed back unstarted, see sched.WorkDrainer) until it delivers
+// or parks. A parked event leaves the lane and the room moves on, as in
+// Kotlin; the parked event is delivered only by an explicit replay, and the
+// inbox still replays every session's events in room-sequence order.
+//
+// Isolation: rooms (lanes) run concurrently and asynchronously, up to
+// InFlight per partition, so a room waiting on a slow gateway never holds
+// up claims for other rooms. An event's remote groups are posted to their
+// gateways concurrently; each destination admits at most PerDestination
+// concurrent PostEvents calls, each bounded by CallTimeout, plus a small
+// queue; beyond that the event retries with backoff (see destinations).
+//
 // Nothing polls. The worker runs when its partition is woken (after a commit,
 // on this node or via cluster wakes) and arms one timer for the partition's
 // NextDue after draining.
@@ -20,6 +34,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -47,6 +62,8 @@ const (
 	leaseFor       = 30 * time.Second
 	renewAfter     = 10 * time.Second
 	gatewayTimeout = 10 * time.Second
+	inFlightLanes  = 64
+	perDestination = 4
 	perLane        = 64
 	claimBytes     = 16 << 20
 	maxRecipients  = 1024
@@ -77,6 +94,15 @@ type Config struct {
 	Lanes int
 	// Concurrency bounds concurrently draining partitions (default 4).
 	Concurrency int
+	// InFlight bounds the rooms (lanes) delivering concurrently per
+	// partition (default 64).
+	InFlight int
+	// PerDestination bounds concurrent PostEvents calls per destination
+	// gateway (default 4). As many lanes again may queue for a call slot.
+	PerDestination int
+	// CallTimeout bounds one PostEvents call, and a lane's wait for a call
+	// slot (default 10s).
+	CallTimeout time.Duration
 	Metrics     session.Metrics
 	Logger      *slog.Logger
 }
@@ -89,6 +115,7 @@ type Worker struct {
 	drainer *sched.WorkDrainer
 	sched   *sched.Worker
 	budget  int
+	dests   *destinations
 }
 
 // New builds a stopped worker.
@@ -102,6 +129,15 @@ func New(cfg Config) *Worker {
 	if cfg.Lanes <= 0 {
 		cfg.Lanes = 4
 	}
+	if cfg.InFlight <= 0 {
+		cfg.InFlight = inFlightLanes
+	}
+	if cfg.PerDestination <= 0 {
+		cfg.PerDestination = perDestination
+	}
+	if cfg.CallTimeout <= 0 {
+		cfg.CallTimeout = gatewayTimeout
+	}
 	if cfg.Owner == "" {
 		cfg.Owner = "delivery"
 	}
@@ -111,14 +147,18 @@ func New(cfg Config) *Worker {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
-	w := &Worker{cfg: cfg, budget: cfg.Lanes * perLane}
+	w := &Worker{cfg: cfg, budget: cfg.Lanes * perLane,
+		dests: newDestinations(cfg.PerDestination, cfg.PerDestination, cfg.CallTimeout)}
+	onError := func(_ string, err error) {
+		cfg.Metrics.Inc("lockers.delivery.failures", "queue", cfg.Kind)
+		cfg.Logger.Warn("delivery drain failed", "error", err)
+	}
 	w.drainer = &sched.WorkDrainer{Store: cfg.Store, Clock: cfg.Clock, Kinds: []string{cfg.Kind}, Owner: cfg.Owner,
-		LeaseFor: leaseFor, PerLane: perLane, MaxBytes: claimBytes, Handle: w.handle}
+		LeaseFor: leaseFor, PerLane: perLane, MaxBytes: claimBytes, Handle: w.handle,
+		InFlight: cfg.InFlight, OnError: onError}
 	w.sched = sched.New(sched.Config{Clock: cfg.Clock, Drainer: w.drainer, Budget: w.budget, Concurrency: cfg.Concurrency,
-		AutoAssign: true, OnError: func(_ string, err error) {
-			cfg.Metrics.Inc("lockers.delivery.failures", "queue", cfg.Kind)
-			cfg.Logger.Warn("delivery drain failed", "error", err)
-		}})
+		AutoAssign: true, OnError: onError})
+	w.drainer.Waker = w.sched
 	return w
 }
 
@@ -142,14 +182,21 @@ func (w *Worker) Schedule(partition string, due time.Time) { w.sched.Schedule(pa
 func (w *Worker) Sched() *sched.Worker { return w.sched }
 
 // Close stops claiming and waits for in-flight deliveries.
-func (w *Worker) Close() { w.sched.Stop() }
+func (w *Worker) Close() {
+	w.sched.Stop()
+	w.drainer.Wait()
+}
 
-// DrainOnce runs one bounded drain batch of partition synchronously and
-// reports whether it claimed anything.
+// DrainOnce runs one bounded drain batch of partition synchronously (its
+// rooms still deliver concurrently) and reports whether it claimed anything.
 func (w *Worker) DrainOnce(ctx context.Context, partition string) (bool, error) {
-	more, _, err := w.drainer.Drain(ctx, partition, w.budget)
+	more, _, err := w.drainer.DrainWait(ctx, partition, w.budget)
 	return more, err
 }
+
+// InFlight reports the rooms of partition currently delivering
+// asynchronously.
+func (w *Worker) InFlight(partition string) int { return w.drainer.InFlightLanes(partition) }
 
 func (w *Worker) now() store.UnixMillis { return store.UnixMillis(w.cfg.Clock.Now().UnixMilli()) }
 
@@ -212,9 +259,9 @@ func (w *Worker) process(ctx context.Context, c store.Claim) error {
 	if err != nil {
 		return err
 	}
-	renewed := w.cfg.Clock.Now()
+	lease := &leaseKeeper{w: w, c: c, last: w.cfg.Clock.Now()}
 	for {
-		if err := w.renew(ctx, c, &renewed); err != nil {
+		if err := lease.renew(ctx); err != nil {
 			return err
 		}
 		now := w.now()
@@ -258,7 +305,7 @@ func (w *Worker) process(ctx context.Context, c store.Claim) error {
 			w.cfg.Metrics.Observe("lockers.delivery.accepted", float64(len(out.Accepted)), w.label()...)
 		}
 		if len(remote) > 0 {
-			if err := w.postRemote(ctx, c, &renewed, remote, ev, len(encoded)); err != nil {
+			if err := w.postRemote(ctx, lease, remote, ev, len(encoded)); err != nil {
 				return err
 			}
 			if !res.Done {
@@ -273,42 +320,93 @@ func (w *Worker) process(ctx context.Context, c store.Claim) error {
 	}
 }
 
-func (w *Worker) renew(ctx context.Context, c store.Claim, last *time.Time) error {
-	now := w.cfg.Clock.Now()
-	if now.Sub(*last) < renewAfter {
-		return nil
-	}
-	*last = now
-	return w.cfg.Store.InTx(ctx, func(tx store.Tx) error { return tx.RenewWork(c, w.now(), leaseFor.Milliseconds()) })
+// leaseKeeper renews one claim's lease at most every renewAfter; it is
+// shared by the concurrent posts of one event.
+type leaseKeeper struct {
+	w    *Worker
+	c    store.Claim
+	mu   sync.Mutex
+	last time.Time
 }
 
-// postRemote sends the remote groups to their gateways in bounded batches. A
+func (l *leaseKeeper) renew(ctx context.Context) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.w.cfg.Clock.Now()
+	if now.Sub(l.last) < renewAfter {
+		return nil
+	}
+	l.last = now
+	return l.w.cfg.Store.InTx(ctx, func(tx store.Tx) error { return tx.RenewWork(l.c, l.w.now(), leaseFor.Milliseconds()) })
+}
+
+// postRemote sends the remote groups to their gateways, one goroutine per
+// destination, in bounded batches under the destination's call limit. A
 // retry after an ambiguous failure re-sends the same (session, event id)
-// pairs; the peer's inbox deduplicates them.
-func (w *Worker) postRemote(ctx context.Context, c store.Claim, renewed *time.Time, groups []store.RecipientGroup, ev *commonv1.Event, eventBytes int) error {
-	for _, g := range groups {
-		client, err := w.cfg.Remote.Connect(ctx, g.Node, g.Addr)
-		if err != nil || client == nil {
-			return retryError{"session gateway unavailable"}
+// pairs; the peer's inbox deduplicates them. Every destination is attempted
+// even when another fails, so a retry only repeats deduplicated work.
+func (w *Worker) postRemote(ctx context.Context, lease *leaseKeeper, groups []store.RecipientGroup, ev *commonv1.Event, eventBytes int) error {
+	errs := make([]error, len(groups))
+	var wg sync.WaitGroup
+	for i, g := range groups {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[i] = w.postGroup(ctx, lease, g, ev, eventBytes)
+		}()
+	}
+	wg.Wait()
+	// A lost lease wins (another owner has the event), then a permanent
+	// failure, then any retryable one.
+	var park parkError
+	var first error
+	for _, err := range errs {
+		switch {
+		case err == nil:
+		case errors.Is(err, store.ErrLeaseLost):
+			return err
+		case errors.As(err, &park):
+		case first == nil:
+			first = err
 		}
-		reqs, err := chunkRecipients(ev, eventBytes, g.Sessions)
+	}
+	if park.reason != "" {
+		return park
+	}
+	return first
+}
+
+func (w *Worker) postGroup(ctx context.Context, lease *leaseKeeper, g store.RecipientGroup, ev *commonv1.Event, eventBytes int) error {
+	reqs, err := chunkRecipients(ev, eventBytes, g.Sessions)
+	if err != nil {
+		return parkError{err.Error()}
+	}
+	connectCtx, cancel := context.WithTimeout(ctx, w.cfg.CallTimeout)
+	client, err := w.cfg.Remote.Connect(connectCtx, g.Node, g.Addr)
+	cancel()
+	if err != nil || client == nil {
+		return retryError{"session gateway unavailable"}
+	}
+	for _, batch := range batchRequests(reqs) {
+		if err := lease.renew(ctx); err != nil {
+			return err
+		}
+		release, err := w.dests.acquire(ctx, g.Node)
 		if err != nil {
-			return parkError{err.Error()}
+			w.cfg.Metrics.Inc("lockers.delivery.gateway_busy", w.label()...)
+			return err
 		}
-		for _, batch := range batchRequests(reqs) {
-			if err := w.renew(ctx, c, renewed); err != nil {
-				return err
-			}
-			if err := w.postBatch(ctx, client, batch); err != nil {
-				return err
-			}
+		err = w.postBatch(ctx, client, batch)
+		release()
+		if err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
 func (w *Worker) postBatch(ctx context.Context, client gateway.Client, batch []routed) error {
-	callCtx, cancel := context.WithTimeout(ctx, gatewayTimeout)
+	callCtx, cancel := context.WithTimeout(ctx, w.cfg.CallTimeout)
 	defer cancel()
 	groups := make([]*sessionv1.PostEventRequest, len(batch))
 	for i, r := range batch {

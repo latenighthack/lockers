@@ -3,6 +3,7 @@ package sched
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/latenighthack/lockers/go/internal/store"
@@ -40,10 +41,28 @@ type Outcome struct {
 type WorkHandler func(ctx context.Context, c store.Claim) Outcome
 
 // WorkDrainer is a Drainer over store work items (ClaimDue → handle →
-// settle). Per-lane order and cross-lane fairness come from ClaimDue: each
-// batch claims at most PerLane items from up to budget/PerLane lanes, lanes
-// ordered by due time. The final batch is a single transaction that claims
-// nothing and reads NextDue, which includes leases of abandoned claims.
+// settle). Cross-lane fairness comes from ClaimDue: each batch claims at
+// most PerLane items from up to budget/PerLane lanes, lanes ordered by due
+// time. The final batch is a single transaction that claims nothing and
+// reads NextDue, which includes leases of abandoned claims.
+//
+// Per-lane order is strict across retries. The store makes only a lane's
+// head claimable, but one claim can lease a prefix of a lane (PerLane > 1).
+// The drainer runs a lane's claims one after another and stops the lane at
+// the first item that does not settle: after a Retry or an Abandon (and
+// after a settle that lost its lease) the lane's remaining claims are handed
+// back unstarted with ReleaseWork. They stay behind the retried head, which
+// carries the lane's due time, so a later item never overtakes an earlier
+// one. A Park takes the item out of its lane and the lane moves on (Kotlin
+// DeliveryOutboxStore parks and continues; the parked item is replayed
+// explicitly).
+//
+// With InFlight > 0 lanes run concurrently and asynchronously: Drain hands
+// each claimed lane to its own goroutine and returns without waiting, so a
+// slow lane never delays claims for other lanes. At most InFlight lanes per
+// partition are in flight; the store keeps an in-flight lane's head leased,
+// so later drains skip it. A finishing lane wakes its partition through
+// Waker. Wait blocks until every lane goroutine has returned.
 type WorkDrainer struct {
 	Store    store.Store
 	Clock    Clock
@@ -53,14 +72,61 @@ type WorkDrainer struct {
 	PerLane  int           // default 1
 	MaxBytes int64
 	Handle   WorkHandler
+
+	// InFlight > 0 enables asynchronous lanes (see the type doc).
+	InFlight int
+	// Waker is woken with a lane's partition when an asynchronous lane
+	// finishes. Required with InFlight > 0.
+	Waker Waker
+	// OnError observes failures of asynchronous lanes (settle transactions).
+	OnError func(partition string, err error)
+
+	mu      sync.Mutex
+	running map[string]int // partition → lanes in flight
+	wg      sync.WaitGroup
 }
 
 func (d *WorkDrainer) Drain(ctx context.Context, partition string, budget int) (bool, *time.Time, error) {
+	return d.drain(ctx, partition, budget, d.InFlight > 0)
+}
+
+// DrainWait runs one bounded batch like Drain but returns only after every
+// lane it claimed has settled (lanes still run concurrently when InFlight >
+// 0). It is the synchronous form for tests and tools.
+func (d *WorkDrainer) DrainWait(ctx context.Context, partition string, budget int) (bool, *time.Time, error) {
+	return d.drain(ctx, partition, budget, false)
+}
+
+// Wait blocks until every asynchronous lane has returned.
+func (d *WorkDrainer) Wait() { d.wg.Wait() }
+
+// InFlightLanes reports the asynchronous lanes running for partition.
+func (d *WorkDrainer) InFlightLanes(partition string) int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.running[partition]
+}
+
+func (d *WorkDrainer) lease() time.Duration {
+	if d.LeaseFor <= 0 {
+		return 30 * time.Second
+	}
+	return min(d.LeaseFor, 30*time.Second)
+}
+
+func (d *WorkDrainer) drain(ctx context.Context, partition string, budget int, async bool) (bool, *time.Time, error) {
 	perLane := max(1, min(64, d.PerLane))
 	lanes := max(1, min(64, budget/perLane))
-	lease := d.LeaseFor
-	if lease <= 0 {
-		lease = 30 * time.Second
+	if d.InFlight > 0 {
+		d.mu.Lock()
+		free := d.InFlight - d.running[partition]
+		d.mu.Unlock()
+		if free <= 0 {
+			// Every lane slot is busy. Each finishing lane wakes the
+			// partition, so sleeping here loses nothing.
+			return false, nil, nil
+		}
+		lanes = min(lanes, free)
 	}
 	now := toMillis(d.Clock.Now())
 	var claims []store.Claim
@@ -68,7 +134,7 @@ func (d *WorkDrainer) Drain(ctx context.Context, partition string, budget int) (
 	err := d.Store.InTx(ctx, func(tx store.Tx) error {
 		claims, next = nil, nil
 		cs, err := tx.ClaimDue(store.ClaimRequest{Partition: partition, Kinds: d.Kinds, Owner: d.Owner, Now: now,
-			LeaseFor: min(lease.Milliseconds(), 30_000), MaxLanes: lanes, PerLane: perLane, MaxBytes: d.MaxBytes})
+			LeaseFor: d.lease().Milliseconds(), MaxLanes: lanes, PerLane: perLane, MaxBytes: d.MaxBytes})
 		if err != nil {
 			return err
 		}
@@ -91,10 +157,103 @@ func (d *WorkDrainer) Drain(ctx context.Context, partition string, budget int) (
 	if len(claims) == 0 {
 		return false, next, nil
 	}
+	groups := laneGroups(claims)
+	if d.InFlight <= 0 {
+		for _, g := range groups {
+			if err := d.runLane(ctx, g); err != nil {
+				return false, nil, err
+			}
+		}
+		return true, nil, nil
+	}
+	d.mu.Lock()
+	if d.running == nil {
+		d.running = map[string]int{}
+	}
+	d.running[partition] += len(groups)
+	d.mu.Unlock()
+	errs := make(chan error, len(groups))
+	for _, g := range groups {
+		d.wg.Add(1)
+		go func() {
+			defer d.wg.Done()
+			err := d.runLane(ctx, g)
+			d.mu.Lock()
+			if d.running[partition]--; d.running[partition] <= 0 {
+				delete(d.running, partition)
+			}
+			d.mu.Unlock()
+			if !async {
+				errs <- err
+				return
+			}
+			if err != nil && d.OnError != nil {
+				d.OnError(partition, err)
+			}
+			if d.Waker != nil {
+				d.Waker.Wake(partition)
+			}
+		}()
+	}
+	if async {
+		return true, nil, nil
+	}
+	var first error
+	for range groups {
+		if err := <-errs; err != nil && first == nil {
+			first = err
+		}
+	}
+	if first != nil {
+		return false, nil, first
+	}
+	return true, nil, nil
+}
+
+// laneGroups splits a claim batch into lanes, keeping claim (= lane) order.
+// An item without a lane is its own lane.
+func laneGroups(claims []store.Claim) [][]store.Claim {
+	var out [][]store.Claim
+	index := map[string]int{}
 	for _, c := range claims {
+		if len(c.Item.Lane) == 0 {
+			out = append(out, []store.Claim{c})
+			continue
+		}
+		k := c.Item.Kind + "\x00" + string(c.Item.Lane)
+		i, ok := index[k]
+		if !ok {
+			i = len(out)
+			index[k] = i
+			out = append(out, nil)
+		}
+		out[i] = append(out[i], c)
+	}
+	return out
+}
+
+// runLane handles one lane's claims in order and stops the lane at the
+// first item that does not settle, handing the rest back unstarted.
+func (d *WorkDrainer) runLane(ctx context.Context, claims []store.Claim) error {
+	renewed := d.Clock.Now()
+	for i, c := range claims {
+		if ctx.Err() != nil {
+			d.release(ctx, claims[i:])
+			return nil
+		}
+		if i > 0 && d.Clock.Now().Sub(renewed) >= d.lease()/3 {
+			// Followers waited behind earlier items: keep their leases
+			// current so an expired one is never reclaimed mid-lane.
+			if err := d.renew(ctx, claims[i:]); err != nil {
+				d.release(ctx, claims[i:])
+				return nil
+			}
+			renewed = d.Clock.Now()
+		}
 		out := d.Handle(ctx, c)
 		if out.Action == Abandon {
-			continue
+			d.release(ctx, claims[i+1:])
+			return nil
 		}
 		at := toMillis(d.Clock.Now())
 		err := d.Store.InTx(ctx, func(tx store.Tx) error {
@@ -111,11 +270,49 @@ func (d *WorkDrainer) Drain(ctx context.Context, partition string, budget int) (
 				return tx.CompleteWork(c, at)
 			}
 		})
-		if err != nil && !errors.Is(err, store.ErrLeaseLost) {
-			return false, nil, err
+		if err != nil {
+			d.release(ctx, claims[i+1:])
+			if errors.Is(err, store.ErrLeaseLost) {
+				return nil
+			}
+			return err
+		}
+		if out.Action == Retry {
+			d.release(ctx, claims[i+1:])
+			return nil
 		}
 	}
-	return true, nil, nil
+	return nil
+}
+
+func (d *WorkDrainer) renew(ctx context.Context, claims []store.Claim) error {
+	now := toMillis(d.Clock.Now())
+	return d.Store.InTx(ctx, func(tx store.Tx) error {
+		for _, c := range claims {
+			if err := tx.RenewWork(c, now, d.lease().Milliseconds()); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// release hands unstarted claims back to their lane. It is best effort: a
+// claim it cannot release keeps its lease until expiry, and the store still
+// holds it behind its lane head. It also runs at shutdown, so it ignores
+// cancellation.
+func (d *WorkDrainer) release(ctx context.Context, claims []store.Claim) {
+	if len(claims) == 0 {
+		return
+	}
+	_ = d.Store.InTx(context.WithoutCancel(ctx), func(tx store.Tx) error {
+		for _, c := range claims {
+			if err := tx.ReleaseWork(c); err != nil && !errors.Is(err, store.ErrLeaseLost) {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // Waker is the subset of Worker (and lockers.WorkScheduler) that wakes.
