@@ -14,6 +14,10 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+
+	"github.com/latenighthack/lockers/go/internal/room"
+	"github.com/latenighthack/lockers/go/internal/store"
+	"github.com/latenighthack/lockers/go/internal/store/memstore"
 )
 
 const (
@@ -47,6 +51,8 @@ type Host struct {
 	ready   atomic.Bool
 	db      *hostDB
 	sched   *scheduler
+	room    *room.Service
+	domain  store.Store
 	cancel  context.CancelFunc
 	started []Extension
 }
@@ -85,9 +91,9 @@ func New(cfg Config) (*Host, error) {
 	h.public = ktbuf.NewServer(opts...)
 	h.privileged = ktbuf.NewServer(append(opts, ktbuf.WithAuthenticator(h.authenticatePrivileged))...)
 
-	room := newRoomService(cfg)
-	registerPublic(h.public, room)
-	registerPrivileged(h.privileged, room)
+	h.room = newRoomService(cfg)
+	registerPublic(h.public, h.room)
+	registerPrivileged(h.privileged, h.room)
 
 	h.mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	h.mux.HandleFunc("/readyz", func(w http.ResponseWriter, _ *http.Request) {
@@ -203,6 +209,16 @@ func (h *Host) open(ctx context.Context) error {
 	runCtx, cancel := context.WithCancel(context.Background())
 	h.cancel = cancel
 	h.sched = newScheduler(runCtx, h.cfg.Clock)
+	// The domain store: memory today; the SQL adapters replace it per Storage.
+	if h.cfg.Storage == StorageMemory {
+		h.domain = memstore.New(store.DefaultConfig())
+	}
+	if h.domain != nil {
+		h.room.SetWake(h.sched.Wake)
+		if err := h.room.Start(runCtx, h.domain); err != nil {
+			return err
+		}
+	}
 	deps := HostDeps{DB: db, Dialect: dialect, Clock: h.cfg.Clock, Wake: h.sched, Lockers: domainStub{}, Metrics: h.cfg.Metrics}
 	for _, ext := range h.exts {
 		if err := ext.Start(runCtx, deps); err != nil {
@@ -243,6 +259,9 @@ func (h *Host) closeLocked(ctx context.Context) error {
 		}
 	}
 	h.started = nil
+	if h.room != nil {
+		h.room.Stop()
+	}
 	if h.sched != nil {
 		h.sched.close()
 	}

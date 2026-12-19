@@ -49,6 +49,10 @@ type Config struct {
 	Clock   Clock
 	Metrics Metrics
 
+	// Agents is the trusted LockerAgentRegistry (default NoAgents, as Kotlin's
+	// LockerAgentRegistry.None). ExampleLockerAgent is the illustrative agent.
+	Agents AgentRegistry
+
 	// MetricsHandler, when set, is served at /metrics on the public handler.
 	MetricsHandler http.Handler
 }

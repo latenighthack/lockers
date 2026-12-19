@@ -81,6 +81,10 @@ type Service struct {
 	st      store.Store
 	started atomic.Bool
 	worker  *agentWorker
+
+	// late holds slow transactional preparations by journal id until due.
+	lateMu sync.Mutex
+	late   map[string]*inlineResult
 }
 
 // New builds a Service. It serves Capabilities immediately; every other RPC
@@ -130,7 +134,7 @@ func New(cfg Config) *Service {
 		},
 		cpu: newCPUAdmission(limits, mono), reads: newReadAdmission(limits, mono),
 		writes: newRateLimiter(cfg.RoomWritesPerSecond, cfg.RoomWriteBurst, mono),
-		owners: cfg.Ownership, agents: cfg.Agents, signals: newSignals()}
+		owners: cfg.Ownership, agents: cfg.Agents, signals: newSignals(), late: map[string]*inlineResult{}}
 	return s
 }
 
@@ -173,9 +177,20 @@ func (s *Service) store() (store.Store, error) {
 func (s *Service) now() store.UnixMillis { return store.UnixMillis(s.cfg.Now().UnixMilli()) }
 
 func (s *Service) wake(partition string) {
-	if s.cfg.Wake != nil {
-		s.cfg.Wake(partition)
+	s.mu.RLock()
+	fn := s.cfg.Wake
+	s.mu.RUnlock()
+	if fn != nil {
+		fn(partition)
 	}
+}
+
+// SetWake installs the post-commit wake hook (the host scheduler exists only
+// once storage is open).
+func (s *Service) SetWake(fn func(partition string)) {
+	s.mu.Lock()
+	s.cfg.Wake = fn
+	s.mu.Unlock()
 }
 
 // view runs fn in a read-only transaction.
@@ -276,7 +291,9 @@ func (s *Service) forward(ctx context.Context, room []byte, p Placement, method 
 type forwardedKey struct{}
 
 // WithForwarded marks ctx as a one-hop forwarded peer call (Kotlin "fwd").
-func WithForwarded(ctx context.Context) context.Context { return context.WithValue(ctx, forwardedKey{}, true) }
+func WithForwarded(ctx context.Context) context.Context {
+	return context.WithValue(ctx, forwardedKey{}, true)
+}
 
 func isForwarded(ctx context.Context) bool { v, _ := ctx.Value(forwardedKey{}).(bool); return v }
 

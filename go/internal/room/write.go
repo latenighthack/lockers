@@ -167,9 +167,6 @@ func (s *Service) postLockerChanges(ctx context.Context, req *roomv1.PostLockerC
 	if err != nil || !awaiting || !s.started.Load() {
 		return committed, err
 	}
-	if w := s.currentWorker(); w != nil {
-		w.kick()
-	}
 	if settled := s.awaitAgentOutcome(ctx, room.RawValue, req.WriteRequestId, watch); settled != nil {
 		return settled, nil
 	}

@@ -42,7 +42,9 @@ func (proofStore) ProofUsed(context.Context, [32]byte) (bool, error) { return fa
 // retention sweep removes expired rows.
 func (proofStore) PruneExpired(context.Context, int64) error { return nil }
 
-func (proofStore) ProofCounts(context.Context, []byte) (int64, int64, int64, error) { return 0, 0, 0, nil }
+func (proofStore) ProofCounts(context.Context, []byte) (int64, int64, int64, error) {
+	return 0, 0, 0, nil
+}
 
 func (p proofStore) RecordProof(_ context.Context, identity [32]byte, id []byte, expires int64) error {
 	err := p.tx.ConsumeProof(store.ProofUse{Identity: identity[:], Session: store.SessionID(id), ExpiresAt: store.UnixMillis(expires)}, p.now)
