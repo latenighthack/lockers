@@ -34,20 +34,22 @@ func openDB(ctx context.Context, cfg Config) (*hostDB, Dialect, error) {
 		err error
 		d   = DialectSQLite
 	)
+	base := store.DefaultConfig()
+	base.Limits = cfg.Limits.storeLimits()
 	switch cfg.Storage {
 	case StorageMemory, "":
-		st, err = sqlite.Open(ctx, sqlite.Config{Memory: true, Now: cfg.Clock.Now}, store.DefaultConfig())
+		st, err = sqlite.Open(ctx, sqlite.Config{Memory: true, Now: cfg.Clock.Now}, base)
 	case StorageSQLite:
 		if cfg.DSN == "" {
 			return nil, "", errors.New("lockers: sqlite storage requires a DSN")
 		}
-		st, err = sqlite.Open(ctx, sqlite.Config{Path: cfg.DSN, Now: cfg.Clock.Now}, store.DefaultConfig())
+		st, err = sqlite.Open(ctx, sqlite.Config{Path: cfg.DSN, Now: cfg.Clock.Now}, base)
 	case StoragePostgres:
 		if cfg.DSN == "" {
 			return nil, "", errors.New("lockers: postgres storage requires a DSN")
 		}
 		d = DialectPostgres
-		sc := store.DefaultConfig()
+		sc := base
 		// A clustered host commits only under a partition fence.
 		sc.AllowUnfenced = cfg.Cluster == nil
 		st, err = postgres.Open(ctx, postgres.Config{DSN: cfg.DSN, Now: cfg.Clock.Now}, sc)

@@ -125,7 +125,7 @@ func (b *pushBridge) Broadcast(ctx context.Context, r *broadcastv1.BroadcastRequ
 	return i.bc.Broadcast(ctx, r)
 }
 
-// buildPushProviders turns Config.Push into providers: real APNs/FCM when
+// buildPushProviders turns Config.Push into providers: real APNs/FCM/Web Push when
 // configured, otherwise (unless disabled) dev sinks that record attempts.
 func buildPushProviders(cfg PushConfig) ([]push.Provider, []*push.Sink, error) {
 	var out []push.Provider
@@ -139,7 +139,11 @@ func buildPushProviders(cfg PushConfig) ([]push.Provider, []*push.Sink, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, p := range []push.Provider{apns, fcm} {
+	web, err := push.NewWebPushProvider(cfg.WebPush)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, p := range []push.Provider{apns, fcm, web} {
 		if p.Configured() {
 			real = true
 			out = append(out, p)

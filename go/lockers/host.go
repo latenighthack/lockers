@@ -14,6 +14,7 @@ import (
 	"github.com/latenighthack/lockers/go/internal/push"
 	"github.com/latenighthack/lockers/go/internal/store"
 	"github.com/latenighthack/lockers/go/internal/store/postgres"
+	"github.com/latenighthack/lockers/go/internal/telemetry"
 	"github.com/latenighthack/lockers/go/internal/testhooks"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -45,9 +46,11 @@ const (
 type Host struct {
 	cfg Config
 
-	public     *ktbuf.Server
-	privileged *ktbuf.Server
-	mux        *http.ServeMux
+	public      *ktbuf.Server
+	privileged  *ktbuf.Server
+	mux         *http.ServeMux
+	privHandler http.Handler
+	tracing     *telemetry.Tracing
 
 	mu      sync.Mutex
 	state   state
@@ -88,13 +91,21 @@ func New(cfg Config) (*Host, error) {
 	if cfg.Limits.MaxLockerPayloadBytes <= 0 {
 		cfg.Limits.MaxLockerPayloadBytes = defaultMaxLockerPayloadBytes
 	}
+	if err := cfg.Limits.Validate(); err != nil {
+		return nil, err
+	}
+	cfg.Limits = cfg.Limits.withDefaults()
 	if cfg.Clock == nil {
 		cfg.Clock = SystemClock{}
 	}
 	if cfg.Metrics == nil {
 		cfg.Metrics = noopMetrics{}
 	}
-	h := &Host{cfg: cfg, names: map[string]bool{}, mux: http.NewServeMux()}
+	tracing := telemetry.New(cfg.Telemetry.TracerProvider, cfg.Telemetry.Propagator)
+	if tracing != nil {
+		cfg.Metrics = tracing.WrapMetrics(cfg.Metrics)
+	}
+	h := &Host{cfg: cfg, names: map[string]bool{}, mux: http.NewServeMux(), tracing: tracing}
 
 	opts := []ktbuf.Option{ktbuf.WithMaxMessageBytes(cfg.Limits.MaxMessageBytes)}
 	if cfg.APIGatewayPaths {
@@ -113,7 +124,7 @@ func New(cfg Config) (*Host, error) {
 		}
 		h.cluster = cl
 	}
-	h.room = newRoomService(cfg, h.cluster)
+	h.room = newRoomService(cfg, h.cluster, tracing)
 	h.session = newSessionLayer(cfg, h.cluster)
 	h.pushBridge = &pushBridge{}
 	registerPublic(h.public, h.room, h.session, h.pushBridge)
@@ -130,7 +141,8 @@ func New(cfg Config) (*Host, error) {
 	if cfg.MetricsHandler != nil {
 		h.mux.Handle("/metrics", cfg.MetricsHandler)
 	}
-	h.mux.Handle("/", h.public)
+	h.mux.Handle("/", tracing.Middleware(h.public))
+	h.privHandler = tracing.Middleware(h.privileged)
 	return h, nil
 }
 
@@ -345,7 +357,7 @@ func (h *Host) storeStats() store.Stats {
 func (h *Host) Handler() http.Handler { return h.mux }
 
 // PrivilegedHandler serves admin and peer services. Bind it to an internal listener.
-func (h *Host) PrivilegedHandler() http.Handler { return h.privileged }
+func (h *Host) PrivilegedHandler() http.Handler { return h.privHandler }
 
 // Ready reports whether Open completed and Shutdown has not begun.
 func (h *Host) Ready() bool { return h.readiness() == nil }

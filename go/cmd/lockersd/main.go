@@ -41,7 +41,13 @@ func main() {
 	metricsListen := flag.String("metrics-listen", "", "Prometheus /metrics listen address (disabled when empty)")
 	ownerOnly := flag.String("owner-only-keyspaces", os.Getenv("LOCKERS_OWNER_ONLY_KEYSPACES"),
 		"comma-separated int32 keyspaces that are owner-only in every room (docs/go/OWNER-ONLY.md)")
+	buildKnobs := limitFlags(flag.CommandLine)
 	flag.Parse()
+	knobs, err := buildKnobs()
+	if err != nil {
+		log.Fatalf("lockersd: %v", err)
+	}
+	extraConfig = knobs
 	policy, err := parseOwnerOnly(*ownerOnly)
 	if err != nil {
 		log.Fatalf("lockersd: %v", err)
@@ -86,6 +92,15 @@ func run(listen, privListen string, storage lockers.StorageKind, dsn string, scr
 		Storage: storage, DSN: dsn, ListenAddr: listen, PrivilegedListenAddr: privListen,
 		AdminToken: adminToken, PeerToken: peerToken, Cluster: cl, AccessPolicy: accessPolicy,
 	}
+	if extraConfig != nil {
+		extraConfig(&cfg)
+	}
+	tp, stopTracing, err := tracingFromEnv(context.Background())
+	if err != nil {
+		return err
+	}
+	defer stopTracing()
+	cfg.Telemetry.TracerProvider = tp
 	stopMetrics, err := serveMetrics(metricsAddr, &cfg)
 	if err != nil {
 		return err
