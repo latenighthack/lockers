@@ -233,3 +233,16 @@ message SessionProof {
     bytes nonce = 2;
     Signature signature = 3;
 }
+
+// Proof that the caller holds the owner key of a read scope. Optional and only
+// enforced by servers that configure an owner-only access policy (the Go
+// server); others ignore it. `signature` is by the scope's effective lock key
+// over the hand-encoded preimage
+//   bytes("lockers/owner-read/v1") || bytes(room) || int32_be(keyspace) ||
+//   bytes(session_id) || bytes(proof nonce)
+// where bytes(x) is an 8-byte big-endian length followed by x, and keyspace is
+// -2147483648 for a whole-room request. It is only valid together with the
+// request's session proof, whose nonce it binds.
+message OwnerAttestation {
+    Signature signature = 1;
+}

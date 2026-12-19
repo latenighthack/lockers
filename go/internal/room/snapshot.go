@@ -185,7 +185,10 @@ func (s *Service) readStored(locks *lockView, l store.Locker) (storedRead, error
 
 // captureSnapshot reads every locker of the room (optionally filtered to
 // keyspaces) in (keyspace, id) order, bounded by the capture limits.
-func (s *Service) captureSnapshot(tx store.ReadTx, locks *lockView, actor store.Actor, room []byte, spaces []int64) ([]storedRead, error) {
+// hide, when set, omits lockers of the keyspaces it selects (the non-owner
+// view of owner-only keyspaces).
+func (s *Service) captureSnapshot(tx store.ReadTx, locks *lockView, actor store.Actor, room []byte, spaces []int64,
+	hide func(keyspace int64) bool) ([]storedRead, error) {
 	var reads []storedRead
 	var bytes int64
 	var filter *int64
@@ -200,6 +203,9 @@ func (s *Service) captureSnapshot(tx store.ReadTx, locks *lockView, actor store.
 		}
 		for _, l := range rows {
 			if len(spaces) > 1 && !slices.Contains(spaces, l.Key.Keyspace) {
+				continue
+			}
+			if hide != nil && hide(l.Key.Keyspace) {
 				continue
 			}
 			read, err := s.readStored(locks, l)

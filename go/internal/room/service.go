@@ -27,6 +27,8 @@ import (
 
 	commonv1 "github.com/latenighthack/lockers/go/gen/common/v1"
 	roomv1 "github.com/latenighthack/lockers/go/gen/room/v1"
+	"github.com/latenighthack/lockers/go/internal/access"
+	"github.com/latenighthack/lockers/go/internal/signing"
 	"github.com/latenighthack/lockers/go/internal/store"
 )
 
@@ -83,6 +85,7 @@ type Service struct {
 	st      store.Store
 	started atomic.Bool
 	worker  *agentWorker
+	access  atomic.Pointer[access.Policy]
 
 	// late holds slow transactional preparations by journal id until due.
 	lateMu sync.Mutex
@@ -367,36 +370,48 @@ func (s *Service) GetLocker(ctx context.Context, req *roomv1.GetLockerRequest) (
 		return nil, err
 	}
 	var resp *roomv1.GetLockerResponse
-	err := s.view(ctx, func(tx store.ReadTx) error {
-		locks := newLockView(tx, nil, req.RoomId.RawValue)
-		key := store.LockerKey{Keyspace: req.LockerId.GetKeyspace().GetValue(), ID: req.LockerId.RawValue}
-		rows, err := tx.GetLockers(anonymous, store.RoomID(req.RoomId.RawValue), []store.LockerKey{key})
-		if err != nil {
-			return err
-		}
-		if len(rows) == 0 {
-			state, err := locks.effectiveState(key.Keyspace, key.ID)
-			if err != nil {
-				return err
-			}
-			resp = &roomv1.GetLockerResponse{Result: roomv1.GetLockerResponse_OK,
-				Locker: &commonv1.IdentifiedLocker{LockerId: req.LockerId, LockState: state}}
-			return nil
-		}
-		read, err := s.readStored(locks, rows[0])
-		if err != nil {
-			return err
-		}
-		resp = &roomv1.GetLockerResponse{Result: roomv1.GetLockerResponse_OK, Locker: read.value}
-		if !read.valid {
-			resp.Result = roomv1.GetLockerResponse_INVALID_DATA
-		}
-		return nil
-	})
+	read := func(tx store.ReadTx) error {
+		var err error
+		resp, err = s.getLocker(tx, req)
+		return err
+	}
+	var err error
+	if ks := req.LockerId.GetKeyspace().GetValue(); s.ownerOnly(req.RoomId.RawValue, ks) {
+		err = s.ownerRead(ctx, signing.OpGetLocker, req, req.RoomId.RawValue, readScope{keyspace: ks},
+			req.SessionId, req.Proof, req.OwnerAttestation, func(tx store.Tx) error { return read(tx) })
+	} else {
+		err = s.view(ctx, read)
+	}
 	if err != nil {
 		return nil, storeStatus(err)
 	}
 	return bounded(resp)
+}
+
+func (s *Service) getLocker(tx store.ReadTx, req *roomv1.GetLockerRequest) (*roomv1.GetLockerResponse, error) {
+	locks := newLockView(tx, nil, req.RoomId.RawValue)
+	key := store.LockerKey{Keyspace: req.LockerId.GetKeyspace().GetValue(), ID: req.LockerId.RawValue}
+	rows, err := tx.GetLockers(anonymous, store.RoomID(req.RoomId.RawValue), []store.LockerKey{key})
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		state, err := locks.effectiveState(key.Keyspace, key.ID)
+		if err != nil {
+			return nil, err
+		}
+		return &roomv1.GetLockerResponse{Result: roomv1.GetLockerResponse_OK,
+			Locker: &commonv1.IdentifiedLocker{LockerId: req.LockerId, LockState: state}}, nil
+	}
+	read, err := s.readStored(locks, rows[0])
+	if err != nil {
+		return nil, err
+	}
+	resp := &roomv1.GetLockerResponse{Result: roomv1.GetLockerResponse_OK, Locker: read.value}
+	if !read.valid {
+		resp.Result = roomv1.GetLockerResponse_INVALID_DATA
+	}
+	return resp, nil
 }
 
 func (s *Service) GetLockers(ctx context.Context, req *roomv1.GetLockersRequest) (*roomv1.GetLockersResponse, error) {
@@ -414,7 +429,8 @@ func (s *Service) GetLockers(ctx context.Context, req *roomv1.GetLockersRequest)
 		return nil, err
 	}
 	out := &roomv1.GetLockersResponse{}
-	err := s.view(ctx, func(tx store.ReadTx) error {
+	read := func(tx store.ReadTx) error {
+		out = &roomv1.GetLockersResponse{}
 		locks := newLockView(tx, nil, req.RoomId.RawValue)
 		total := 0
 		// Each store call may retain large payloads; never fetch the rest after the reply is full.
@@ -459,7 +475,24 @@ func (s *Service) GetLockers(ctx context.Context, req *roomv1.GetLockersRequest)
 			}
 		}
 		return nil
-	})
+	}
+	// A bulk read touching any owner-only keyspace needs the owner of its
+	// scope: the single keyspace it reads, or the whole room.
+	room := req.RoomId.RawValue
+	var spaces []int64
+	restricted := false
+	for _, id := range req.LockerIds {
+		ks := id.GetKeyspace().GetValue()
+		spaces = append(spaces, ks)
+		restricted = restricted || s.ownerOnly(room, ks)
+	}
+	var err error
+	if restricted {
+		err = s.ownerRead(ctx, signing.OpGetLockers, req, room, scopeOfKeyspaces(distinctSpaces(spaces)),
+			req.SessionId, req.Proof, req.OwnerAttestation, func(tx store.Tx) error { return read(tx) })
+	} else {
+		err = s.view(ctx, read)
+	}
 	if err != nil {
 		return nil, storeStatus(err)
 	}
@@ -481,47 +514,68 @@ func (s *Service) GetAllLockers(ctx context.Context, req *roomv1.GetAllLockersRe
 		spaces = []int64{req.Keyspace.Value}
 	}
 	room := req.RoomId.RawValue
-	now := s.now()
 	var out *roomv1.GetAllLockersResponse
-	if len(req.PageToken) != 0 {
-		err := s.view(ctx, func(tx store.ReadTx) error {
-			var err error
-			out, err = s.snapshotNext(tx, snapshotGetAll, room, nil, spaces, req.PageSize, req.PageToken, 0, now)
-			return err
-		})
-		if err != nil {
-			return nil, storeStatus(err)
-		}
-		return out, nil
-	}
-	err := s.inTx(ctx, func(tx store.Tx) error {
-		locks := newLockView(tx, nil, room)
-		reads, err := s.captureSnapshot(tx, locks, anonymous, room, spaces)
-		if err != nil {
-			return err
-		}
-		for _, r := range reads {
-			if !r.valid {
-				out = &roomv1.GetAllLockersResponse{Result: roomv1.GetAllLockersResponse_INVALID_DATA,
-					Lockers: []*commonv1.IdentifiedLocker{r.value}}
-				return nil
-			}
-		}
-		seq, err := tx.RoomSeq(store.RoomID(room))
-		if err != nil {
-			return err
-		}
-		values := make([]*commonv1.IdentifiedLocker, len(reads))
-		for i, r := range reads {
-			values[i] = r.value
-		}
-		out, err = s.snapshotCreate(tx, snapshotGetAll, room, nil, spaces, req.PageSize, int64(seq), values, 0, now)
+	read := func(tx store.ReadTx, owner bool) error {
+		var err error
+		out, err = s.getAllLockers(tx, req, spaces, owner)
 		return err
-	})
+	}
+	// Continuations only read; the first page stores its lease.
+	plain := func(fn func(store.ReadTx) error) error {
+		if len(req.PageToken) != 0 {
+			return s.view(ctx, fn)
+		}
+		return s.inTx(ctx, func(tx store.Tx) error { return fn(tx) })
+	}
+	var err error
+	if req.Keyspace != nil && s.ownerOnly(room, req.Keyspace.Value) {
+		err = s.ownerRead(ctx, signing.OpGetAllLockers, req, room, readScope{keyspace: req.Keyspace.Value},
+			req.SessionId, req.Proof, req.OwnerAttestation, func(tx store.Tx) error { return read(tx, true) })
+	} else if req.Keyspace == nil {
+		err = s.optionalOwnerRead(ctx, signing.OpGetAllLockers, req, room, req.SessionId, req.Proof, req.OwnerAttestation, plain, read)
+	} else {
+		err = plain(func(tx store.ReadTx) error { return read(tx, false) })
+	}
 	if err != nil {
 		return nil, storeStatus(err)
 	}
 	return out, nil
+}
+
+// getAllLockers serves one GetAllLockers page. owner selects the owner view
+// (nothing hidden, owner-bound continuation pages). The first page needs a
+// read-write tx.
+func (s *Service) getAllLockers(tx store.ReadTx, req *roomv1.GetAllLockersRequest, spaces []int64, owner bool) (*roomv1.GetAllLockersResponse, error) {
+	room := req.RoomId.RawValue
+	now := s.now()
+	op := snapshotOp(snapshotGetAll, owner)
+	if len(req.PageToken) != 0 {
+		return s.snapshotNext(tx, op, room, nil, spaces, req.PageSize, req.PageToken, 0, now)
+	}
+	wtx, ok := tx.(store.Tx)
+	if !ok {
+		return nil, errors.New("room: snapshot capture needs a read-write transaction")
+	}
+	locks := newLockView(tx, nil, room)
+	reads, err := s.captureSnapshot(tx, locks, anonymous, room, spaces, s.hideFor(room, owner))
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range reads {
+		if !r.valid {
+			return &roomv1.GetAllLockersResponse{Result: roomv1.GetAllLockersResponse_INVALID_DATA,
+				Lockers: []*commonv1.IdentifiedLocker{r.value}}, nil
+		}
+	}
+	seq, err := tx.RoomSeq(store.RoomID(room))
+	if err != nil {
+		return nil, err
+	}
+	values := make([]*commonv1.IdentifiedLocker, len(reads))
+	for i, r := range reads {
+		values[i] = r.value
+	}
+	return s.snapshotCreate(wtx, op, room, nil, spaces, req.PageSize, int64(seq), values, 0, now)
 }
 
 func (s *Service) GetWriteOutcome(ctx context.Context, req *roomv1.GetWriteOutcomeRequest) (*roomv1.GetWriteOutcomeResponse, error) {

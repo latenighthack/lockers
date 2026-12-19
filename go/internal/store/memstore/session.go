@@ -80,6 +80,9 @@ func (t *tx) ApplyIntent(in store.SubscriptionIntent, now store.UnixMillis) (sto
 				}
 				t.st.subs[k] = store.Subscription{Session: cp(in.Session), Room: cp(in.Room), Since: t.st.roomSeq[string(in.Room)]}
 			}
+			sub := t.st.subs[k]
+			sub.Owner = normalizedOwner(in.Owner)
+			t.st.subs[k] = sub
 		} else {
 			delete(t.st.subs, k)
 		}
@@ -435,4 +438,16 @@ func (t *tx) Ack(session store.SessionID, events []store.EventID) (int, error) {
 		return nil
 	})
 	return n, err
+}
+
+// normalizedOwner drops the keyspace of unverified and whole-room
+// verifications (as the SQL columns do).
+func normalizedOwner(o store.OwnerVerification) store.OwnerVerification {
+	if !o.Verified {
+		return store.OwnerVerification{}
+	}
+	if o.WholeRoom {
+		return store.OwnerVerification{Verified: true, WholeRoom: true}
+	}
+	return o
 }

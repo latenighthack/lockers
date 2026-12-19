@@ -413,6 +413,9 @@ func (t *tx) ResolveGroups(req store.ResolveRequest) (store.Resolution, error) {
 		if !eq(s.Room, w.Room) || s.Since >= w.Seq {
 			continue
 		}
+		if req.OwnerOnlyKeyspace != nil && !s.Owner.Covers(*req.OwnerOnlyKeyspace) {
+			continue
+		}
 		if len(w.Cursor) > 0 && bytes.Compare(s.Session, w.Cursor) <= 0 {
 			continue
 		}

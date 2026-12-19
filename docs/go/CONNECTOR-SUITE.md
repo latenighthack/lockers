@@ -59,4 +59,13 @@ Skipped via `runOwnedTestWithServer(..., kotlinOnly = "reason")`, which calls `a
 | `ReviewExpiredRatchetTests` › `lost committed HTTP reply recovers key after receipt removal without resurrecting old payload` | deletes write receipts directly in the server `Database` (`deleteBatch` on `WriteReceiptsDefinitionV1`) | Go storage-level test that removes receipts then replays the ratchet write |
 | `ReviewNotificationContextTests` › `context authenticated partial push metadata survives live and offline replay` | polls `ServerCore.sessionInboxStore` to know offline events are stored | Go test reading the session inbox store; or have the connector test wait for reconnect/notification instead of polling the inbox so it can run on both |
 
+## Go-only tests (skipped in kotlin mode)
+
+Skipped via `assumeGoServer(reason)` (a JUnit `Assume`, reported as skipped against the Kotlin server). A test can
+append its own `lockersd` flags with `runOwnedTestWithServer(..., goArgs = listOf(...))` (after `LOCKERS_GO_ARGS`).
+
+| Test | Server flags | What it checks |
+|---|---|---|
+| `OwnerOnlyAccessTests` › `owner reads and subscribes owner-only keyspaces while another account is denied` | `--owner-only-keyspaces 2,3` | Owner-only access policy ([OWNER-ONLY.md](OWNER-ONLY.md)). The owner locks the room with an account key. A second owner device, with a `RoomReadAuthority` signing with that key, reads keyspace 2 through both the whole-room snapshot and `GetLocker`, and receives live keyspace-2 writes. Another account and an anonymous client get `PERMISSION_DENIED` on `GetLocker`; their snapshots and live delivery omit keyspace 2. |
+
 Tests that do not use `runOwnedTestWithServer` (pure unit tests, fake transports) are unaffected and run in both modes.

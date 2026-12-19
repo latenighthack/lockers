@@ -26,6 +26,7 @@ import com.latenighthack.lockers.common.v1.*
 import com.latenighthack.lockers.connector.internal.ConnectorEventJournal
 import com.latenighthack.lockers.connector.internal.ConnectorJournalEntry
 import com.latenighthack.lockers.connector.internal.encodeFrames
+import com.latenighthack.lockers.connector.internal.OwnerReadAttestor
 import com.latenighthack.lockers.connector.internal.ShardedRoomServiceRpc
 import com.latenighthack.lockers.connector.internal.ShardedSessionServiceRpc
 import com.latenighthack.lockers.connector.storage.v1.*
@@ -306,7 +307,9 @@ class SubscriptionController(
     private val controllerJob = SupervisorJob(coroutineContext[Job])
     private val controllerScope = CoroutineScope(coroutineContext + controllerJob)
     private val started = MutableStateFlow(false)
-    private val roomService = ShardedRoomServiceRpc(rpcClient)
+    /** Set by [Stream] when a [RoomReadAuthority] is configured. */
+    internal var readAttestor: OwnerReadAttestor? = null
+    private val roomService = ShardedRoomServiceRpc(rpcClient) { readAttestor }
 
     internal var hydrateSubscription: (suspend (RoomId, SessionId, Long) -> Unit)? = null
     internal var revisionSupport: (suspend () -> Boolean)? = supportsRevisions
@@ -630,6 +633,8 @@ class Stream(
     private val heartbeatIntervalMillis: Long = PING_TIMEOUT,
     private val heartbeatTimeoutMillis: Long = 2 * PING_TIMEOUT,
     private val observer: SyncObserver = SyncObserver.NONE,
+    /** Optional owner-read hook (owner-only access policies); null leaves every request unchanged. */
+    readAuthority: RoomReadAuthority? = null,
 ) {
     init { require(heartbeatIntervalMillis > 0 && heartbeatTimeoutMillis > heartbeatIntervalMillis) }
     private val log: KmLog = logging()
@@ -661,7 +666,13 @@ class Stream(
     // recorded here so the reconnect re-targets the owning node. A plain client (monolith) never
     // sees EPOCH_STALE, so this stays a no-op.
     private val routing = rpcClient as? RoutingRpcClient
-    private val subscriptionController = SubscriptionController(rpcClient, subscriptionStore, sessionStore, sessionIdSource, telemetry = telemetry, coroutineContext = streamScope.coroutineContext, connectionSource = connectionState, signRequest = ::signSessionRequest)
+    /** Attaches owner attestations to reads and subscribes when a [RoomReadAuthority] is configured. */
+    internal val readAttestor: OwnerReadAttestor? = readAuthority?.let { authority ->
+        OwnerReadAttestor(authority, { sessionIdSource.value }) { operation, session, unsigned, nonce ->
+            signSessionRequest(operation, session, unsigned, nonce)
+        }
+    }
+    private val subscriptionController = SubscriptionController(rpcClient, subscriptionStore, sessionStore, sessionIdSource, telemetry = telemetry, coroutineContext = streamScope.coroutineContext, connectionSource = connectionState, signRequest = { op, session, unsigned -> signSessionRequest(op, session, unsigned) }).also { it.readAttestor = readAttestor }
     private val outgoingAcks = MutableSharedFlow<List<StoredAck>>()
 
     internal var hydrateSubscription: (suspend (RoomId, SessionId, Long) -> Unit)?
@@ -711,11 +722,11 @@ class Stream(
         get() = sessionIdSource
 
     /** Sign an unsigned unary request for the currently connected session incarnation. */
-    suspend fun signSessionRequest(operation: String, session: SessionId, unsignedRequest: ByteArray): SessionProof {
+    suspend fun signSessionRequest(operation: String, session: SessionId, unsignedRequest: ByteArray,
+                                   nonce: ByteArray = Random.nextBytes(32)): SessionProof {
         currentCoroutineContext().ensureActive()
         if (sessionId.value?.canonical() != session.canonical()) throw RetryableStreamException("Session changed before unary proof")
         val key = keySource.getSessionKeyPair()
-        val nonce = Random.nextBytes(32)
         val issued = Clock.System.now().toEpochMilliseconds()
         val context = SessionSigning.context(operation, session, SHA256.digest(unsignedRequest), issued, nonce)
         val signature = key.privateKey.sign(context)

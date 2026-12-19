@@ -1,10 +1,13 @@
 package session
 
 import (
+	"sync/atomic"
+
 	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
+	"github.com/latenighthack/lockers/go/internal/access"
 	"io"
 
 	"google.golang.org/grpc/codes"
@@ -20,7 +23,8 @@ import (
 // Service implements sessionv1.SessionServer.
 type Service struct {
 	sessionv1.UnimplementedSessionServer
-	cfg Config
+	cfg    Config
+	access atomic.Pointer[access.Policy]
 }
 
 var _ sessionv1.SessionServer = (*Service)(nil)

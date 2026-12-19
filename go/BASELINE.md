@@ -4,7 +4,7 @@
 |---|---|
 | Kotlin reference commit | `b7c2f389daf4a37dc1ae5e9879629bc4d84e9899` |
 | ktbuf Go module | `github.com/latenighthack/ktbuf/go v0.0.0-20261214030919-25b66e625e18` (revision `25b66e625e18`, same as slowpostd) |
-| Descriptor set SHA-256 | `860833eddb65204f12e3cc83233a7da18543e118d577a13ab695044e8fda932d` |
+| Descriptor set SHA-256 | `2f00cdc16d5547633c3e4a10d66cc2f74b3ef2a87c42f6a795c4f89b5e8499c1` |
 | Generators | protoc 36.2, protoc-gen-go v1.36.12, protoc-gen-go-grpc v1.6.1 |
 
 The descriptor set is `protoc -I proto --include_imports --descriptor_set_out` over the protos below, sorted by path.
@@ -30,6 +30,12 @@ The descriptor set is `protoc -I proto --include_imports --descriptor_set_out` o
 - `storage/v2/server_outbox_metadata.proto`
 - `storage/v2/server_push_credential.proto`
 - `storage/v2/server_push_work.proto`
+
+Descriptor history: `860833ed…932d` was the pinned Kotlin baseline. `2f00cdc1…99c1` adds the owner-only read
+policy fields (additive, wire-compatible): `common.v1.OwnerAttestation`; `owner_attestation = 21` on
+`SubscriptionRequest` and `SubscribeAndSnapshotRequest`; `session_id`/`proof`/`owner_attestation` on
+`GetLockerRequest` and `GetLockersRequest` (3/4/5) and on `GetAllLockersRequest` (12/13/14). See
+`docs/go/OWNER-ONLY.md`.
 
 `google/protobuf/*` is excluded and maps to google.golang.org/protobuf.
 

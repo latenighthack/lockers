@@ -1,6 +1,8 @@
 package sqlstore
 
 import (
+	"database/sql"
+
 	"github.com/latenighthack/lockers/go/internal/store"
 )
 
@@ -85,6 +87,11 @@ func (t *tx) ApplyIntent(in store.SubscriptionIntent, now store.UnixMillis) (sto
 					return err
 				}
 			}
+			verified, keyspace := ownerColumns(in.Owner)
+			if _, err := t.exec(`UPDATE subscriptions SET owner_verified = ?, owner_keyspace = ? WHERE session_id = ? AND room_id = ?`,
+				verified, keyspace, sid, rid); err != nil {
+				return err
+			}
 		} else {
 			res, err := t.exec(`DELETE FROM subscriptions WHERE session_id = ? AND room_id = ?`, sid, rid)
 			if err != nil {
@@ -131,10 +138,18 @@ func (t *tx) ObserveIntent(session store.SessionID, room store.RoomID, revision 
 	return res, err
 }
 
+// ownerColumns maps an owner verification to (owner_verified, owner_keyspace).
+func ownerColumns(o store.OwnerVerification) (bool, any) {
+	if !o.Verified || o.WholeRoom {
+		return o.Verified, nil
+	}
+	return true, o.Keyspace
+}
+
 func (t *tx) subsWhere(col string, id []byte, limit int64, what string) ([]store.Subscription, error) {
 	var out []store.Subscription
 	err := t.read(func() error {
-		rows, err := t.query(`SELECT session_id, room_id, since_seq FROM subscriptions WHERE `+col+` = ? ORDER BY room_id, session_id LIMIT ?`, nn(id), limit+1)
+		rows, err := t.query(`SELECT session_id, room_id, since_seq, owner_verified, owner_keyspace FROM subscriptions WHERE `+col+` = ? ORDER BY room_id, session_id LIMIT ?`, nn(id), limit+1)
 		if err != nil {
 			return err
 		}
@@ -142,8 +157,12 @@ func (t *tx) subsWhere(col string, id []byte, limit int64, what string) ([]store
 		out = []store.Subscription{}
 		for rows.Next() {
 			var s store.Subscription
-			if err := rows.Scan(&s.Session, &s.Room, &s.Since); err != nil {
+			var ks sql.NullInt64
+			if err := rows.Scan(&s.Session, &s.Room, &s.Since, &s.Owner.Verified, &ks); err != nil {
 				return err
+			}
+			if s.Owner.Verified {
+				s.Owner.WholeRoom, s.Owner.Keyspace = !ks.Valid, ks.Int64
 			}
 			out = append(out, s)
 		}

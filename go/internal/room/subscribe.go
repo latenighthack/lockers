@@ -80,8 +80,19 @@ func (s *Service) Subscription(ctx context.Context, req *roomv1.SubscriptionRequ
 		if !validIdentity(req.SessionId.RawValue) {
 			return invalidArgument("Invalid subscription intent identity")
 		}
+		// A subscription is room-wide: an optional whole-room owner attestation
+		// marks it owner-verified; otherwise owner-only events are withheld.
+		owner := false
+		if subscribed && req.OwnerAttestation != nil && s.policy().Enabled() {
+			var err error
+			if owner, err = s.ownerSignatureValid(ctx, tx, req.RoomId.RawValue, wholeRoom, req.SessionId,
+				req.Proof.GetNonce(), req.OwnerAttestation); err != nil {
+				return err
+			}
+		}
 		res, err := tx.ApplyIntent(store.SubscriptionIntent{Session: store.SessionID(req.SessionId.RawValue),
-			Room: store.RoomID(req.RoomId.RawValue), Revision: req.IntentRevision, Subscribed: subscribed}, now)
+			Room: store.RoomID(req.RoomId.RawValue), Revision: req.IntentRevision, Subscribed: subscribed,
+			Owner: wholeRoom.verification(owner)}, now)
 		if err != nil {
 			if isUnknown, mapped := intentStatus(err); isUnknown {
 				return reject(unknown)
@@ -108,10 +119,33 @@ func (s *Service) Subscription(ctx context.Context, req *roomv1.SubscriptionRequ
 func (s *Service) SubscribeAndSnapshot(ctx context.Context, req *roomv1.SubscribeAndSnapshotRequest) (*roomv1.SubscribeAndSnapshotResponse, error) {
 	unknown := &roomv1.SubscribeAndSnapshotResponse{Result: roomv1.SubscriptionResponse_UNKNOWN_ERROR}
 	now := s.now()
+	values := make([]int64, len(req.Keyspaces))
+	for i, k := range req.Keyspaces {
+		values[i] = k.Value
+	}
+	sc := scopeOfKeyspaces(distinctSpaces(values))
+	// A single owner-only keyspace needs its owner; every failure, including
+	// a rejected proof, is the same denial.
+	restricted := req.RoomId != nil && !sc.whole && s.ownerOnly(req.RoomId.RawValue, sc.keyspace)
 	var out *roomv1.SubscribeAndSnapshotResponse
-	err := s.withProof(ctx, signing.OpSnapshot, req, now, func() error { out = unknown; return nil }, func(tx store.Tx) error {
+	rejected := func() error { out = unknown; return nil }
+	if restricted {
+		rejected = func() error { return errOwnerDenied }
+	}
+	err := s.withProof(ctx, signing.OpSnapshot, req, now, rejected, func(tx store.Tx) error {
+		owner := false
+		if req.RoomId != nil && (restricted || (sc.whole && req.OwnerAttestation != nil && s.policy().Enabled())) {
+			var err error
+			if owner, err = s.ownerSignatureValid(ctx, tx, req.RoomId.RawValue, sc, req.SessionId, req.Proof.GetNonce(),
+				req.OwnerAttestation); err != nil {
+				return err
+			}
+			if restricted && !owner {
+				return errOwnerDenied
+			}
+		}
 		var err error
-		out, err = s.subscribeAndSnapshot(tx, req, now)
+		out, err = s.subscribeAndSnapshot(tx, req, now, sc, owner)
 		return err
 	})
 	if resp, ok := asRejected(err); ok {
@@ -123,7 +157,9 @@ func (s *Service) SubscribeAndSnapshot(ctx context.Context, req *roomv1.Subscrib
 	return out, nil
 }
 
-func (s *Service) subscribeAndSnapshot(tx store.Tx, req *roomv1.SubscribeAndSnapshotRequest, now store.UnixMillis) (*roomv1.SubscribeAndSnapshotResponse, error) {
+func (s *Service) subscribeAndSnapshot(tx store.Tx, req *roomv1.SubscribeAndSnapshotRequest, now store.UnixMillis,
+	sc readScope, owner bool) (*roomv1.SubscribeAndSnapshotResponse, error) {
+	op := snapshotOp(snapshotSubscribe, owner)
 	if len(req.Keyspaces) > 64 || proto.Size(req) > maxEnvelopeBytes || req.SessionId == nil || !validIdentity(req.SessionId.RawValue) {
 		return nil, invalidArgument("Invalid snapshot request")
 	}
@@ -156,7 +192,7 @@ func (s *Service) subscribeAndSnapshot(tx store.Tx, req *roomv1.SubscribeAndSnap
 		if observed.Stale {
 			return stale(observed.Revision), nil
 		}
-		page, err := s.snapshotNext(tx, snapshotSubscribe, room, session, spaces, req.PageSize, req.PageToken, req.IntentRevision, now)
+		page, err := s.snapshotNext(tx, op, room, session, spaces, req.PageSize, req.PageToken, req.IntentRevision, now)
 		if err != nil {
 			return nil, err
 		}
@@ -170,7 +206,7 @@ func (s *Service) subscribeAndSnapshot(tx store.Tx, req *roomv1.SubscribeAndSnap
 	// snapshot share the transaction, so the snapshot and the delivery cursor
 	// meet exactly.
 	res, err := tx.ApplyIntent(store.SubscriptionIntent{Session: store.SessionID(session), Room: store.RoomID(room),
-		Revision: req.IntentRevision, Subscribed: true}, now)
+		Revision: req.IntentRevision, Subscribed: true, Owner: sc.verification(owner)}, now)
 	if err != nil {
 		if isUnknown, mapped := intentStatus(err); isUnknown {
 			return nil, reject(&roomv1.SubscribeAndSnapshotResponse{Result: roomv1.SubscriptionResponse_UNKNOWN_ERROR})
@@ -182,7 +218,7 @@ func (s *Service) subscribeAndSnapshot(tx store.Tx, req *roomv1.SubscribeAndSnap
 		return stale(res.Revision), nil
 	}
 	locks := newLockView(tx, nil, room)
-	reads, err := s.captureSnapshot(tx, locks, store.Actor{Session: store.SessionID(session)}, room, spaces)
+	reads, err := s.captureSnapshot(tx, locks, store.Actor{Session: store.SessionID(session)}, room, spaces, s.hideFor(room, owner))
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +237,7 @@ func (s *Service) subscribeAndSnapshot(tx store.Tx, req *roomv1.SubscribeAndSnap
 	for i, r := range reads {
 		lockers[i] = r.value
 	}
-	page, err := s.snapshotCreate(tx, snapshotSubscribe, room, session, spaces, req.PageSize, int64(seq), lockers, req.IntentRevision, now)
+	page, err := s.snapshotCreate(tx, op, room, session, spaces, req.PageSize, int64(seq), lockers, req.IntentRevision, now)
 	if err != nil {
 		return nil, err
 	}

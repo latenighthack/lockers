@@ -43,10 +43,12 @@ internal fun <T> runOwnedTestWithServer(
     extensions: suspend Application.() -> T? = { null },
     /** Non-null marks a test that needs in-process server internals; it is skipped when LOCKERS_TEST_SERVER=go. */
     kotlinOnly: String? = null,
+    /** Extra `lockersd` flags for this test (go mode only; ignored for the in-process Kotlin server). */
+    goArgs: List<String> = emptyList(),
     runner: suspend CoroutineScope.(server: TestServer, context: T?) -> Unit,
 ) {
     if (kotlinOnly != null) assumeKotlinServer(kotlinOnly)
-    val external = if (TestServerMode.isGo) ExternalServerProcess.start(callingTestName()) else null
+    val external = if (TestServerMode.isGo) ExternalServerProcess.start(callingTestName(), goArgs) else null
     try { runOwnedTest(external, extensions, runner) } finally { external?.stop() }
 }
 
@@ -117,8 +119,9 @@ internal suspend fun createOwnedTestClient(
     codecs: NotificationCodecs = NotificationCodecs.identity(), telemetry: LockersTelemetry = LockersTelemetry.NONE,
     coroutineContext: CoroutineContext = Dispatchers.Default,
     broadcastCodecs: BroadcastCodecs = BroadcastCodecs.identity(), retentionPolicy: ConnectorRetentionPolicy = ConnectorRetentionPolicy(),
+    readAuthority: RoomReadAuthority? = null,
 ): LockersClient = LockersClient.create(rpcClient, database, keyValueStore, keySource, appVersion, lockKeySource, codecs, telemetry,
-    coroutineContext, broadcastCodecs, retentionPolicy).also { currentCoroutineContext()[FixtureResources]?.own(it, database) }
+    coroutineContext, broadcastCodecs, retentionPolicy, readAuthority = readAuthority).also { currentCoroutineContext()[FixtureResources]?.own(it, database) }
 
 internal suspend fun createOwnedTestStream(
     rpcClient: RpcClient, keySource: AuthenticationKeySource, sessionStore: SessionStore,
