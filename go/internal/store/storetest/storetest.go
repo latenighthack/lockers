@@ -44,6 +44,7 @@ func Run(t *testing.T, open Opener) {
 		{"delivery", deliveryTests},
 		{"inbox", inboxTests},
 		{"misc", miscTests},
+		{"optional", optionalTests},
 	}
 	for _, g := range groups {
 		t.Run(g.name, func(t *testing.T) {

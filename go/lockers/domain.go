@@ -11,7 +11,6 @@ import (
 	"github.com/latenighthack/lockers/go/internal/gateway"
 	"github.com/latenighthack/lockers/go/internal/session"
 	"github.com/latenighthack/lockers/go/internal/store"
-	"github.com/latenighthack/lockers/go/internal/store/memstore"
 )
 
 // errStoreUnavailable is returned by services before Open (or for storage
@@ -54,16 +53,6 @@ func (l *lazyStore) Close() error {
 	return nil
 }
 
-// openStore opens the domain store. Memory storage uses memstore; the SQL
-// adapters plug in here when they land.
-func openStore(cfg Config) store.Store {
-	switch cfg.Storage {
-	case StorageMemory, "":
-		return memstore.New(store.DefaultConfig())
-	}
-	return nil
-}
-
 // sessionLayer is the session, gateway and delivery wiring of a host.
 type sessionLayer struct {
 	store    *lazyStore
@@ -83,18 +72,12 @@ func newSessionLayer(cfg Config) *sessionLayer {
 	return l
 }
 
-// open opens the domain store, runs attach (push wiring) before any service
-// can reach the store, then publishes the store and starts the delivery
-// worker. Storage kinds without a domain store leave the session services
-// Unavailable and skip attach.
-func (l *sessionLayer) open(ctx context.Context, cfg Config, attach func(store.Store) error) error {
-	st := openStore(cfg)
-	if st == nil {
-		return nil
-	}
+// open runs attach (push wiring) on the host's domain store before any
+// service can reach it, then publishes the store and starts the delivery
+// worker.
+func (l *sessionLayer) open(ctx context.Context, st store.Store, cfg Config, attach func(store.Store) error) error {
 	if attach != nil {
 		if err := attach(st); err != nil {
-			_ = st.Close()
 			return err
 		}
 	}

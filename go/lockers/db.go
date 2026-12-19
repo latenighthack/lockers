@@ -6,114 +6,125 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"sync/atomic"
 
-	_ "modernc.org/sqlite"
+	"github.com/latenighthack/lockers/go/internal/store"
+	"github.com/latenighthack/lockers/go/internal/store/postgres"
+	"github.com/latenighthack/lockers/go/internal/store/sqlite"
+	"github.com/latenighthack/lockers/go/internal/store/sqlstore"
 )
 
-var memSeq atomic.Uint64
-
+// hostDB is the host database: the Lockers domain store (sqlstore) and the
+// extension SQL surface over the same pools and the same transactions.
+//
+// Every read-write transaction - domain operations and HostDeps.DB.InTx -
+// runs through one store.InTx. On SQLite (and memory storage, a private
+// SQLite memdb) that is a single write connection with BEGIN IMMEDIATE, so
+// writers are serialized in-process and never fail with SQLITE_LOCKED or
+// SQLITE_BUSY against each other; reads (Raw, View) use a separate pool.
 type hostDB struct {
-	raw *sql.DB
-	pin *sql.Conn // keeps a shared in-memory database alive
+	st      *sqlstore.Store
+	dialect Dialect
+	pg      bool
+	cfg     Config
 }
 
 func openDB(ctx context.Context, cfg Config) (*hostDB, Dialect, error) {
+	var (
+		st  *sqlstore.Store
+		err error
+		d   = DialectSQLite
+	)
 	switch cfg.Storage {
 	case StorageMemory, "":
-		dsn := fmt.Sprintf("file:lockers-mem-%d?mode=memory&cache=shared&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)", memSeq.Add(1))
-		raw, err := sql.Open("sqlite", dsn)
-		if err != nil {
-			return nil, "", err
-		}
-		pin, err := raw.Conn(ctx)
-		if err != nil {
-			raw.Close()
-			return nil, "", err
-		}
-		return &hostDB{raw: raw, pin: pin}, DialectSQLite, nil
+		st, err = sqlite.Open(ctx, sqlite.Config{Memory: true, Now: cfg.Clock.Now}, store.DefaultConfig())
 	case StorageSQLite:
 		if cfg.DSN == "" {
 			return nil, "", errors.New("lockers: sqlite storage requires a DSN")
 		}
-		dsn := "file:" + cfg.DSN + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)"
-		raw, err := sql.Open("sqlite", dsn)
-		if err != nil {
-			return nil, "", err
-		}
-		if err := raw.PingContext(ctx); err != nil {
-			raw.Close()
-			return nil, "", err
-		}
-		return &hostDB{raw: raw}, DialectSQLite, nil
+		st, err = sqlite.Open(ctx, sqlite.Config{Path: cfg.DSN, Now: cfg.Clock.Now}, store.DefaultConfig())
 	case StoragePostgres:
-		return nil, "", errors.New("lockers: postgres storage is not implemented yet")
+		if cfg.DSN == "" {
+			return nil, "", errors.New("lockers: postgres storage requires a DSN")
+		}
+		d = DialectPostgres
+		st, err = postgres.Open(ctx, postgres.Config{DSN: cfg.DSN, Now: cfg.Clock.Now}, store.DefaultConfig())
+	default:
+		return nil, "", fmt.Errorf("lockers: unknown storage %q", cfg.Storage)
 	}
-	return nil, "", fmt.Errorf("lockers: unknown storage %q", cfg.Storage)
-}
-
-func (d *hostDB) Raw() *sql.DB { return d.raw }
-
-func (d *hostDB) Close() error {
-	if d.pin != nil {
-		d.pin.Close()
-	}
-	return d.raw.Close()
-}
-
-type hostTx struct {
-	*sql.Tx
-	after []func()
-}
-
-func (t *hostTx) afterCommit(f func()) { t.after = append(t.after, f) }
-
-func (d *hostDB) InTx(ctx context.Context, fn func(Tx) error) error {
-	sqlTx, err := d.raw.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return nil, "", fmt.Errorf("lockers: open %s storage: %w", cfg.Storage, err)
 	}
-	tx := &hostTx{Tx: sqlTx}
-	if err := fn(tx); err != nil {
-		_ = sqlTx.Rollback()
-		return err
-	}
-	if err := sqlTx.Commit(); err != nil {
-		return err
-	}
-	for _, f := range tx.after {
-		f()
-	}
-	return nil
+	return &hostDB{st: st, dialect: d, pg: d == DialectPostgres, cfg: cfg}, d, nil
 }
 
-const migrationsDDL = `CREATE TABLE IF NOT EXISTS lockers_migrations (
-	extension TEXT NOT NULL,
-	version   INTEGER NOT NULL,
-	name      TEXT NOT NULL,
-	applied_at TEXT NOT NULL,
-	PRIMARY KEY (extension, version))`
+// Raw is the read pool (the whole pool on Postgres). Writes through it bypass
+// the host's write serialization on SQLite; use InTx for writes.
+func (d *hostDB) Raw() *sql.DB { return d.st.Reader() }
 
-// migrate applies pending migrations for one namespace. Every migration is
-// applied and recorded in a single transaction.
-func (d *hostDB) migrate(ctx context.Context, ns string, dialect Dialect, kind StorageKind, ms []Migration, clock Clock) error {
-	if _, err := d.raw.ExecContext(ctx, migrationsDDL); err != nil {
-		return err
+func (d *hostDB) Close() error { return d.st.Close() }
+
+// store is the domain store.
+func (d *hostDB) store() *sqlstore.Store { return d.st }
+
+// hostTx is the Tx handed to InTx callbacks: the domain store transaction's
+// SQL surface. It also implements SQLTx.
+type hostTx struct {
+	st  store.Tx
+	sql sqlstore.SQLTx
+	d   Dialect
+}
+
+var _ SQLTx = (*hostTx)(nil)
+
+func (t *hostTx) ExecContext(ctx context.Context, q string, args ...any) (sql.Result, error) {
+	return t.sql.ExecContext(ctx, q, args...)
+}
+
+func (t *hostTx) QueryContext(ctx context.Context, q string, args ...any) (*sql.Rows, error) {
+	return t.sql.QueryContext(ctx, q, args...)
+}
+
+func (t *hostTx) QueryRowContext(ctx context.Context, q string, args ...any) *sql.Row {
+	return t.sql.QueryRowContext(ctx, q, args...)
+}
+
+func (t *hostTx) AfterCommit(f func()) { t.sql.AfterCommit(f) }
+func (t *hostTx) afterCommit(f func()) { t.sql.AfterCommit(f) }
+func (t *hostTx) Dialect() Dialect     { return t.d }
+
+// domainTx returns the domain store transaction behind a host-managed Tx
+// (internal services share an extension's transaction through it).
+func domainTx(tx Tx) (store.Tx, bool) {
+	if h, ok := tx.(*hostTx); ok {
+		return h.st, true
 	}
+	return nil, false
+}
+
+// InTx runs fn in a domain store transaction. Serialization failures
+// (Postgres) and SQLITE_BUSY are retried by re-running fn, so fn must not
+// have effects outside the transaction (use AfterCommit). InTx must not be
+// nested: on SQLite the inner call would wait for the one write connection
+// its caller holds.
+func (d *hostDB) InTx(ctx context.Context, fn func(Tx) error) error {
+	return d.st.InTx(ctx, func(t store.Tx) error {
+		s, ok := t.(sqlstore.SQLTx)
+		if !ok {
+			return errors.New("lockers: store transaction has no SQL surface")
+		}
+		return fn(&hostTx{st: t, sql: s, d: d.dialect})
+	})
+}
+
+// migrate applies pending migrations for one namespace, each in its own
+// transaction together with its lockers_migrations record.
+func (d *hostDB) migrate(ctx context.Context, ns string, kind StorageKind, ms []Migration, clock Clock) error {
 	ms = append([]Migration(nil), ms...)
 	sort.Slice(ms, func(i, j int) bool { return ms[i].Version < ms[j].Version })
+	out := make([]sqlstore.Migration, 0, len(ms))
 	for i, m := range ms {
 		if m.Version <= 0 || (i > 0 && ms[i-1].Version == m.Version) {
 			return fmt.Errorf("lockers: %s: invalid or duplicate migration version %d", ns, m.Version)
-		}
-	}
-	for _, m := range ms {
-		var n int
-		if err := d.raw.QueryRowContext(ctx, `SELECT COUNT(*) FROM lockers_migrations WHERE extension = ? AND version = ?`, ns, m.Version).Scan(&n); err != nil {
-			return err
-		}
-		if n > 0 {
-			continue
 		}
 		var stmt string
 		var ok bool
@@ -121,22 +132,12 @@ func (d *hostDB) migrate(ctx context.Context, ns string, dialect Dialect, kind S
 			stmt, ok = m.SQL[DialectMemory]
 		}
 		if !ok {
-			stmt, ok = m.SQL[dialect]
+			stmt, ok = m.SQL[d.dialect]
 		}
 		if !ok {
-			return fmt.Errorf("lockers: %s migration %d (%s) has no SQL for %s", ns, m.Version, m.Name, dialect)
+			return fmt.Errorf("lockers: %s migration %d (%s) has no SQL for %s", ns, m.Version, m.Name, d.dialect)
 		}
-		err := d.InTx(ctx, func(tx Tx) error {
-			if _, err := tx.ExecContext(ctx, stmt); err != nil {
-				return err
-			}
-			_, err := tx.ExecContext(ctx, `INSERT INTO lockers_migrations (extension, version, name, applied_at) VALUES (?, ?, ?, ?)`,
-				ns, m.Version, m.Name, clock.Now().UTC().Format("2006-01-02T15:04:05Z"))
-			return err
-		})
-		if err != nil {
-			return fmt.Errorf("lockers: %s migration %d (%s): %w", ns, m.Version, m.Name, err)
-		}
+		out = append(out, sqlstore.Migration{Version: m.Version, Name: m.Name, SQL: stmt})
 	}
-	return nil
+	return sqlstore.Migrate(ctx, d.st.Writer(), d.st.Dialect(), ns, out, clock.Now)
 }
