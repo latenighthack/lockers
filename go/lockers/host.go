@@ -14,6 +14,7 @@ import (
 	"github.com/latenighthack/lockers/go/internal/push"
 	"github.com/latenighthack/lockers/go/internal/store"
 	"github.com/latenighthack/lockers/go/internal/store/postgres"
+	"github.com/latenighthack/lockers/go/internal/testhooks"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -60,6 +61,7 @@ type Host struct {
 
 	listener *postgres.Listener
 	wakes    wakeFanout
+	expiry   *expiryRunner
 
 	pushBridge *pushBridge
 	pushSvc    *push.Service
@@ -216,11 +218,17 @@ func (h *Host) open(ctx context.Context) error {
 	}
 	runCtx, cancel := context.WithCancel(context.Background())
 	h.cancel = cancel
-	h.sched = newScheduler(runCtx, h.cfg.Clock)
+	h.sched = newScheduler(runCtx, h.cfg.Clock, h.cfg.Metrics)
+	h.registerGauges()
 	st := db.store()
 	// Work committed by this process wakes its own workers after commit
 	// (coalesced); on Postgres the listener below carries other nodes' wakes.
 	st.SetOnCommit(h.wakes.wakePartitions)
+	if f := testhooks.AfterCommit; f != nil {
+		st.SetCommitHook(f)
+	}
+	// Retention: one timer, armed only while expiring rows exist.
+	h.expiry = startExpiry(runCtx, st, h.cfg.Clock, h.cfg.Metrics)
 	// Push attaches to the domain store before delivery starts, so every
 	// offline delivery reaches the push policy; its broadcast fans out to live
 	// streams through the session layer's acceptor.
@@ -248,7 +256,8 @@ func (h *Host) open(ctx context.Context) error {
 			return err
 		}
 	}
-	deps := HostDeps{DB: db, Dialect: dialect, Clock: h.cfg.Clock, Wake: h.sched, Lockers: domainStub{}, Metrics: h.cfg.Metrics}
+	dom := &Domain{h: h}
+	deps := HostDeps{DB: db, Dialect: dialect, Clock: h.cfg.Clock, Wake: h.sched, Lockers: dom, Domain: dom, Metrics: h.cfg.Metrics}
 	for _, ext := range h.exts {
 		if err := ext.Start(runCtx, deps); err != nil {
 			return fmt.Errorf("lockers: start %s: %w", ext.Name(), err)
@@ -339,6 +348,10 @@ func (h *Host) closeLocked(ctx context.Context) error {
 	}
 	if h.sched != nil {
 		h.sched.close()
+	}
+	if h.expiry != nil {
+		h.expiry.stop()
+		h.expiry = nil
 	}
 	if h.cancel != nil {
 		h.cancel()

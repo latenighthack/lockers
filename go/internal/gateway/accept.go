@@ -113,7 +113,15 @@ type Outcome struct {
 	dups     []store.SessionID
 	hub      *session.Hub
 	wake     func()
+	metrics  session.Metrics
 }
+
+// MetricMisses counts recipients a delivery could not hand to a live stream:
+// reason offline (accepted into the durable inbox for a session with no
+// stream on this node), unreachable (peer gateway connect failed), busy (the
+// destination's call slots were exhausted) or call_failed (PostEvents
+// failed). Inbox rows stay durable in every case. Never labelled by session.
+const MetricMisses = "lockers.gateway.misses"
 
 // AfterCommit hands the committed rows to live streams. Call it only after
 // the transaction that ran AcceptTx committed.
@@ -127,10 +135,19 @@ func (o *Outcome) AfterCommit() {
 	if o.hub == nil {
 		return
 	}
+	misses := 0
 	for _, sid := range o.Inserted {
 		e := o.entry
 		e.Session = sid
+		if !o.hub.Live(sid) {
+			misses++
+		}
 		o.hub.Deliver(sid, e)
+	}
+	if misses > 0 && o.metrics != nil {
+		for range misses {
+			o.metrics.Inc(MetricMisses, "reason", "offline")
+		}
 	}
 	for _, sid := range o.dups {
 		o.hub.CatchUp(sid)
@@ -201,7 +218,7 @@ func Distinct(ids []*commonv1.SessionId) []store.SessionID {
 // is INVALID. Rejections are reported in Outcome.Result with a nil error and
 // leave tx usable; a non-nil error is a storage failure.
 func (a *Acceptor) AcceptTx(ctx context.Context, tx store.Tx, now store.UnixMillis, sessions []store.SessionID, ev *commonv1.Event, encoded []byte) (*Outcome, error) {
-	out := &Outcome{Result: ResultOK, hub: a.Hub}
+	out := &Outcome{Result: ResultOK, hub: a.Hub, metrics: a.metrics()}
 	if len(sessions) == 0 {
 		return out, nil
 	}

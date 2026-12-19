@@ -2,6 +2,7 @@ package sqlstore
 
 import (
 	"bytes"
+	"errors"
 
 	"github.com/latenighthack/lockers/go/internal/store"
 )
@@ -245,7 +246,22 @@ func (t *tx) ConsumeProof(p store.ProofUse, now store.UnixMillis) error {
 		}
 		if !exists {
 			if err := t.capAdd(famProofs, 1, t.limits().MaxProofs); err != nil {
-				return err
+				if !errors.Is(err, store.ErrQuota) {
+					return err
+				}
+				// The global count includes expired rows the retention
+				// drainer has not pruned yet. Prune a bounded page of them
+				// here, then re-check, so expired proofs never refuse
+				// admission.
+				if n, perr := t.pruneExpiredProofs(now, proofPrunePage); perr != nil || n == 0 {
+					if perr != nil {
+						return perr
+					}
+					return err
+				}
+				if err := t.capAdd(famProofs, 1, t.limits().MaxProofs); err != nil {
+					return err
+				}
 			}
 		}
 		res, err := t.exec(`INSERT INTO used_proofs (identity, session_id, expires_at) VALUES (?, ?, ?)
@@ -260,6 +276,25 @@ func (t *tx) ConsumeProof(p store.ProofUse, now store.UnixMillis) error {
 			}
 			return store.ErrProofReplayed
 		}
+		t.expiring(p.ExpiresAt)
 		return nil
 	})
+}
+
+// proofPrunePage bounds the lazy prune inside proof admission.
+const proofPrunePage = 64
+
+// pruneExpiredProofs deletes up to limit expired proofs and releases their
+// global capacity. It runs inside the caller's write op.
+func (t *tx) pruneExpiredProofs(now store.UnixMillis, limit int) (int64, error) {
+	res, err := t.exec(`DELETE FROM used_proofs WHERE identity IN (
+		SELECT identity FROM used_proofs WHERE expires_at <= ? ORDER BY expires_at LIMIT ?)`, int64(now), limit)
+	if err != nil {
+		return 0, err
+	}
+	n, err := affected(res)
+	if err != nil || n == 0 {
+		return 0, err
+	}
+	return n, t.capAdd(famProofs, -n, 0)
 }

@@ -329,6 +329,7 @@ func (t *tx) PutSnapshot(l store.SnapshotLease, now store.UnixMillis) error {
 			l.Token, l.Binding, []byte(l.Room), nn(l.Session), int64(l.Expiry), size, int64(len(l.Pages))); err != nil {
 			return err
 		}
+		t.expiring(l.Expiry)
 		for start := 0; start < len(l.Pages); start += chunk {
 			part := l.Pages[start:min(start+chunk, len(l.Pages))]
 			args := make([]any, 0, 3*len(part))

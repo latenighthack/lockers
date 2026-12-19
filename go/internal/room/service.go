@@ -61,6 +61,8 @@ type Config struct {
 	Now func() time.Time
 	// Wake is called after a commit that enqueued work in partition.
 	Wake func(partition string)
+	// Metrics (optional) receives room counters; see metrics.go.
+	Metrics Metrics
 }
 
 // Service implements roomv1.RoomServer.
@@ -208,7 +210,9 @@ func (s *Service) inTx(ctx context.Context, fn func(store.Tx) error) error {
 	if err != nil {
 		return err
 	}
-	return st.InTx(ctx, fn)
+	err = st.InTx(ctx, fn)
+	s.observeOwnership(err)
+	return err
 }
 
 // validateRead is ReadAdmission.require.

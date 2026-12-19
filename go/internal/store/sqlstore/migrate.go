@@ -3,6 +3,7 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"sort"
 	"time"
@@ -43,6 +44,13 @@ func Migrate(ctx context.Context, db *sql.DB, d *Dialect, component string, ms [
 	}); err != nil {
 		return fmt.Errorf("lockers: migrations table: %w", err)
 	}
+	known := 0
+	if len(ms) > 0 {
+		known = ms[len(ms)-1].Version
+	}
+	if err := checkNotNewer(ctx, db, d, component, known); err != nil {
+		return err
+	}
 	for _, m := range ms {
 		err := inMigrationTx(ctx, db, d, func(tx *sql.Tx) error {
 			var n int
@@ -63,6 +71,25 @@ func Migrate(ctx context.Context, db *sql.DB, d *Dialect, component string, ms [
 		if err != nil {
 			return fmt.Errorf("lockers: %s migration %d (%s): %w", component, m.Version, m.Name, err)
 		}
+	}
+	return nil
+}
+
+// ErrSchemaNewer is wrapped by Migrate when the database records a schema
+// version newer than the binary knows (a rollback to an older release).
+var ErrSchemaNewer = errors.New("database schema is newer than this binary")
+
+// checkNotNewer refuses to run against a schema written by a newer release:
+// its migrations may have changed tables in ways this binary does not
+// understand, so continuing could corrupt data.
+func checkNotNewer(ctx context.Context, db *sql.DB, d *Dialect, component string, known int) error {
+	var cur sql.NullInt64
+	if err := db.QueryRowContext(ctx, d.rebind(`SELECT MAX(version) FROM lockers_migrations WHERE extension = ?`), component).Scan(&cur); err != nil {
+		return fmt.Errorf("lockers: read %s schema version: %w", component, err)
+	}
+	if cur.Valid && cur.Int64 > int64(known) {
+		return fmt.Errorf("lockers: database schema for %q is at version %d but this binary only knows up to %d; refusing to open (downgrade between releases is not supported): %w",
+			component, cur.Int64, known, ErrSchemaNewer)
 	}
 	return nil
 }

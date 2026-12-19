@@ -59,6 +59,9 @@ type HostDeps struct {
 	Wake    WorkScheduler
 	Lockers LockersDomain
 	Metrics Metrics
+	// Domain is the full domain surface (the same value as Lockers):
+	// client- and server-authority writes and locker reads.
+	Domain *Domain
 }
 
 // DB is the host database.
@@ -111,21 +114,20 @@ type WorkScheduler interface {
 	Subscribe(partition string, fn func(ctx context.Context)) (cancel func())
 }
 
-// Metrics is a minimal metrics sink. Never use session IDs as labels.
+// Metrics is a minimal metrics sink. Names are dotted ("lockers.delivery.parked").
+// Labels are key, value pairs ("kind", "delivery", "result", "OK"); values are
+// bounded enums. Never use session, room, locker, event or work identities as
+// label values. NewPrometheusMetrics is a ready-made implementation; a sink may
+// also implement GaugeRegistrar to receive scrape-time gauges.
 type Metrics interface {
 	Inc(name string, labels ...string)
 	Observe(name string, value float64, labels ...string)
 }
 
 // LockersDomain is the write path extensions must use for locker changes.
-// Placeholder: operations are filled in by later waves; today they return
-// codes.Unimplemented.
+// CommitBatch runs inside tx (from HostDeps.DB.InTx) with full Lockers
+// authority; see Domain, which implements it and adds server-authority
+// writes and reads.
 type LockersDomain interface {
 	CommitBatch(ctx context.Context, tx Tx, req CommitBatchRequest) (CommitBatchResult, error)
 }
-
-// CommitBatchRequest and CommitBatchResult are placeholders; fields will be added.
-type (
-	CommitBatchRequest struct{}
-	CommitBatchResult  struct{}
-)

@@ -70,43 +70,11 @@ func (s *Service) PostLockerChanges(ctx context.Context, req *roomv1.PostLockerC
 func (s *Service) postLockerChanges(ctx context.Context, req *roomv1.PostLockerChangesRequest) (*roomv1.PostLockerChangesResponse, error) {
 	invalid := &roomv1.PostLockerChangesResponse{Result: roomv1.PostLockerChangesResponse_INVALID}
 	room := req.RoomId
-	if room == nil {
+	if !s.shapeValid(req) {
 		return invalid, nil
 	}
 	changes := req.Changes
-	if len(changes) == 0 || len(changes) > maxBatchItems || len(req.WriteRequestId) < 16 || len(req.WriteRequestId) > 64 {
-		return invalid, nil
-	}
-	seen := map[string]bool{}
-	for _, c := range changes {
-		if c.LockerId == nil || c.Locker == nil || (c.RoomId != nil && !bytes.Equal(c.RoomId.RawValue, room.RawValue)) {
-			return invalid, nil
-		}
-		k := lockerKeyString(c.LockerId.GetKeyspace().GetValue(), c.LockerId.RawValue)
-		if seen[k] {
-			return invalid, nil
-		}
-		seen[k] = true
-	}
 	size := proto.Size(req)
-	if size > min(maxEnvelopeBytes, s.cfg.MaxLockerPayloadBytes) {
-		return invalid, nil
-	}
-	if !validIdentity(room.RawValue) {
-		return invalid, nil
-	}
-	for _, c := range changes {
-		if !validLockerID(c.LockerId) || !signatureShape(c.WriteSignature, false) ||
-			!signatureShape(c.Locker.GetSealed().GetPayload().GetEnclosure().GetSignature(), false) {
-			return invalid, nil
-		}
-		if r := c.Ratchet; r != nil && (!keyShape(r.NewPublicKey) || !validSharedKeys(r.NewSharedKeys) || !signatureShape(r.Signature, true)) {
-			return invalid, nil
-		}
-	}
-	if g := req.InitialLock; g != nil && (!keyShape(g.PublicKey) || !signatureShape(g.ParentSignature, false)) {
-		return invalid, nil
-	}
 	ops := 1 + len(changes)*12
 	if req.InitialLock != nil {
 		ops += 8
@@ -114,13 +82,8 @@ func (s *Service) postLockerChanges(ctx context.Context, req *roomv1.PostLockerC
 	if err := s.cpu.require(size, ops); err != nil {
 		return nil, err
 	}
-	if !validRoom(room) || req.ParentLockVersion < 0 || (req.InitialLock != nil && !validGrant(req.InitialLock)) {
+	if !semanticsValid(req) {
 		return invalid, nil
-	}
-	for _, c := range changes {
-		if !validChange(c, room) {
-			return invalid, nil
-		}
 	}
 
 	spaces := []int64{}
@@ -171,6 +134,63 @@ func (s *Service) postLockerChanges(ctx context.Context, req *roomv1.PostLockerC
 		return settled, nil
 	}
 	return committed, nil
+}
+
+// shapeValid is the cheap structural validation of a PostLockerChanges
+// request (before CPU admission).
+func (s *Service) shapeValid(req *roomv1.PostLockerChangesRequest) bool {
+	room := req.RoomId
+	if room == nil {
+		return false
+	}
+	changes := req.Changes
+	if len(changes) == 0 || len(changes) > maxBatchItems || len(req.WriteRequestId) < 16 || len(req.WriteRequestId) > 64 {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, c := range changes {
+		if c.LockerId == nil || c.Locker == nil || (c.RoomId != nil && !bytes.Equal(c.RoomId.RawValue, room.RawValue)) {
+			return false
+		}
+		k := lockerKeyString(c.LockerId.GetKeyspace().GetValue(), c.LockerId.RawValue)
+		if seen[k] {
+			return false
+		}
+		seen[k] = true
+	}
+	if proto.Size(req) > min(maxEnvelopeBytes, s.cfg.MaxLockerPayloadBytes) {
+		return false
+	}
+	if !validIdentity(room.RawValue) {
+		return false
+	}
+	for _, c := range changes {
+		if !validLockerID(c.LockerId) || !signatureShape(c.WriteSignature, false) ||
+			!signatureShape(c.Locker.GetSealed().GetPayload().GetEnclosure().GetSignature(), false) {
+			return false
+		}
+		if r := c.Ratchet; r != nil && (!keyShape(r.NewPublicKey) || !validSharedKeys(r.NewSharedKeys) || !signatureShape(r.Signature, true)) {
+			return false
+		}
+	}
+	if g := req.InitialLock; g != nil && (!keyShape(g.PublicKey) || !signatureShape(g.ParentSignature, false)) {
+		return false
+	}
+	return true
+}
+
+// semanticsValid is the protocol validation after CPU admission.
+func semanticsValid(req *roomv1.PostLockerChangesRequest) bool {
+	room := req.RoomId
+	if !validRoom(room) || req.ParentLockVersion < 0 || (req.InitialLock != nil && !validGrant(req.InitialLock)) {
+		return false
+	}
+	for _, c := range req.Changes {
+		if !validChange(c, room) {
+			return false
+		}
+	}
+	return true
 }
 
 // stagedWrite is one locker row and its delivery event within a commit.
@@ -241,152 +261,11 @@ func (s *Service) commitLockerChanges(ctx context.Context, req *roomv1.PostLocke
 	var reply *roomv1.PostLockerChangesResponse
 	var awaiting, deferred, journaled bool
 	err = s.inTx(ctx, func(tx store.Tx) error {
-		reply, awaiting, deferred, journaled = nil, false, false, false
-		if old, err := tx.GetWriteOutcome(store.RoomID(room.RawValue), store.OpID(req.WriteRequestId)); err != nil {
-			return err
-		} else if old != nil {
-			if !bytes.Equal(old.Digest, digest) {
-				reply = &roomv1.PostLockerChangesResponse{Result: roomv1.PostLockerChangesResponse_REQUEST_ID_REUSED}
-				return nil
-			}
-			reply = &roomv1.PostLockerChangesResponse{}
-			if err := proto.Unmarshal(old.Outcome, reply); err != nil {
-				return dataLoss("Invalid write outcome")
-			}
-			return nil
-		}
-		base := store.CommitBatch{Room: store.RoomID(room.RawValue), Partition: p.Partition, Fence: p.Fence, Actor: anonymous, Now: now}
-		locks := newLockView(tx, tx, room.RawValue)
-		locks.base = base
-		verifier := signing.LockVerifier{Store: locks}
-
-		var lockState *commonv1.LockState
-		if req.InitialLock != nil {
-			out, err := verifier.ApplyLock(ctx, room.RawValue, locks.grantOf(req.InitialLock), req.ParentLockVersion)
-			if err != nil {
-				return err
-			}
-			switch out.Result {
-			case signing.LockOK:
-				lockState = locks.protoState(out.State)
-			case signing.LockStale:
-				return reject(&roomv1.PostLockerChangesResponse{Result: roomv1.PostLockerChangesResponse_CONFLICT,
-					LockState: locks.protoState(out.State)})
-			default:
-				return reject(&roomv1.PostLockerChangesResponse{Result: roomv1.PostLockerChangesResponse_NOT_AUTHORIZED})
-			}
-		}
-
-		inline := prep.ready()
-		keys := make([]store.LockerKey, 0, len(req.Changes))
-		for _, c := range req.Changes {
-			keys = append(keys, store.LockerKey{Keyspace: c.LockerId.GetKeyspace().GetValue(), ID: c.LockerId.RawValue})
-		}
-		if inline != nil {
-			for _, w := range inline.writes {
-				keys = append(keys, store.LockerKey{Keyspace: w.Keyspace, ID: w.LockerId})
-			}
-		}
-		rows, err := tx.GetLockers(anonymous, store.RoomID(room.RawValue), dedupeKeys(keys))
-		if err != nil {
-			return err
-		}
-		stored := map[string]*store.Locker{}
-		for i := range rows {
-			stored[lockerKeyString(rows[i].Key.Keyspace, rows[i].Key.ID)] = &rows[i]
-		}
-
-		results := make([]*roomv1.PostLockerChangeResponse, 0, len(req.Changes))
-		var writes []stagedWrite
-		allOK := true
-		for _, c := range req.Changes {
-			r, w, err := s.performChange(ctx, locks, &verifier, room, c, stored[lockerKeyString(c.LockerId.GetKeyspace().GetValue(), c.LockerId.RawValue)])
-			if err != nil {
-				return err
-			}
-			results = append(results, r)
-			if r.Result != roomv1.PostLockerChangeResponse_OK {
-				allOK = false
-				continue
-			}
-			writes = append(writes, *w)
-		}
-		if !allOK {
-			resp, err := bounded(&roomv1.PostLockerChangesResponse{Result: roomv1.PostLockerChangesResponse_CONFLICT,
-				Changes: results, LockState: lockState})
-			if err != nil {
-				return err
-			}
-			return reject(resp)
-		}
-
-		applied := false
-		if inline != nil {
-			active, err := s.agentWorkActive(tx, p.Partition)
-			if err != nil {
-				return err
-			}
-			applied = !active
-		}
-		var derived []*commonv1.IdentifiedLocker
-		if applied {
-			var derivedWrites []stagedWrite
-			derived, derivedWrites, err = stageDerived(room, inline.writes, writes, stored)
-			if err != nil {
-				applied = false
-				derived = nil
-			} else {
-				writes = append(writes, derivedWrites...)
-			}
-		}
-		agentPending := s.agents != NoAgents && !applied
-		sourceVersions := make([]*roomv1.WriteSourceVersion, len(req.Changes))
-		for i, c := range req.Changes {
-			sourceVersions[i] = &roomv1.WriteSourceVersion{LockerId: c.LockerId, Version: results[i].Version}
-		}
-		pending, err := bounded(&roomv1.PostLockerChangesResponse{Result: roomv1.PostLockerChangesResponse_OK, Changes: results,
-			LockState: lockState, AgentPending: agentPending, WriteRequestId: req.WriteRequestId, SourceVersions: sourceVersions})
-		if err != nil {
-			return err
-		}
-		outcome, err := deterministic.Marshal(pending)
-		if err != nil {
-			return err
-		}
-		first := base
-		first.Op, first.RequestDigest, first.Outcome = store.OpID(req.WriteRequestId), digest, outcome
-		first.Locks, first.Guards = locks.take(), locks.guards()
-		if agentPending {
-			deferred = prep.deferred()
-			notBefore := now
-			if deferred {
-				notBefore = now + store.UnixMillis(s.cfg.AgentTimeout.Milliseconds())
-			}
-			spec, err := s.journalSpec(req, pending, p.Partition, notBefore)
-			if err != nil {
-				return err
-			}
-			first.Work = []store.WorkSpec{spec}
-			journaled = true
-		}
-		res, err := commitGroups(tx, first, writes)
-		if err != nil {
-			return err
-		}
-		if res.Replayed {
-			reply = &roomv1.PostLockerChangesResponse{}
-			return proto.Unmarshal(res.Outcome, reply)
-		}
-		if applied {
-			for _, commit := range inline.commits {
-				if err := commit(ctx, tx); err != nil {
-					return err
-				}
-			}
-		}
-		reply = withDerived(pending, derived)
-		awaiting = agentPending && !deferred
-		return nil
+		var out stagedCommit
+		var err error
+		out, err = s.stageCommit(ctx, tx, req, digest, p, prep, now)
+		reply, awaiting, deferred, journaled = out.reply, out.awaiting, out.deferred, out.journaled
+		return err
 	})
 	if resp, ok := asRejected(err); ok {
 		prep.cancel()
@@ -414,6 +293,173 @@ func (s *Service) commitLockerChanges(ctx context.Context, req *roomv1.PostLocke
 		prep.cancel()
 	}
 	return reply, awaiting, nil
+}
+
+// stagedCommit is what one PostLockerChanges transaction decided.
+type stagedCommit struct {
+	reply *roomv1.PostLockerChangesResponse
+	// awaiting: the caller should wait for agent work; deferred: the inline
+	// preparation is still running; journaled: agent work was enqueued.
+	awaiting, deferred, journaled bool
+	// committed: this transaction applied the batch (not a replay).
+	committed bool
+}
+
+// stageCommit validates authority (owner fence at commit, locks and
+// signatures, expected versions) and commits one PostLockerChanges batch in
+// tx: locker rows, lock rows, room sequence, write outcome and delivery work.
+// A rejection is returned as a rejected error (see reject); the caller must
+// discard tx's changes. The post-commit wake is the caller's.
+func (s *Service) stageCommit(ctx context.Context, tx store.Tx, req *roomv1.PostLockerChangesRequest, digest []byte, p Placement,
+	prep *inlinePrep, now store.UnixMillis) (stagedCommit, error) {
+	var o stagedCommit
+	room := req.RoomId
+	if old, err := tx.GetWriteOutcome(store.RoomID(room.RawValue), store.OpID(req.WriteRequestId)); err != nil {
+		return o, err
+	} else if old != nil {
+		if !bytes.Equal(old.Digest, digest) {
+			o.reply = &roomv1.PostLockerChangesResponse{Result: roomv1.PostLockerChangesResponse_REQUEST_ID_REUSED}
+			return o, nil
+		}
+		o.reply = &roomv1.PostLockerChangesResponse{}
+		if err := proto.Unmarshal(old.Outcome, o.reply); err != nil {
+			return o, dataLoss("Invalid write outcome")
+		}
+		return o, nil
+	}
+	base := store.CommitBatch{Room: store.RoomID(room.RawValue), Partition: p.Partition, Fence: p.Fence, Actor: anonymous, Now: now}
+	locks := newLockView(tx, tx, room.RawValue)
+	locks.base = base
+	verifier := signing.LockVerifier{Store: locks}
+
+	var lockState *commonv1.LockState
+	if req.InitialLock != nil {
+		out, err := verifier.ApplyLock(ctx, room.RawValue, locks.grantOf(req.InitialLock), req.ParentLockVersion)
+		if err != nil {
+			return o, err
+		}
+		switch out.Result {
+		case signing.LockOK:
+			lockState = locks.protoState(out.State)
+		case signing.LockStale:
+			return o, reject(&roomv1.PostLockerChangesResponse{Result: roomv1.PostLockerChangesResponse_CONFLICT,
+				LockState: locks.protoState(out.State)})
+		default:
+			return o, reject(&roomv1.PostLockerChangesResponse{Result: roomv1.PostLockerChangesResponse_NOT_AUTHORIZED})
+		}
+	}
+
+	inline := prep.ready()
+	keys := make([]store.LockerKey, 0, len(req.Changes))
+	for _, c := range req.Changes {
+		keys = append(keys, store.LockerKey{Keyspace: c.LockerId.GetKeyspace().GetValue(), ID: c.LockerId.RawValue})
+	}
+	if inline != nil {
+		for _, w := range inline.writes {
+			keys = append(keys, store.LockerKey{Keyspace: w.Keyspace, ID: w.LockerId})
+		}
+	}
+	rows, err := tx.GetLockers(anonymous, store.RoomID(room.RawValue), dedupeKeys(keys))
+	if err != nil {
+		return o, err
+	}
+	stored := map[string]*store.Locker{}
+	for i := range rows {
+		stored[lockerKeyString(rows[i].Key.Keyspace, rows[i].Key.ID)] = &rows[i]
+	}
+
+	results := make([]*roomv1.PostLockerChangeResponse, 0, len(req.Changes))
+	var writes []stagedWrite
+	allOK := true
+	for _, c := range req.Changes {
+		r, w, err := s.performChange(ctx, locks, &verifier, room, c, stored[lockerKeyString(c.LockerId.GetKeyspace().GetValue(), c.LockerId.RawValue)])
+		if err != nil {
+			return o, err
+		}
+		results = append(results, r)
+		if r.Result != roomv1.PostLockerChangeResponse_OK {
+			allOK = false
+			continue
+		}
+		writes = append(writes, *w)
+	}
+	if !allOK {
+		resp, err := bounded(&roomv1.PostLockerChangesResponse{Result: roomv1.PostLockerChangesResponse_CONFLICT,
+			Changes: results, LockState: lockState})
+		if err != nil {
+			return o, err
+		}
+		return o, reject(resp)
+	}
+
+	applied := false
+	if inline != nil {
+		active, err := s.agentWorkActive(tx, p.Partition)
+		if err != nil {
+			return o, err
+		}
+		applied = !active
+	}
+	var derived []*commonv1.IdentifiedLocker
+	if applied {
+		var derivedWrites []stagedWrite
+		derived, derivedWrites, err = stageDerived(room, inline.writes, writes, stored)
+		if err != nil {
+			applied = false
+			derived = nil
+		} else {
+			writes = append(writes, derivedWrites...)
+		}
+	}
+	agentPending := s.agents != NoAgents && !applied
+	sourceVersions := make([]*roomv1.WriteSourceVersion, len(req.Changes))
+	for i, c := range req.Changes {
+		sourceVersions[i] = &roomv1.WriteSourceVersion{LockerId: c.LockerId, Version: results[i].Version}
+	}
+	pending, err := bounded(&roomv1.PostLockerChangesResponse{Result: roomv1.PostLockerChangesResponse_OK, Changes: results,
+		LockState: lockState, AgentPending: agentPending, WriteRequestId: req.WriteRequestId, SourceVersions: sourceVersions})
+	if err != nil {
+		return o, err
+	}
+	outcome, err := deterministic.Marshal(pending)
+	if err != nil {
+		return o, err
+	}
+	first := base
+	first.Op, first.RequestDigest, first.Outcome = store.OpID(req.WriteRequestId), digest, outcome
+	first.Locks, first.Guards = locks.take(), locks.guards()
+	if agentPending {
+		o.deferred = prep.deferred()
+		notBefore := now
+		if o.deferred {
+			notBefore = now + store.UnixMillis(s.cfg.AgentTimeout.Milliseconds())
+		}
+		spec, err := s.journalSpec(req, pending, p.Partition, notBefore)
+		if err != nil {
+			return o, err
+		}
+		first.Work = []store.WorkSpec{spec}
+		o.journaled = true
+	}
+	res, err := commitGroups(tx, first, writes)
+	if err != nil {
+		return o, err
+	}
+	if res.Replayed {
+		o.reply = &roomv1.PostLockerChangesResponse{}
+		return o, proto.Unmarshal(res.Outcome, o.reply)
+	}
+	if applied {
+		for _, commit := range inline.commits {
+			if err := commit(ctx, tx); err != nil {
+				return o, err
+			}
+		}
+	}
+	o.reply = withDerived(pending, derived)
+	o.awaiting = agentPending && !o.deferred
+	o.committed = true
+	return o, nil
 }
 
 func dedupeKeys(keys []store.LockerKey) []store.LockerKey {

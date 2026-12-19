@@ -532,6 +532,8 @@ func (t *tx) settle(w *workRow, now store.UnixMillis) error {
 	} else if _, err := t.exec(`UPDATE work SET state = 3, completed_at = ?, lease_owner = '', lease_token = '', lease_until = 0,
 		payload = NULL, cursor_pos = NULL, ready_at = NULL WHERE kind = ? AND work_id = ?`, int64(now), w.Kind, []byte(w.ID)); err != nil {
 		return err
+	} else {
+		t.expiring(now + store.UnixMillis(w.RetainFor))
 	}
 	if _, err := t.bumpLane(w.Kind, w.laneKey, -1); err != nil {
 		return err

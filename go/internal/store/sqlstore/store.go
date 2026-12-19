@@ -68,6 +68,9 @@ type Store struct {
 	fault    *bool
 	closed   atomic.Bool
 	onCommit atomic.Pointer[func([]string)]
+	onExpiry atomic.Pointer[func(store.UnixMillis)]
+	// commitHook is test-only (SetCommitHook).
+	commitHook atomic.Pointer[func([]string)]
 }
 
 var (
@@ -116,6 +119,30 @@ func (s *Store) SetOnCommit(f func(partitions []string)) {
 		return
 	}
 	s.onCommit.Store(&f)
+}
+
+// SetOnExpiry installs the after-commit retention hook: f receives the
+// earliest expiry among rows with a retention expiry (proofs, write
+// outcomes, inbox receipts, snapshot leases, settled work kept for dedup)
+// written by a committed transaction. Hosts use it to move the expiry
+// timer earlier without querying; it never fires for rolled-back work.
+func (s *Store) SetOnExpiry(f func(at store.UnixMillis)) {
+	if f == nil {
+		s.onExpiry.Store(nil)
+		return
+	}
+	s.onExpiry.Store(&f)
+}
+
+// SetCommitHook installs a test-only hook that runs right after a
+// successful COMMIT that made work due in partitions, before the wake hook
+// (process crash tests use it to die between commit and wake).
+func (s *Store) SetCommitHook(f func(partitions []string)) {
+	if f == nil {
+		s.commitHook.Store(nil)
+		return
+	}
+	s.commitHook.Store(&f)
 }
 
 // Stats implements store.StatsProvider.
@@ -240,8 +267,16 @@ func (s *Store) attempt(ctx context.Context, fn func(store.Tx) error) (retry boo
 		return false, fmt.Errorf("sqlstore: commit: %w (%v)", store.ErrCommitUncertain, err)
 	}
 	if len(parts) > 0 {
+		if h := s.commitHook.Load(); h != nil {
+			(*h)(parts)
+		}
 		if f := s.onCommit.Load(); f != nil {
 			(*f)(parts)
+		}
+	}
+	if t.expiry > 0 {
+		if f := s.onExpiry.Load(); f != nil {
+			(*f)(t.expiry)
 		}
 	}
 	for _, f := range t.after {
@@ -286,6 +321,9 @@ type tx struct {
 	wakes   []string // committed ops
 	opWakes []string // current op
 	after   []func()
+	// expiry / opExpiry: earliest retention expiry of a row written by the
+	// committed ops / the current op (0 = none).
+	expiry, opExpiry store.UnixMillis
 }
 
 func (t *tx) limits() store.Limits { return t.s.cfg.Limits }
@@ -297,6 +335,14 @@ func (t *tx) partitions() []string {
 }
 
 func (t *tx) wake(partition string) { t.opWakes = append(t.opWakes, partition) }
+
+// expiring records that the current op wrote a row with a retention expiry
+// at (the after-commit expiry hook receives the transaction's earliest).
+func (t *tx) expiring(at store.UnixMillis) {
+	if at > 0 && (t.opExpiry == 0 || at < t.opExpiry) {
+		t.opExpiry = at
+	}
+}
 
 // ---- SQLTx ----
 
@@ -366,7 +412,7 @@ func (t *tx) write(f func() error) error {
 	if t.fatal != nil {
 		return t.fatal
 	}
-	t.inOp, t.sp, t.opWakes = true, false, t.opWakes[:0]
+	t.inOp, t.sp, t.opWakes, t.opExpiry = true, false, t.opWakes[:0], 0
 	err := f()
 	t.inOp = false
 	if err != nil {
@@ -393,6 +439,9 @@ func (t *tx) write(f func() error) error {
 		}
 	}
 	t.wakes = append(t.wakes, t.opWakes...)
+	if t.opExpiry > 0 && (t.expiry == 0 || t.opExpiry < t.expiry) {
+		t.expiry = t.opExpiry
+	}
 	return nil
 }
 

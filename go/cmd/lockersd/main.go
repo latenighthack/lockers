@@ -25,7 +25,10 @@ func main() {
 	scratch := flag.Bool("scratch-db", false, "postgres: run in a fresh database created next to --dsn and dropped on exit (test isolation)")
 	adminToken := flag.String("admin-token", os.Getenv("LOCKERS_ADMIN_TOKEN"), "admin credential")
 	peerToken := flag.String("peer-token", os.Getenv("LOCKERS_PEER_TOKEN"), "peer credential")
+	metricsListen := flag.String("metrics-listen", "", "Prometheus /metrics listen address (disabled when empty)")
 	flag.Parse()
+	installTestHooks()
+	metricsAddr = *metricsListen
 
 	if err := run(*listen, *privListen, lockers.StorageKind(*storage), *dsn, *scratch, *adminToken, *peerToken); err != nil {
 		log.Fatalf("lockersd: %v", err)
@@ -49,10 +52,16 @@ func run(listen, privListen string, storage lockers.StorageKind, dsn string, scr
 		defer os.RemoveAll(dir)
 		dsn = filepath.Join(dir, "lockers.db")
 	}
-	host, err := lockers.New(lockers.Config{
+	cfg := lockers.Config{
 		Storage: storage, DSN: dsn, ListenAddr: listen, PrivilegedListenAddr: privListen,
 		AdminToken: adminToken, PeerToken: peerToken,
-	})
+	}
+	stopMetrics, err := serveMetrics(metricsAddr, &cfg)
+	if err != nil {
+		return err
+	}
+	defer stopMetrics()
+	host, err := lockers.New(cfg)
 	if err != nil {
 		return err
 	}

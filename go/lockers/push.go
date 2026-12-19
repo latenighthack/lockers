@@ -12,6 +12,7 @@ import (
 	pushv1 "github.com/latenighthack/lockers/go/gen/push/v1"
 	"github.com/latenighthack/lockers/go/internal/push"
 	"github.com/latenighthack/lockers/go/internal/store"
+	"github.com/latenighthack/lockers/go/internal/testhooks"
 )
 
 type pushImpl struct {
@@ -147,6 +148,9 @@ func buildPushProviders(cfg PushConfig) ([]push.Provider, []*push.Sink, error) {
 	if !real && !cfg.DisableSink {
 		for _, b := range push.Backends {
 			s := push.NewSink(b)
+			if f := testhooks.PushSinkScript; f != nil {
+				s.Script = f
+			}
 			sinks = append(sinks, s)
 			out = append(out, s)
 		}

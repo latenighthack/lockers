@@ -379,6 +379,7 @@ func (t *tx) CommitBatch(b store.CommitBatch) (store.CommitResult, error) {
 				[]byte(b.Room), []byte(b.Op), []byte(b.RequestDigest), nn(b.Outcome), int64(seq), int64(b.Now), int64(b.Now)+lim.OutcomeRetention); err != nil {
 				return err
 			}
+			t.expiring(b.Now + store.UnixMillis(lim.OutcomeRetention))
 		}
 		res.Outcome = append([]byte(nil), b.Outcome...)
 		if b.Outcome == nil {

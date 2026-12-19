@@ -80,6 +80,9 @@ type WorkDrainer struct {
 	Waker Waker
 	// OnError observes failures of asynchronous lanes (settle transactions).
 	OnError func(partition string, err error)
+	// Metrics (optional) observes claims and settlements; see metrics.go.
+	// Labels carry only the work kind and bounded enums, never identities.
+	Metrics Metrics
 
 	mu      sync.Mutex
 	running map[string]int // partition → lanes in flight
@@ -250,8 +253,10 @@ func (d *WorkDrainer) runLane(ctx context.Context, claims []store.Claim) error {
 			}
 			renewed = d.Clock.Now()
 		}
+		d.observeClaim(c)
 		out := d.Handle(ctx, c)
 		if out.Action == Abandon {
+			d.observeSettle(c, out.Action)
 			d.release(ctx, claims[i+1:])
 			return nil
 		}
@@ -277,6 +282,7 @@ func (d *WorkDrainer) runLane(ctx context.Context, claims []store.Claim) error {
 			}
 			return err
 		}
+		d.observeSettle(c, out.Action)
 		if out.Action == Retry {
 			d.release(ctx, claims[i+1:])
 			return nil

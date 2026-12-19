@@ -1,11 +1,7 @@
 package lockers
 
 import (
-	"context"
-
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 
 	broadcastv1 "github.com/latenighthack/lockers/go/gen/broadcast/v1"
 	clusterv1 "github.com/latenighthack/lockers/go/gen/cluster/v1"
@@ -29,6 +25,7 @@ func newRoomService(cfg Config) *room.Service {
 		PeerToken:             cfg.PeerToken,
 		Agents:                cfg.Agents,
 		Now:                   clock.Now,
+		Metrics:               cfg.Metrics,
 	})
 }
 
@@ -61,9 +58,3 @@ var (
 		roomv1.Room_ServiceDesc.ServiceName:              true,
 	}
 )
-
-type domainStub struct{}
-
-func (domainStub) CommitBatch(context.Context, Tx, CommitBatchRequest) (CommitBatchResult, error) {
-	return CommitBatchResult{}, status.Error(codes.Unimplemented, "lockers domain CommitBatch is not implemented")
-}
