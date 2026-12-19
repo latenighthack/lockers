@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 
 	ktbuf "github.com/latenighthack/ktbuf/go"
+
+	"github.com/latenighthack/lockers/go/internal/push"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -49,6 +51,10 @@ type Host struct {
 	sched   *scheduler
 	cancel  context.CancelFunc
 	started []Extension
+
+	pushBridge *pushBridge
+	pushSvc    *push.Service
+	pushSinks  []*push.Sink
 }
 
 // New builds a host. No storage is opened until Open.
@@ -86,8 +92,9 @@ func New(cfg Config) (*Host, error) {
 	h.privileged = ktbuf.NewServer(append(opts, ktbuf.WithAuthenticator(h.authenticatePrivileged))...)
 
 	room := newRoomService(cfg)
-	registerPublic(h.public, room)
-	registerPrivileged(h.privileged, room)
+	h.pushBridge = &pushBridge{}
+	registerPublic(h.public, room, h.pushBridge)
+	registerPrivileged(h.privileged, room, h.pushBridge)
 
 	h.mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	h.mux.HandleFunc("/readyz", func(w http.ResponseWriter, _ *http.Request) {
@@ -243,6 +250,12 @@ func (h *Host) closeLocked(ctx context.Context) error {
 		}
 	}
 	h.started = nil
+	if h.pushSvc != nil {
+		if err := h.pushSvc.Stop(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("stop push: %w", err))
+		}
+		h.pushBridge.set(nil, nil)
+	}
 	if h.sched != nil {
 		h.sched.close()
 	}
