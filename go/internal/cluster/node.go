@@ -769,3 +769,54 @@ func keys[V any](m map[string]V) []string {
 	sort.Strings(out)
 	return out
 }
+
+// RingTopology describes one ring for Cluster.GetTopology.
+type RingTopology struct {
+	Epoch     int64
+	Default   int
+	Keyspaces map[int64]int
+	Nodes     []TopologyNode
+}
+
+// TopologyNode is a live ring member and its peer address.
+type TopologyNode struct{ Node, Addr string }
+
+// Topology is both rings.
+type Topology struct{ Room, Session RingTopology }
+
+// Topology returns the current rings over the live members.
+func (n *Node) Topology() Topology {
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	conv := func(spec MapSpec, m *ring.ShardMap) RingTopology {
+		out := RingTopology{Epoch: spec.Version, Default: spec.Default, Keyspaces: spec.Keyspaces}
+		if m != nil {
+			for _, node := range m.Nodes() {
+				out.Nodes = append(out.Nodes, TopologyNode{Node: string(node), Addr: n.cfg.Peers[string(node)]})
+			}
+		}
+		return out
+	}
+	return Topology{Room: conv(n.roomSpec, n.roomMap), Session: conv(n.sessSpec, n.sessMap)}
+}
+
+// Settled reports whether this node holds exactly the partitions the
+// current map gives it (tests and operational checks).
+func (n *Node) Settled() bool {
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	want := 0
+	for p, node := range desiredRoom(n.roomMap) {
+		if node != n.cfg.NodeID {
+			if _, ok := n.held[p]; ok {
+				return false
+			}
+			continue
+		}
+		want++
+		if _, ok := n.held[p]; !ok {
+			return false
+		}
+	}
+	return n.certain && want == len(n.held)
+}

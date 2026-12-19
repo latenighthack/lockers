@@ -61,14 +61,24 @@ type sessionLayer struct {
 	gateway  *gateway.Service
 	acceptor *gateway.Acceptor
 	worker   *delivery.Worker
+	cl       *clusterLayer
 }
 
-func newSessionLayer(cfg Config) *sessionLayer {
-	l := &sessionLayer{store: &lazyStore{}, hub: session.NewHub()}
+func newSessionLayer(cfg Config, cl *clusterLayer) *sessionLayer {
+	l := &sessionLayer{store: &lazyStore{}, hub: session.NewHub(), cl: cl}
 	clock := cfg.Clock
 	l.acceptor = &gateway.Acceptor{Hub: l.hub, Metrics: cfg.Metrics}
-	l.session = session.NewService(session.Config{Store: l.store, Hub: l.hub, Clock: clock, Metrics: cfg.Metrics})
+	scfg := session.Config{Store: l.store, Hub: l.hub, Clock: clock, Metrics: cfg.Metrics}
 	l.gateway = &gateway.Service{Store: l.store, Acceptor: l.acceptor, Clock: clock}
+	if cl != nil {
+		// Session opens are resolved on the session ring before the sequence
+		// key rotates; live streams claim the session directory; the gateway
+		// answers RETRY_ROUTING for sessions whose stream moved.
+		scfg.Ownership = lazySessionOwnership{cl}
+		scfg.Registry = lazyRegistry{cl}
+		l.gateway.Registry = lazyRegistry{cl}
+	}
+	l.session = session.NewService(scfg)
 	return l
 }
 
@@ -82,8 +92,16 @@ func (l *sessionLayer) open(ctx context.Context, st store.Store, cfg Config, att
 		}
 	}
 	l.store.set(st)
-	l.worker = delivery.New(delivery.Config{Store: st, Clock: schedClock{cfg.Clock}, Acceptor: l.acceptor,
-		Partitions: []string{delivery.StandalonePartition}, Metrics: cfg.Metrics})
+	dc := delivery.Config{Store: st, Clock: schedClock{cfg.Clock}, Acceptor: l.acceptor,
+		Partitions: []string{delivery.StandalonePartition}, Metrics: cfg.Metrics}
+	if l.cl != nil {
+		// Cluster: partitions are assigned by ownership handoff; remote
+		// gateway groups go to peers over the authenticated pool.
+		dc.Partitions = nil
+		dc.Node = l.cl.node.Load().OwnerID()
+		dc.Remote = lazyRemote{l.cl}
+	}
+	l.worker = delivery.New(dc)
 	l.worker.Start(ctx)
 	return nil
 }
@@ -92,6 +110,9 @@ func (l *sessionLayer) open(ctx context.Context, st store.Store, cfg Config, att
 // after their transaction committed (delivery.StandalonePartition on a
 // standalone host).
 func (l *sessionLayer) wakeDelivery(partition string) {
+	if l.cl != nil && !l.cl.owns(partition) {
+		return // another node owns it (it gets the NOTIFY hint)
+	}
 	if l.worker != nil {
 		l.worker.Wake(partition)
 	}

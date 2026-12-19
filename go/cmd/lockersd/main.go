@@ -25,14 +25,33 @@ func main() {
 	scratch := flag.Bool("scratch-db", false, "postgres: run in a fresh database created next to --dsn and dropped on exit (test isolation)")
 	adminToken := flag.String("admin-token", os.Getenv("LOCKERS_ADMIN_TOKEN"), "admin credential")
 	peerToken := flag.String("peer-token", os.Getenv("LOCKERS_PEER_TOKEN"), "peer credential")
+	nodeID := flag.String("node-id", os.Getenv("LOCKERS_NODE_ID"), "cluster: this node's id (enables cluster mode with --peers)")
+	peers := flag.String("peers", os.Getenv("LOCKERS_PEERS"), "cluster: static roster node=host:port,... (each node's privileged listener)")
+	publicAddr := flag.String("public-addr", os.Getenv("LOCKERS_PUBLIC_ADDR"), "cluster: this node's public session endpoint for redirects")
+	redisURL := flag.String("redis", os.Getenv("LOCKERS_REDIS_URL"), "cluster: optional Redis/Valkey session directory cache (redis:// URL; default off)")
+	leaseTTL := flag.Duration("lease-ttl", 10*time.Second, "cluster: ownership lease TTL = failure-detection deadline")
+	renew := flag.Duration("renew-interval", 0, "cluster: liveness renewal cadence (default min(3s, lease-ttl/4))")
+	takeover := flag.Duration("takeover-deadline", 0, "cluster: bound on a dead peer's unowned window (default lease-ttl + 2*renew-interval)")
+	dirTTL := flag.Duration("directory-ttl", 0, "cluster: session gateway claim TTL (default lease-ttl)")
+	roomShards := flag.Int("room-shards", 0, "cluster: room shards when seeding the first shard map (default 64)")
+	sessionShards := flag.Int("session-shards", 0, "cluster: session shards when seeding the first shard map (default 64)")
 	flag.Parse()
 
-	if err := run(*listen, *privListen, lockers.StorageKind(*storage), *dsn, *scratch, *adminToken, *peerToken); err != nil {
+	var cl *lockers.ClusterConfig
+	if *peers != "" || *nodeID != "" {
+		cl = &lockers.ClusterConfig{NodeID: *nodeID, Peers: *peers, PublicAddr: *publicAddr, Redis: *redisURL,
+			LeaseTTL: *leaseTTL, RenewInterval: *renew, TakeoverDeadline: *takeover, DirectoryTTL: *dirTTL,
+			RoomShards: *roomShards, SessionShards: *sessionShards}
+		if *privListen == "" {
+			log.Fatalf("lockersd: cluster mode needs --privileged-listen (peer RPC)")
+		}
+	}
+	if err := run(*listen, *privListen, lockers.StorageKind(*storage), *dsn, *scratch, *adminToken, *peerToken, cl); err != nil {
 		log.Fatalf("lockersd: %v", err)
 	}
 }
 
-func run(listen, privListen string, storage lockers.StorageKind, dsn string, scratch bool, adminToken, peerToken string) error {
+func run(listen, privListen string, storage lockers.StorageKind, dsn string, scratch bool, adminToken, peerToken string, cl *lockers.ClusterConfig) error {
 	if scratch && storage == lockers.StoragePostgres {
 		scratchDSN, drop, err := scratchDB(context.Background(), dsn)
 		if err != nil {
@@ -51,7 +70,7 @@ func run(listen, privListen string, storage lockers.StorageKind, dsn string, scr
 	}
 	host, err := lockers.New(lockers.Config{
 		Storage: storage, DSN: dsn, ListenAddr: listen, PrivilegedListenAddr: privListen,
-		AdminToken: adminToken, PeerToken: peerToken,
+		AdminToken: adminToken, PeerToken: peerToken, Cluster: cl,
 	})
 	if err != nil {
 		return err

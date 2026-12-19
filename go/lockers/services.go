@@ -17,11 +17,12 @@ import (
 
 type clusterService struct {
 	clusterv1.UnimplementedClusterServer
+	l *clusterLayer
 }
 
 // newRoomService builds the Room service from the host configuration. It
 // serves Capabilities at once and every other RPC once Open binds the store.
-func newRoomService(cfg Config) *room.Service {
+func newRoomService(cfg Config, cl *clusterLayer) *room.Service {
 	clock := cfg.Clock
 	return room.New(room.Config{
 		MaxLockerPayloadBytes: cfg.Limits.MaxLockerPayloadBytes,
@@ -29,6 +30,8 @@ func newRoomService(cfg Config) *room.Service {
 		PeerToken:             cfg.PeerToken,
 		Agents:                cfg.Agents,
 		Now:                   clock.Now,
+		Ownership:             roomOwnership(cl),
+		Forwarder:             roomForwarder(cl),
 	})
 }
 
@@ -40,10 +43,10 @@ func registerPublic(s grpc.ServiceRegistrar, room *room.Service, sessions *sessi
 }
 
 // registerPrivileged mounts Kotlin's adminServices and peerServices.
-func registerPrivileged(s grpc.ServiceRegistrar, room *room.Service, sessions *sessionLayer, pb *pushBridge) {
+func registerPrivileged(s grpc.ServiceRegistrar, room *room.Service, sessions *sessionLayer, pb *pushBridge, cl *clusterLayer) {
 	pushv1.RegisterPushAdminServer(s, pb)
 	broadcastv1.RegisterBroadcastAdminServer(s, pb)
-	clusterv1.RegisterClusterServer(s, clusterService{})
+	clusterv1.RegisterClusterServer(s, clusterService{l: cl})
 	sessionv1.RegisterSessionGatewayServer(s, sessions.gateway)
 	pushv1.RegisterPushGatewayServer(s, pb)
 	roomv1.RegisterRoomServer(s, room)
@@ -66,4 +69,18 @@ type domainStub struct{}
 
 func (domainStub) CommitBatch(context.Context, Tx, CommitBatchRequest) (CommitBatchResult, error) {
 	return CommitBatchResult{}, status.Error(codes.Unimplemented, "lockers domain CommitBatch is not implemented")
+}
+
+func roomOwnership(cl *clusterLayer) room.Ownership {
+	if cl == nil {
+		return nil
+	}
+	return lazyRoomOwnership{cl}
+}
+
+func roomForwarder(cl *clusterLayer) room.Forwarder {
+	if cl == nil {
+		return nil
+	}
+	return lazyForwarder{cl}
 }
