@@ -56,6 +56,38 @@ func Call(ctx context.Context, base, service, method string, req, resp proto.Mes
 	return st, nil
 }
 
+// CallHeaders is Call with extra request headers (admin and peer tokens for
+// the privileged handler). It returns the grpc-status and grpc-message.
+func CallHeaders(ctx context.Context, base, service, method string, hdr map[string]string, req, resp proto.Message) (status, message string, err error) {
+	body, err := proto.Marshal(req)
+	if err != nil {
+		return "", "", err
+	}
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, base+apiPrefix+service+"/"+method, bytes.NewReader(body))
+	if err != nil {
+		return "", "", err
+	}
+	for k, v := range hdr {
+		r.Header.Set(k, v)
+	}
+	res, err := http.DefaultClient.Do(r)
+	if err != nil {
+		return "", "", err
+	}
+	defer res.Body.Close()
+	b, err := io.ReadAll(res.Body)
+	if err != nil {
+		return "", "", err
+	}
+	status, message = res.Header.Get("Grpc-Status"), res.Header.Get("Grpc-Message")
+	if status == "0" && resp != nil {
+		if err := proto.Unmarshal(b, resp); err != nil {
+			return status, message, err
+		}
+	}
+	return status, message, nil
+}
+
 // WireSession is a client session identity: id, key and the sequence key the
 // server expects the next Open to sign.
 type WireSession struct {
