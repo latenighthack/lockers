@@ -211,6 +211,12 @@ type Tx interface {
 	CompleteWork(c Claim, now UnixMillis) error
 	RetryWork(c Claim, at UnixMillis, reason string) error
 	ParkWork(c Claim, reason string, now UnixMillis) error
+	// ReleaseWork hands back a claim that was never started (a lane follower
+	// whose predecessor retried, or a claim given up at shutdown): the item
+	// returns to pending with its lease cleared and the claim's attempt
+	// uncounted; not_before, cursor and order are unchanged. It requires the
+	// current token (ErrLeaseLost otherwise).
+	ReleaseWork(c Claim) error
 	AdvanceWork(c Claim, cursor []byte) error
 	ResolveGroups(req ResolveRequest) (Resolution, error)
 	// ReplayParked returns a parked item to pending, due at now, with its

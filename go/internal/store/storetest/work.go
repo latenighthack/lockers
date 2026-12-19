@@ -54,6 +54,41 @@ var workTests = []test{
 		req.PerLane = 8
 		sameStrings(t, "e3 must wait behind in-flight e2", ids(x.claim(req)), "e1")
 	}},
+	{"released followers wait behind a retried head without counting attempts", func(t *testing.T, open Opener) {
+		x := newH(t, open)
+		x.events(room, 0, "e1", "e2", "e3")
+		req := claimReq("p", 0)
+		req.PerLane = 3
+		c := x.claim(req)
+		sameStrings(t, "prefix", ids(c), "e1", "e2", "e3")
+		// e1 fails; the drainer hands back e2 and e3 unstarted.
+		x.must(func(tx store.Tx) error {
+			if err := tx.RetryWork(c[0], 10, "x"); err != nil {
+				return err
+			}
+			if err := tx.ReleaseWork(c[1]); err != nil {
+				return err
+			}
+			return tx.ReleaseWork(c[2])
+		})
+		w := x.work(store.KindDelivery, []byte("e2"))
+		equal(t, "released is pending", w.State, store.WorkPending)
+		equal(t, "attempt uncounted", w.Attempts, int32(0))
+		equal(t, "lease cleared", w.LeaseToken, "")
+		wantErr(t, x.tx(func(tx store.Tx) error { return tx.ReleaseWork(c[1]) }), store.ErrLeaseLost)
+		wantErr(t, x.tx(func(tx store.Tx) error { return tx.CompleteWork(c[2], 1) }), store.ErrLeaseLost)
+		req = claimReq("p", 5)
+		req.PerLane = 8
+		sameStrings(t, "released followers stay behind the retried head", ids(x.claim(req)))
+		at, ok := x.nextDue("p")
+		equal(t, "due is the head's retry", ok, true)
+		equal(t, "head retry time", at, store.UnixMillis(10))
+		req.Now = 10
+		c = x.claim(req)
+		sameStrings(t, "lane resumes in order", ids(c), "e1", "e2", "e3")
+		equal(t, "head attempts", c[0].Item.Attempts, int32(2))
+		equal(t, "follower attempts", c[1].Item.Attempts, int32(1))
+	}},
 	{"fairness across rooms", func(t *testing.T, open Opener) {
 		x := newH(t, open)
 		a, b, c := store.RoomID("ra"), store.RoomID("rb"), store.RoomID("rc")

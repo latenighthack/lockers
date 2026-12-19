@@ -443,8 +443,12 @@ A claim sets `state=leased`, a fresh `lease_token`, `lease_until = now+lease` an
 expired lease is reclaimable, and the old token then gets `ErrLeaseLost`.
 
 `RenewWork`, `CompleteWork` (delete, or keep as `done` for `retain_for` for dedup), `RetryWork(at,
-reason)` (pending, `not_before = at`), `ParkWork(reason)`, `AdvanceWork(cursor)` all require the
-current token. `ReplayParked(kind, id, now, deadline)` is the explicit replay: it resets attempts,
+reason)` (pending, `not_before = at`), `ParkWork(reason)`, `AdvanceWork(cursor)` and
+`ReleaseWork` all require the current token. `ReleaseWork` returns a claimed item that was never
+started to pending. It clears the lease, decrements `attempts` (the claim's attempt does not
+count), and leaves `not_before`, `cursor` and `ord` unchanged. A worker uses it to hand back a
+lane's followers after the head retried, so the followers stay behind the head (recompute the
+lane head as for every lane change). `ReplayParked(kind, id, now, deadline)` is the explicit replay: it resets attempts,
 sets due now, and the item rejoins its lane at its original order. `DiscardParked` settles without
 running (Kotlin `resolveParked`). `ListParked(kind, after, ≤256)`.
 

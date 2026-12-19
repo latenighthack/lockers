@@ -24,9 +24,21 @@ sweep or regular empty claim anywhere.
   - `ExpiryDrainer`: `PruneExpired` in pages until a short page, then `NextExpiry`. It has
     optional `Granularity` rounding.
   - `Router` dispatches by partition name.
-- Ordering: one drain per partition at a time, and `ClaimDue` lane order gives per-room order.
+- Ordering: `ClaimDue` lane order gives per-room order, and the drainer keeps it across
+  retries. One claim can lease a prefix of a lane (`PerLane > 1`). The drainer runs a lane's
+  claims in order and stops the lane at the first item that does not settle. After a Retry, an
+  Abandon or a lost lease, the remaining claims go back unstarted with `ReleaseWork`, which clears
+  the lease and does not count the attempt. They then wait behind the retried head, which carries
+  the lane's due time. A Park takes the item out of its lane, and the lane moves on (as in
+  Kotlin). The parked item runs again only on an explicit replay.
   Fairness comes from two places. Inside a partition, each batch takes heads across lanes
   (`MaxLanes`, `PerLane`). Across partitions, the ready queue is round-robin.
+- Asynchronous lanes (`WorkDrainer.InFlight > 0`, used by delivery): `Drain` gives each claimed
+  lane its own goroutine and returns without waiting, so a slow lane never holds up claims for
+  other lanes. At most `InFlight` lanes per partition run at once. An in-flight lane's head stays
+  leased, so later drains skip it. A finishing lane calls `Wake(partition)`. When every slot is
+  busy, `Drain` returns without querying, and the next finishing lane wakes the partition.
+  Nothing polls.
 
 ## Wake protocol
 
