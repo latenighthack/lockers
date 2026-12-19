@@ -155,9 +155,9 @@ func New(cfg Config) *Worker {
 	}
 	w.drainer = &sched.WorkDrainer{Store: cfg.Store, Clock: cfg.Clock, Kinds: []string{cfg.Kind}, Owner: cfg.Owner,
 		LeaseFor: leaseFor, PerLane: perLane, MaxBytes: claimBytes, Handle: w.handle,
-		InFlight: cfg.InFlight, OnError: onError}
+		InFlight: cfg.InFlight, OnError: onError, Metrics: cfg.Metrics}
 	w.sched = sched.New(sched.Config{Clock: cfg.Clock, Drainer: w.drainer, Budget: w.budget, Concurrency: cfg.Concurrency,
-		AutoAssign: true, OnError: onError})
+		AutoAssign: true, OnError: onError, OnWake: sched.WakeCounter(cfg.Metrics, "delivery")})
 	w.drainer.Waker = w.sched
 	return w
 }
@@ -385,6 +385,7 @@ func (w *Worker) postGroup(ctx context.Context, lease *leaseKeeper, g store.Reci
 	client, err := w.cfg.Remote.Connect(connectCtx, g.Node, g.Addr)
 	cancel()
 	if err != nil || client == nil {
+		w.cfg.Metrics.Inc(gateway.MetricMisses, "reason", "unreachable")
 		return retryError{"session gateway unavailable"}
 	}
 	for _, batch := range batchRequests(reqs) {
@@ -394,11 +395,15 @@ func (w *Worker) postGroup(ctx context.Context, lease *leaseKeeper, g store.Reci
 		release, err := w.dests.acquire(ctx, g.Node)
 		if err != nil {
 			w.cfg.Metrics.Inc("lockers.delivery.gateway_busy", w.label()...)
+			w.cfg.Metrics.Inc(gateway.MetricMisses, "reason", "busy")
 			return err
 		}
 		err = w.postBatch(ctx, client, batch)
 		release()
 		if err != nil {
+			if !errors.Is(err, store.ErrLeaseLost) {
+				w.cfg.Metrics.Inc(gateway.MetricMisses, "reason", "call_failed")
+			}
 			return err
 		}
 	}

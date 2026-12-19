@@ -111,7 +111,11 @@ type WorkScheduler interface {
 	Subscribe(partition string, fn func(ctx context.Context)) (cancel func())
 }
 
-// Metrics is a minimal metrics sink. Never use session IDs as labels.
+// Metrics is a minimal metrics sink. Names are dotted ("lockers.delivery.parked").
+// Labels are key, value pairs ("kind", "delivery", "result", "OK"); values are
+// bounded enums. Never use session, room, locker, event or work identities as
+// label values. NewPrometheusMetrics is a ready-made implementation; a sink may
+// also implement GaugeRegistrar to receive scrape-time gauges.
 type Metrics interface {
 	Inc(name string, labels ...string)
 	Observe(name string, value float64, labels ...string)

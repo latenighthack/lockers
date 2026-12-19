@@ -30,9 +30,10 @@ type schedClock struct{ c Clock }
 func (a schedClock) Now() time.Time                                  { return a.c.Now() }
 func (a schedClock) AfterFunc(d time.Duration, f func()) sched.Timer { return a.c.AfterFunc(d, f) }
 
-func newScheduler(ctx context.Context, clock Clock) *scheduler {
+func newScheduler(ctx context.Context, clock Clock, metrics Metrics) *scheduler {
 	s := &scheduler{clock: clock, subs: map[string]map[int]func(context.Context){}, due: map[string]time.Time{}}
-	s.w = sched.New(sched.Config{Clock: schedClock{clock}, Drainer: s, AutoAssign: true, Concurrency: 64, Budget: 1})
+	s.w = sched.New(sched.Config{Clock: schedClock{clock}, Drainer: s, AutoAssign: true, Concurrency: 64, Budget: 1,
+		OnWake: sched.WakeCounter(metrics, "host")})
 	s.w.Start(ctx)
 	return s
 }

@@ -29,6 +29,7 @@ func newRoomService(cfg Config) *room.Service {
 		PeerToken:             cfg.PeerToken,
 		Agents:                cfg.Agents,
 		Now:                   clock.Now,
+		Metrics:               cfg.Metrics,
 	})
 }
 

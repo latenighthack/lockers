@@ -216,7 +216,8 @@ func (h *Host) open(ctx context.Context) error {
 	}
 	runCtx, cancel := context.WithCancel(context.Background())
 	h.cancel = cancel
-	h.sched = newScheduler(runCtx, h.cfg.Clock)
+	h.sched = newScheduler(runCtx, h.cfg.Clock, h.cfg.Metrics)
+	h.registerGauges()
 	st := db.store()
 	// Work committed by this process wakes its own workers after commit
 	// (coalesced); on Postgres the listener below carries other nodes' wakes.
