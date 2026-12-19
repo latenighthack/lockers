@@ -59,6 +59,9 @@ type HostDeps struct {
 	Wake    WorkScheduler
 	Lockers LockersDomain
 	Metrics Metrics
+	// Domain is the full domain surface (the same value as Lockers):
+	// client- and server-authority writes and locker reads.
+	Domain *Domain
 }
 
 // DB is the host database.
@@ -122,14 +125,9 @@ type Metrics interface {
 }
 
 // LockersDomain is the write path extensions must use for locker changes.
-// Placeholder: operations are filled in by later waves; today they return
-// codes.Unimplemented.
+// CommitBatch runs inside tx (from HostDeps.DB.InTx) with full Lockers
+// authority; see Domain, which implements it and adds server-authority
+// writes and reads.
 type LockersDomain interface {
 	CommitBatch(ctx context.Context, tx Tx, req CommitBatchRequest) (CommitBatchResult, error)
 }
-
-// CommitBatchRequest and CommitBatchResult are placeholders; fields will be added.
-type (
-	CommitBatchRequest struct{}
-	CommitBatchResult  struct{}
-)

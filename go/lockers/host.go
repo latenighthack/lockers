@@ -252,7 +252,8 @@ func (h *Host) open(ctx context.Context) error {
 			return err
 		}
 	}
-	deps := HostDeps{DB: db, Dialect: dialect, Clock: h.cfg.Clock, Wake: h.sched, Lockers: domainStub{}, Metrics: h.cfg.Metrics}
+	dom := &Domain{h: h}
+	deps := HostDeps{DB: db, Dialect: dialect, Clock: h.cfg.Clock, Wake: h.sched, Lockers: dom, Domain: dom, Metrics: h.cfg.Metrics}
 	for _, ext := range h.exts {
 		if err := ext.Start(runCtx, deps); err != nil {
 			return fmt.Errorf("lockers: start %s: %w", ext.Name(), err)
