@@ -196,4 +196,4 @@ Numbers are in [PERF.md](PERF.md) (one machine, shared with other work; treat ra
 14. ~~Bulk delivery into offline inboxes is slower on Go than Kotlin~~ Resolved by batched room runs (see above). Only the batch p95 from the intended start remains higher, and that is set by admission retries.
 15. ~~Expiry pruning is row at a time~~ Resolved: set-based on both dialects (see the idle row).
 16. **The L5 numbers come from a single run on a shared machine** with Postgres durability off; re-run `scripts/go-vs-kotlin-bench.sh` before quoting them.
-17. **The connector JVM suite was re-run only in sqlite mode** (222 tests, 0 failures, 8 skipped). Re-run memory and postgres modes before treating the matrix as current.
+17. ~~Connector suite only re-run in sqlite mode~~ Resolved: on main after all merges, go mode passes on memory, sqlite and postgres (222 tests, 0 failures, 8 Kotlin-only skips each).
