@@ -415,10 +415,14 @@ func TestDisconnectResumeReplaysUnacked(t *testing.T) {
 	a, b := event([]byte{9}, []byte{1}, 1, []byte{1}), event([]byte{9}, []byte{2}, 2, []byte{2})
 	f.post(t, a, sid(4))
 	f.post(t, b, sid(4))
-	if got := s.Next(t).GetEvents().GetEvent(); len(got) != 1 || !proto.Equal(got[0], a) {
-		t.Fatalf("live a: %v", got)
+	// Live frames may batch events that arrive together.
+	var got []*commonv1.Event
+	for len(got) < 2 {
+		got = append(got, s.Next(t).GetEvents().GetEvent()...)
 	}
-	s.Next(t)
+	if len(got) != 2 || !proto.Equal(got[0], a) || !proto.Equal(got[1], b) {
+		t.Fatalf("live: %v", got)
+	}
 	s.Push(ackReq(a))
 	if c := s.Next(t).GetAck().GetConfirmedAcks(); len(c) != 1 || !bytes.Equal(c[0].EventId.RawValue, []byte{1}) {
 		t.Fatalf("ack: %v", c)
