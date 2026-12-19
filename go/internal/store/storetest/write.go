@@ -123,6 +123,32 @@ var sessionTests = []test{
 		p.ExpiresAt = 300
 		x.must(func(tx store.Tx) error { return tx.ConsumeProof(p, 100) })
 	}},
+	{"expired unpruned proofs do not count against the global quota", func(t *testing.T, open Opener) {
+		cfg := store.DefaultConfig()
+		cfg.Limits.MaxProofs = 2
+		x := newHCfg(t, open, cfg)
+		a, b := x.session("a"), x.session("b")
+		x.must(func(tx store.Tx) error {
+			return tx.ConsumeProof(store.ProofUse{Identity: digest("p1"), Session: a, ExpiresAt: 100}, 10)
+		})
+		x.must(func(tx store.Tx) error {
+			return tx.ConsumeProof(store.ProofUse{Identity: digest("p2"), Session: b, ExpiresAt: 100}, 10)
+		})
+		wantErr(t, x.tx(func(tx store.Tx) error {
+			return tx.ConsumeProof(store.ProofUse{Identity: digest("p3"), Session: a, ExpiresAt: 100}, 20)
+		}), store.ErrQuota)
+		// Both proofs have expired but nothing pruned them: admission must
+		// not be refused by them, and the quota still holds afterwards.
+		x.must(func(tx store.Tx) error {
+			return tx.ConsumeProof(store.ProofUse{Identity: digest("p3"), Session: a, ExpiresAt: 400}, 150)
+		})
+		x.must(func(tx store.Tx) error {
+			return tx.ConsumeProof(store.ProofUse{Identity: digest("p4"), Session: b, ExpiresAt: 400}, 150)
+		})
+		wantErr(t, x.tx(func(tx store.Tx) error {
+			return tx.ConsumeProof(store.ProofUse{Identity: digest("p5"), Session: b, ExpiresAt: 400}, 160)
+		}), store.ErrQuota)
+	}},
 }
 
 var writeTests = []test{

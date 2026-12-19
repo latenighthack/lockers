@@ -60,6 +60,30 @@ func (c *FakeClock) AfterFunc(d time.Duration, f func()) Timer {
 	return t
 }
 
+// AbsoluteClock is implemented by clocks that can arm a timer at an
+// absolute time. A due time already reached fires promptly.
+type AbsoluteClock interface {
+	AfterFuncAt(due time.Time, f func()) Timer
+}
+
+// AfterFuncAt arms a timer at due. A due time not after the current fake
+// time fires at once on its own goroutine (as time.AfterFunc does for a
+// non-positive delay); a later one fires inside Advance.
+func (c *FakeClock) AfterFuncAt(due time.Time, f func()) Timer {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t := &fakeTimer{c: c, due: due, f: f}
+	c.armed++
+	if !due.After(c.now) {
+		t.fired = true
+		c.fired++
+		go f()
+		return t
+	}
+	c.timers = append(c.timers, t)
+	return t
+}
+
 // Pending reports armed, unfired, unstopped timers (idle-silence assertions).
 func (c *FakeClock) Pending() int {
 	c.mu.Lock()

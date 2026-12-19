@@ -304,6 +304,7 @@ func (t *tx) AcceptInboxBatch(items []store.InboxItem, now store.UnixMillis) (st
 				ON CONFLICT (session_id, event_id) DO UPDATE SET digest = excluded.digest, expires_at = excluded.expires_at`, recArgs...); err != nil {
 				return err
 			}
+			t.expiring(now + store.UnixMillis(lim.ReceiptRetention))
 		}
 		sids := make([]string, 0, len(add))
 		for sid := range add {

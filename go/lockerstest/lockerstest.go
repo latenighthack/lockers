@@ -79,6 +79,12 @@ func (c *FakeClock) Now() time.Time { return c.c.Now() }
 
 func (c *FakeClock) AfterFunc(d time.Duration, f func()) lockers.Timer { return c.c.AfterFunc(d, f) }
 
+// AfterFuncAt arms a timer at an absolute fake time; a time already reached
+// fires at once on its own goroutine.
+func (c *FakeClock) AfterFuncAt(due time.Time, f func()) lockers.Timer {
+	return c.c.AfterFuncAt(due, f)
+}
+
 // Pending reports armed, unfired timers (idle-silence assertions).
 func (c *FakeClock) Pending() int { return c.c.Pending() }
 

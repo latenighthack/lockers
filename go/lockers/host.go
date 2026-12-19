@@ -60,6 +60,7 @@ type Host struct {
 
 	listener *postgres.Listener
 	wakes    wakeFanout
+	expiry   *expiryRunner
 
 	pushBridge *pushBridge
 	pushSvc    *push.Service
@@ -221,6 +222,8 @@ func (h *Host) open(ctx context.Context) error {
 	// Work committed by this process wakes its own workers after commit
 	// (coalesced); on Postgres the listener below carries other nodes' wakes.
 	st.SetOnCommit(h.wakes.wakePartitions)
+	// Retention: one timer, armed only while expiring rows exist.
+	h.expiry = startExpiry(runCtx, st, h.cfg.Clock, h.cfg.Metrics)
 	// Push attaches to the domain store before delivery starts, so every
 	// offline delivery reaches the push policy; its broadcast fans out to live
 	// streams through the session layer's acceptor.
@@ -339,6 +342,10 @@ func (h *Host) closeLocked(ctx context.Context) error {
 	}
 	if h.sched != nil {
 		h.sched.close()
+	}
+	if h.expiry != nil {
+		h.expiry.stop()
+		h.expiry = nil
 	}
 	if h.cancel != nil {
 		h.cancel()

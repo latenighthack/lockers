@@ -512,8 +512,15 @@ func (w *Worker) armLocked(p *part, due time.Time) {
 	if p.timer != nil {
 		p.timer.Stop()
 	}
+	p.timer = nil
+	// A target already reached runs now: a past-due timer on a fake clock
+	// would otherwise wait for the next Advance.
+	if !due.After(w.cfg.Clock.Now()) {
+		w.wakeLocked(p)
+		return
+	}
 	var t Timer
-	t = w.cfg.Clock.AfterFunc(due.Sub(w.cfg.Clock.Now()), func() {
+	fire := func() {
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		if p.timer != t {
@@ -522,7 +529,14 @@ func (w *Worker) armLocked(p *part, due time.Time) {
 		p.timer = nil
 		w.fires.Add(1)
 		w.wakeLocked(p)
-	})
+	}
+	// Arm at the absolute due time when the clock can, so a concurrent
+	// clock advance between reading Now and arming cannot shift it.
+	if ac, ok := w.cfg.Clock.(AbsoluteClock); ok {
+		t = ac.AfterFuncAt(due, fire)
+	} else {
+		t = w.cfg.Clock.AfterFunc(due.Sub(w.cfg.Clock.Now()), fire)
+	}
 	p.timer, p.timerDue = t, due
 }
 
