@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -52,6 +53,16 @@ type CachedDirectory struct {
 
 var _ Directory = (*CachedDirectory)(nil)
 
+var quietRedis sync.Once
+
+// redisLog routes go-redis's own (global) logging to slog at debug level;
+// cache failures are already counted and reported by CachedDirectory.
+type redisLog struct{}
+
+func (redisLog) Printf(ctx context.Context, format string, v ...any) {
+	slog.Default().Log(ctx, slog.LevelDebug, "redis: "+fmt.Sprintf(format, v...))
+}
+
 // NewCachedDirectory connects lazily (go-redis dials on first use).
 func NewCachedDirectory(auth Directory, cfg RedisConfig) (*CachedDirectory, error) {
 	opt, err := redis.ParseURL(cfg.URL)
@@ -71,6 +82,7 @@ func NewCachedDirectory(auth Directory, cfg RedisConfig) (*CachedDirectory, erro
 		cfg.Logger = slog.Default()
 	}
 	opt.DialTimeout, opt.ReadTimeout, opt.WriteTimeout = cfg.OpTimeout, cfg.OpTimeout, cfg.OpTimeout
+	quietRedis.Do(func() { redis.SetLogger(redisLog{}) })
 	opt.MaxRetries = 0
 	opt.DialerRetries = 1 // fail fast to the authority; the pool probes in the background
 	return &CachedDirectory{auth: auth, rdb: redis.NewClient(opt), cfg: cfg, dirty: map[string]Entry{}}, nil

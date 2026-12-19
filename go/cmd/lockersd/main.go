@@ -33,6 +33,7 @@ func main() {
 	renew := flag.Duration("renew-interval", 0, "cluster: liveness renewal cadence (default min(3s, lease-ttl/4))")
 	takeover := flag.Duration("takeover-deadline", 0, "cluster: bound on a dead peer's unowned window (default lease-ttl + 2*renew-interval)")
 	dirTTL := flag.Duration("directory-ttl", 0, "cluster: session gateway claim TTL (default lease-ttl)")
+	workLease := flag.Duration("work-lease", 0, "cluster: delivery work lease; bounds redelivery of a dead node's in-flight events after takeover (default 30s)")
 	roomShards := flag.Int("room-shards", 0, "cluster: room shards when seeding the first shard map (default 64)")
 	sessionShards := flag.Int("session-shards", 0, "cluster: session shards when seeding the first shard map (default 64)")
 	flag.Parse()
@@ -40,7 +41,7 @@ func main() {
 	var cl *lockers.ClusterConfig
 	if *peers != "" || *nodeID != "" {
 		cl = &lockers.ClusterConfig{NodeID: *nodeID, Peers: *peers, PublicAddr: *publicAddr, Redis: *redisURL,
-			LeaseTTL: *leaseTTL, RenewInterval: *renew, TakeoverDeadline: *takeover, DirectoryTTL: *dirTTL,
+			LeaseTTL: *leaseTTL, RenewInterval: *renew, TakeoverDeadline: *takeover, DirectoryTTL: *dirTTL, WorkLease: *workLease,
 			RoomShards: *roomShards, SessionShards: *sessionShards}
 		if *privListen == "" {
 			log.Fatalf("lockersd: cluster mode needs --privileged-listen (peer RPC)")

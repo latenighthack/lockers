@@ -42,6 +42,12 @@ type ClusterConfig struct {
 	TakeoverDeadline time.Duration
 	// DirectoryTTL is the session gateway claim expiry (default LeaseTTL).
 	DirectoryTTL time.Duration
+	// WorkLease is the delivery work lease (default and maximum 30s): an
+	// event claimed by a node that dies is redelivered by the partition's
+	// next owner once its lease expires, so a crash delays the rooms that
+	// were mid-delivery by up to WorkLease after takeover. Peer calls are
+	// bounded by WorkLease/3.
+	WorkLease time.Duration
 
 	// RoomShards / SessionShards seed the first published shard maps
 	// (defaults 64 / 64).
@@ -58,14 +64,18 @@ type ClusterConfig struct {
 // clusterLayer holds the cluster runtime; the services see it through lazy
 // delegates because it exists only once storage is open.
 type clusterLayer struct {
-	cfg   cluster.Config
-	redis cluster.RedisConfig
+	cfg       cluster.Config
+	redis     cluster.RedisConfig
+	workLease time.Duration
 
 	node  atomic.Pointer[cluster.Node]
 	reg   atomic.Pointer[cluster.Registry]
 	pool  atomic.Pointer[cluster.PeerPool]
 	ctl   *cluster.PGControl
 	cache *cluster.CachedDirectory
+
+	// crashed (tests) makes stop release nothing, as a killed process.
+	crashed atomic.Bool
 }
 
 func newClusterLayer(cfg Config) (*clusterLayer, error) {
@@ -80,6 +90,14 @@ func newClusterLayer(cfg Config) (*clusterLayer, error) {
 	l := &clusterLayer{cfg: cluster.Config{NodeID: c.NodeID, Peers: peers, PublicAddr: c.PublicAddr, PeerToken: cfg.PeerToken,
 		RoomShards: c.RoomShards, SessionShards: c.SessionShards, LeaseTTL: c.LeaseTTL, RenewInterval: c.RenewInterval,
 		TakeoverDeadline: c.TakeoverDeadline, DirectoryTTL: c.DirectoryTTL, Clock: schedClock{cfg.Clock}}}
+	switch {
+	case c.WorkLease == 0:
+		l.workLease = 30 * time.Second
+	case c.WorkLease < 300*time.Millisecond || c.WorkLease > 30*time.Second:
+		return nil, errors.New("lockers: cluster work lease must be within [300ms, 30s]")
+	default:
+		l.workLease = c.WorkLease
+	}
 	if c.Redis != "" {
 		l.redis = cluster.RedisConfig{URL: c.Redis, MaxTTL: c.RedisMaxStaleness}
 	}
@@ -151,11 +169,17 @@ func (l *clusterLayer) start(ctx context.Context, h *Host) error {
 }
 
 func (l *clusterLayer) stop(ctx context.Context) {
-	if n := l.node.Load(); n != nil {
-		n.Stop(ctx)
-	}
-	if r := l.reg.Load(); r != nil {
-		r.ReleaseAll(ctx)
+	if l.crashed.Load() {
+		if n := l.node.Load(); n != nil {
+			n.Crash()
+		}
+	} else {
+		if n := l.node.Load(); n != nil {
+			n.Stop(ctx)
+		}
+		if r := l.reg.Load(); r != nil {
+			r.ReleaseAll(ctx)
+		}
 	}
 	if l.ctl != nil {
 		l.ctl.Close()

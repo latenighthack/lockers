@@ -100,6 +100,7 @@ func (l *sessionLayer) open(ctx context.Context, st store.Store, cfg Config, att
 		dc.Partitions = nil
 		dc.Node = l.cl.node.Load().OwnerID()
 		dc.Remote = lazyRemote{l.cl}
+		dc.LeaseFor = l.cl.workLease
 	}
 	l.worker = delivery.New(dc)
 	l.worker.Start(ctx)

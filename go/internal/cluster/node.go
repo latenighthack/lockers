@@ -820,3 +820,6 @@ func (n *Node) Settled() bool {
 	}
 	return n.certain && want == len(n.held)
 }
+
+// Control returns the node's control (map publishing for operators/tests).
+func (n *Node) Control() Control { return n.ctl }

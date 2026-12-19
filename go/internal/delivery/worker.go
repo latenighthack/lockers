@@ -60,7 +60,6 @@ type PushPolicy = gateway.PushPolicy
 // Bounds (Kotlin DeliveryWorker / DeliveryOutboxStore.claim).
 const (
 	leaseFor       = 30 * time.Second
-	renewAfter     = 10 * time.Second
 	gatewayTimeout = 10 * time.Second
 	inFlightLanes  = 64
 	perDestination = 4
@@ -101,10 +100,16 @@ type Config struct {
 	// gateway (default 4). As many lanes again may queue for a call slot.
 	PerDestination int
 	// CallTimeout bounds one PostEvents call, and a lane's wait for a call
-	// slot (default 10s).
+	// slot (default min(10s, LeaseFor/3)).
 	CallTimeout time.Duration
-	Metrics     session.Metrics
-	Logger      *slog.Logger
+	// LeaseFor is the work lease of a claimed event (default and maximum
+	// 30s). It bounds how long an event claimed by a node that died stays
+	// invisible to the partition's next owner; clusters set it explicitly.
+	// It is renewed every LeaseFor/3, so it must cover a call-slot wait plus
+	// one call: CallTimeout is capped at LeaseFor/3.
+	LeaseFor time.Duration
+	Metrics  session.Metrics
+	Logger   *slog.Logger
 }
 
 // Worker drains delivery work through sched: a sched.WorkDrainer claims due
@@ -135,9 +140,13 @@ func New(cfg Config) *Worker {
 	if cfg.PerDestination <= 0 {
 		cfg.PerDestination = perDestination
 	}
+	if cfg.LeaseFor <= 0 || cfg.LeaseFor > leaseFor {
+		cfg.LeaseFor = leaseFor
+	}
 	if cfg.CallTimeout <= 0 {
 		cfg.CallTimeout = gatewayTimeout
 	}
+	cfg.CallTimeout = min(cfg.CallTimeout, cfg.LeaseFor/3)
 	if cfg.Owner == "" {
 		cfg.Owner = "delivery"
 	}
@@ -154,7 +163,7 @@ func New(cfg Config) *Worker {
 		cfg.Logger.Warn("delivery drain failed", "error", err)
 	}
 	w.drainer = &sched.WorkDrainer{Store: cfg.Store, Clock: cfg.Clock, Kinds: []string{cfg.Kind}, Owner: cfg.Owner,
-		LeaseFor: leaseFor, PerLane: perLane, MaxBytes: claimBytes, Handle: w.handle,
+		LeaseFor: cfg.LeaseFor, PerLane: perLane, MaxBytes: claimBytes, Handle: w.handle,
 		InFlight: cfg.InFlight, OnError: onError}
 	w.sched = sched.New(sched.Config{Clock: cfg.Clock, Drainer: w.drainer, Budget: w.budget, Concurrency: cfg.Concurrency,
 		AutoAssign: true, OnError: onError})
@@ -268,8 +277,9 @@ func (w *Worker) process(ctx context.Context, c store.Claim) error {
 		var res store.Resolution
 		var out *gateway.Outcome
 		var remote []store.RecipientGroup
+		var follow bool
 		err := w.cfg.Store.InTx(ctx, func(tx store.Tx) error {
-			out, remote = nil, nil
+			out, remote, follow = nil, nil, false
 			var err error
 			res, err = tx.ResolveGroups(store.ResolveRequest{Claim: c, Now: now, MaxRecipients: maxRecipients,
 				MaxExpansionBytes: gateway.MaxBatchExpansionBytes - expansionMargin})
@@ -291,8 +301,12 @@ func (w *Worker) process(ctx context.Context, c store.Claim) error {
 				if out.Result != gateway.ResultOK {
 					return resultError(out.Result)
 				}
+				// Cluster: a session accepted here (offline or routed here)
+				// may have attached elsewhere after ResolveGroups read the
+				// directory; progress waits for the follow-up below.
+				follow = w.cfg.Remote != nil
 			}
-			if len(remote) > 0 || res.Done {
+			if len(remote) > 0 || res.Done || follow {
 				return nil
 			}
 			return tx.AdvanceWork(c, res.Cursor)
@@ -304,9 +318,18 @@ func (w *Worker) process(ctx context.Context, c store.Claim) error {
 		if out != nil {
 			w.cfg.Metrics.Observe("lockers.delivery.accepted", float64(len(out.Accepted)), w.label()...)
 		}
-		if len(remote) > 0 {
-			if err := w.postRemote(ctx, lease, remote, ev, len(encoded)); err != nil {
+		if follow {
+			moved, err := w.relocated(ctx, out.Accepted)
+			if err != nil {
 				return err
+			}
+			remote = append(remote, moved...)
+		}
+		if len(remote) > 0 || follow {
+			if len(remote) > 0 {
+				if err := w.postRemote(ctx, lease, remote, ev, len(encoded)); err != nil {
+					return err
+				}
 			}
 			if !res.Done {
 				if err := w.cfg.Store.InTx(ctx, func(tx store.Tx) error { return tx.AdvanceWork(c, res.Cursor) }); err != nil {
@@ -318,6 +341,54 @@ func (w *Worker) process(ctx context.Context, c store.Claim) error {
 			return nil
 		}
 	}
+}
+
+// relocated returns, grouped by gateway, the sessions accepted on this node
+// whose live stream is now attached to another node. A stream attaches (and
+// claims the directory) before it pins its inbox replay, so a stream that
+// attached after ResolveGroups read the directory either replays this
+// event or is visible here; posting the event to its gateway again is
+// deduplicated by the inbox and catches the stream up.
+func (w *Worker) relocated(ctx context.Context, sessions []store.SessionID) ([]store.RecipientGroup, error) {
+	var check []store.SessionID
+	for _, sid := range sessions {
+		if w.cfg.Acceptor.Hub == nil || !w.cfg.Acceptor.Hub.Live(sid) {
+			check = append(check, sid)
+		}
+	}
+	if len(check) == 0 {
+		return nil, nil
+	}
+	now := w.now()
+	groups := map[string]*store.RecipientGroup{}
+	var order []string
+	err := w.cfg.Store.View(ctx, func(tx store.ReadTx) error {
+		clear(groups)
+		order = order[:0]
+		for _, sid := range check {
+			g, err := tx.LookupGateway(sid, now)
+			if err != nil {
+				return err
+			}
+			if g == nil || g.Node == "" || g.Node == w.cfg.Node {
+				continue
+			}
+			if groups[g.Node] == nil {
+				groups[g.Node] = &store.RecipientGroup{Node: g.Node, Addr: g.Addr}
+				order = append(order, g.Node)
+			}
+			groups[g.Node].Sessions = append(groups[g.Node].Sessions, sid)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.RecipientGroup, 0, len(order))
+	for _, n := range order {
+		out = append(out, *groups[n])
+	}
+	return out, nil
 }
 
 // leaseKeeper renews one claim's lease at most every renewAfter; it is
@@ -333,11 +404,11 @@ func (l *leaseKeeper) renew(ctx context.Context) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.w.cfg.Clock.Now()
-	if now.Sub(l.last) < renewAfter {
+	if now.Sub(l.last) < l.w.cfg.LeaseFor/3 {
 		return nil
 	}
 	l.last = now
-	return l.w.cfg.Store.InTx(ctx, func(tx store.Tx) error { return tx.RenewWork(l.c, l.w.now(), leaseFor.Milliseconds()) })
+	return l.w.cfg.Store.InTx(ctx, func(tx store.Tx) error { return tx.RenewWork(l.c, l.w.now(), l.w.cfg.LeaseFor.Milliseconds()) })
 }
 
 // postRemote sends the remote groups to their gateways, one goroutine per
