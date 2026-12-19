@@ -17,6 +17,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+
+	"github.com/latenighthack/lockers/go/internal/room"
 )
 
 const (
@@ -50,6 +52,7 @@ type Host struct {
 	ready   atomic.Bool
 	db      *hostDB
 	sched   *scheduler
+	room    *room.Service
 	session *sessionLayer
 	cancel  context.CancelFunc
 	started []Extension
@@ -93,11 +96,11 @@ func New(cfg Config) (*Host, error) {
 	h.public = ktbuf.NewServer(opts...)
 	h.privileged = ktbuf.NewServer(append(opts, ktbuf.WithAuthenticator(h.authenticatePrivileged))...)
 
-	room := newRoomService(cfg)
+	h.room = newRoomService(cfg)
 	h.session = newSessionLayer(cfg)
 	h.pushBridge = &pushBridge{}
-	registerPublic(h.public, room, h.session, h.pushBridge)
-	registerPrivileged(h.privileged, room, h.session, h.pushBridge)
+	registerPublic(h.public, h.room, h.session, h.pushBridge)
+	registerPrivileged(h.privileged, h.room, h.session, h.pushBridge)
 
 	h.mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	h.mux.HandleFunc("/readyz", func(w http.ResponseWriter, _ *http.Request) {
@@ -226,6 +229,13 @@ func (h *Host) open(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
+	// Room commits share the domain store and wake delivery after commit.
+	if st, err := h.session.store.get(); err == nil {
+		h.room.SetWake(h.session.wakeDelivery)
+		if err := h.room.Start(runCtx, st); err != nil {
+			return err
+		}
+	}
 	deps := HostDeps{DB: db, Dialect: dialect, Clock: h.cfg.Clock, Wake: h.sched, Lockers: domainStub{}, Metrics: h.cfg.Metrics}
 	for _, ext := range h.exts {
 		if err := ext.Start(runCtx, deps); err != nil {
@@ -266,6 +276,9 @@ func (h *Host) closeLocked(ctx context.Context) error {
 		}
 	}
 	h.started = nil
+	if h.room != nil {
+		h.room.Stop()
+	}
 	// Delivery stops before push (it calls the push policy); the store closes
 	// last, after push.
 	h.session.stopDelivery()

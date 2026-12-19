@@ -6,62 +6,41 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 
 	broadcastv1 "github.com/latenighthack/lockers/go/gen/broadcast/v1"
 	clusterv1 "github.com/latenighthack/lockers/go/gen/cluster/v1"
 	pushv1 "github.com/latenighthack/lockers/go/gen/push/v1"
 	roomv1 "github.com/latenighthack/lockers/go/gen/room/v1"
 	sessionv1 "github.com/latenighthack/lockers/go/gen/session/v1"
+	"github.com/latenighthack/lockers/go/internal/room"
 )
 
 type clusterService struct {
 	clusterv1.UnimplementedClusterServer
 }
 
-// roomService implements Room.Capabilities; everything else is unimplemented.
-type roomService struct {
-	roomv1.UnimplementedRoomServer
-	caps *roomv1.CapabilitiesResponse
-}
-
-func newRoomService(cfg Config) *roomService {
-	maxBytes := int32(8 * 1024 * 1024)
-	if l := int32(cfg.Limits.MaxLockerPayloadBytes); l < maxBytes {
-		maxBytes = l
-	}
-	outbox := !cfg.DisableDeliveryOutbox
-	// Ported from RoomServiceImpl.capabilities. The Kotlin store-derived flags
-	// (subscriptionRevisions, snapshotPaging) are true for the default production
-	// store, which is the contract the Go stores must honour.
-	return &roomService{caps: &roomv1.CapabilitiesResponse{
-		SubscriptionRevisions: true,
-		AuthorityV2:           true,
-		DeleteReceipts:        true,
-		SnapshotPaging:        true,
-		WriteOutcomes:         true,
-		SubscribeAndSnapshot:  outbox,
-		GetLockers:            true,
-		PostLockerChanges:     outbox,
-		WriteReceipts:         outbox,
-		MaxBatchItems:         64,
-		MaxBatchBytes:         maxBytes,
-	}}
-}
-
-func (r *roomService) Capabilities(context.Context, *roomv1.CapabilitiesRequest) (*roomv1.CapabilitiesResponse, error) {
-	return proto.Clone(r.caps).(*roomv1.CapabilitiesResponse), nil
+// newRoomService builds the Room service from the host configuration. It
+// serves Capabilities at once and every other RPC once Open binds the store.
+func newRoomService(cfg Config) *room.Service {
+	clock := cfg.Clock
+	return room.New(room.Config{
+		MaxLockerPayloadBytes: cfg.Limits.MaxLockerPayloadBytes,
+		DisableDeliveryOutbox: cfg.DisableDeliveryOutbox,
+		PeerToken:             cfg.PeerToken,
+		Agents:                cfg.Agents,
+		Now:                   clock.Now,
+	})
 }
 
 // registerPublic mounts Kotlin's clientServices: Session, Room, Push.
-func registerPublic(s grpc.ServiceRegistrar, room *roomService, sessions *sessionLayer, pb *pushBridge) {
+func registerPublic(s grpc.ServiceRegistrar, room *room.Service, sessions *sessionLayer, pb *pushBridge) {
 	sessionv1.RegisterSessionServer(s, sessions.session)
 	roomv1.RegisterRoomServer(s, room)
 	pushv1.RegisterPushServer(s, pb)
 }
 
 // registerPrivileged mounts Kotlin's adminServices and peerServices.
-func registerPrivileged(s grpc.ServiceRegistrar, room *roomService, sessions *sessionLayer, pb *pushBridge) {
+func registerPrivileged(s grpc.ServiceRegistrar, room *room.Service, sessions *sessionLayer, pb *pushBridge) {
 	pushv1.RegisterPushAdminServer(s, pb)
 	broadcastv1.RegisterBroadcastAdminServer(s, pb)
 	clusterv1.RegisterClusterServer(s, clusterService{})

@@ -70,11 +70,12 @@ func TestCapabilitiesConfig(t *testing.T) {
 	}
 }
 
-func TestUnimplementedAndRouting(t *testing.T) {
+func TestRouting(t *testing.T) {
 	s := lockerstest.Start(t)
+	// Room is served once storage is open: an empty GetLockers is INVALID_ARGUMENT.
 	resp, _ := post(t, s.URL+"/api/com.latenighthack.lockers.room.v1.Room/GetLockers", nil, nil)
-	if resp.Header.Get("grpc-status") != "12" && resp.Header.Get("Grpc-Status") != "12" {
-		t.Fatalf("want UNIMPLEMENTED(12), got %v %v", resp.StatusCode, resp.Header)
+	if resp.Header.Get("grpc-status") != "3" {
+		t.Fatalf("want INVALID_ARGUMENT(3), got %v %v", resp.StatusCode, resp.Header)
 	}
 	if r, _ := http.Get(s.URL + "/api/nope.Nope/X"); r.StatusCode != 404 {
 		t.Fatalf("unknown route: %d", r.StatusCode)
