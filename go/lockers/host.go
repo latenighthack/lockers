@@ -47,6 +47,7 @@ type Host struct {
 	ready   atomic.Bool
 	db      *hostDB
 	sched   *scheduler
+	session *sessionLayer
 	cancel  context.CancelFunc
 	started []Extension
 }
@@ -86,8 +87,9 @@ func New(cfg Config) (*Host, error) {
 	h.privileged = ktbuf.NewServer(append(opts, ktbuf.WithAuthenticator(h.authenticatePrivileged))...)
 
 	room := newRoomService(cfg)
-	registerPublic(h.public, room)
-	registerPrivileged(h.privileged, room)
+	h.session = newSessionLayer(cfg)
+	registerPublic(h.public, room, h.session)
+	registerPrivileged(h.privileged, room, h.session)
 
 	h.mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	h.mux.HandleFunc("/readyz", func(w http.ResponseWriter, _ *http.Request) {
@@ -203,6 +205,7 @@ func (h *Host) open(ctx context.Context) error {
 	runCtx, cancel := context.WithCancel(context.Background())
 	h.cancel = cancel
 	h.sched = newScheduler(runCtx, h.cfg.Clock)
+	h.session.open(h.cfg, h.sched)
 	deps := HostDeps{DB: db, Dialect: dialect, Clock: h.cfg.Clock, Wake: h.sched, Lockers: domainStub{}, Metrics: h.cfg.Metrics}
 	for _, ext := range h.exts {
 		if err := ext.Start(runCtx, deps); err != nil {
@@ -243,6 +246,7 @@ func (h *Host) closeLocked(ctx context.Context) error {
 		}
 	}
 	h.started = nil
+	errs = append(errs, h.session.close())
 	if h.sched != nil {
 		h.sched.close()
 	}
