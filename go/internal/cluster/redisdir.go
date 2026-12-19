@@ -72,6 +72,7 @@ func NewCachedDirectory(auth Directory, cfg RedisConfig) (*CachedDirectory, erro
 	}
 	opt.DialTimeout, opt.ReadTimeout, opt.WriteTimeout = cfg.OpTimeout, cfg.OpTimeout, cfg.OpTimeout
 	opt.MaxRetries = 0
+	opt.DialerRetries = 1 // fail fast to the authority; the pool probes in the background
 	return &CachedDirectory{auth: auth, rdb: redis.NewClient(opt), cfg: cfg, dirty: map[string]Entry{}}, nil
 }
 
