@@ -22,6 +22,9 @@ type Params struct {
 	BatchItems, Batches, BatchConc, BatchRooms, BatchFanout int
 	// snapshot
 	SnapLockers, SnapPage, SnapCount, SnapConc int
+	// GetAllLockers probe (shares the snapshot room size and page size)
+	GetAllCount int
+	GetAllRetry time.Duration
 	// idle
 	IdleSessions int
 	IdleDuration time.Duration

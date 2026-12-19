@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -188,12 +189,21 @@ func (f *fabric) createSessions(ctx context.Context, n int) error {
 	f.sessions = make([]*sess, n)
 	return parallel(n, 16, func(i int) error {
 		ws := testkit.NewWireSession(tbx)
-		w, err := ws.Create(ctx, f.base)
-		if err != nil {
+		for attempt := 0; ; attempt++ {
+			w, err := ws.Create(ctx, f.base)
+			if err == nil {
+				f.sessions[i] = &sess{ws: ws, w: w}
+				return nil
+			}
+			// The global CPU admission bucket (shared with writes, e.g. a
+			// room seed just before) refuses with RESOURCE_EXHAUSTED; a
+			// connector backs off and retries the same identity.
+			if strings.Contains(err.Error(), "RESOURCE_EXHAUSTED") && attempt < maxRetries && ctx.Err() == nil {
+				backoff(attempt)
+				continue
+			}
 			return fmt.Errorf("create session: %w", err)
 		}
-		f.sessions[i] = &sess{ws: ws, w: w}
-		return nil
 	})
 }
 

@@ -14,7 +14,7 @@
 # Knobs (defaults in parentheses):
 #   BENCH_OUT          report path (docs/go/PERF.md; a temp file when BENCH_QUICK=1)
 #   BENCH_ONLY         "kotlin" or "go" to run one server (both); the report then has one column
-#   BENCH_WORKLOADS    comma list for the main run (fanout,catchup,batch,snapshot,idle)
+#   BENCH_WORKLOADS    comma list for the main run (fanout,catchup,batch,snapshot,getall,idle)
 #   BENCH_HEAVY        0 skips the saturation fan-out run (1)
 #   BENCH_LOAD_ARGS    extra flags for `lockersload run` (e.g. "--rate 150 --fanout 8"); see lockersload run -h
 #   BENCH_SKIP_BUILD   1 reuses existing server/run/build/install and go binaries in BENCH_BIN (0)
@@ -142,7 +142,7 @@ stop_server() {
 }
 
 # ---------------------------------------------------------------- workloads
-MAIN_ARGS=(--workloads "${BENCH_WORKLOADS:-fanout,catchup,batch,snapshot,idle}")
+MAIN_ARGS=(--workloads "${BENCH_WORKLOADS:-fanout,catchup,batch,snapshot,getall,idle}")
 HEAVY_ARGS=(--workloads fanout --suffix heavy --rate 200 --fanout 10 --duration 10s --warmup 0)
 if [[ "$QUICK" == 1 ]]; then
   MAIN_ARGS+=(--warmup 1s --duration 4s --rate 50 --sessions 20 --rooms 10 --fanout 3

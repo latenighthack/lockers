@@ -315,7 +315,28 @@ func reportCmd(args []string) int {
 			{"SQL calls (total)", sqlm("calls"), ""}, {"SQL rows", sqlm("rows"), ""}, {"SQL calls per page", der("sql_calls_per_page"), ""}, {"SQL rows per page", der("sql_rows_per_page"), ""},
 		}, common...))
 	}
-	section("(e) Idle quiescence", "idle",
+	section("(e) `GetAllLockers` on a room over the legacy cap", "getall",
+		"A fresh room is seeded with L lockers (more than the 1024-locker legacy cap). One unpaged `GetAllLockers` call, then several paged whole-room reads in a row (page 64). Each paged read stores a snapshot lease for its later pages; both servers cap leases per room (4 per lease lifetime of 60 s by default), so reads past the cap are refused with `RESOURCE_EXHAUSTED` until a lease expires. The first page of each read retries that refusal for a short budget; continuation pages retry the room read limiter. The server responses are listed under the table.",
+		append([]row{
+			{"Paged reads completed", cnt("reads_ok"), ""}, {"Paged reads refused (lease cap)", cnt("reads_refused"), ""}, {"Reads with wrong locker count", cnt("count_mismatch"), ""},
+			{"Unpaged call refused", cnt("legacy_refused"), ""}, {"Other errors", cnt("errors"), ""}, {"Retries (RESOURCE_EXHAUSTED)", cnt("retries"), ""},
+			{"Page p50", lat("getall_page", "p50"), " ms"}, {"Page p95", lat("getall_page", "p95"), " ms"},
+			{"Whole-room read p50", lat("getall_total", "p50"), " ms"}, {"Whole-room read p95", lat("getall_total", "p95"), " ms"},
+			{"SQL calls (total)", sqlm("calls"), ""}, {"SQL rows", sqlm("rows"), ""},
+		}, common...))
+	notes := func(label string, r *Result) {
+		if r == nil || len(r.Notes) == 0 {
+			return
+		}
+		fmt.Fprintf(&sb, "%s responses:\n\n", label)
+		for _, n := range r.Notes {
+			fmt.Fprintf(&sb, "- `%s`\n", n)
+		}
+		sb.WriteString("\n")
+	}
+	notes("Kotlin", k("getall"))
+	notes("Go", g("getall"))
+	section("(f) Idle quiescence", "idle",
 		"Sessions connected and subscribed, no traffic, observed in two consecutive windows after the earlier workloads. A server that polls shows steady SQL calls and CPU in both windows; one driven by timers and wake-ups shows near zero, apart from due-time work left by the earlier workloads (expiring proofs, receipts, leases), which can fire once in the first window and is visible in the statements below.",
 		[]row{{"SQL calls (total)", sqlm("calls"), ""}, {"SQL calls per second", der("sql_calls_per_s"), ""}, {"SQL calls excl. BEGIN/COMMIT/SET/LISTEN per second", der("sql_calls_excl_tx_per_s"), ""},
 			{"Second window: SQL calls", sqlExtra("second_window", "calls"), ""}, {"Second window: SQL rows", sqlExtra("second_window", "rows"), ""}, {"Server CPU %", der("server_cpu_percent"), " %"}, {"Server CPU seconds", cpu, " s"}, {"Server RSS at end", rss, " MB"}, {"First window", seconds, " s"}})
