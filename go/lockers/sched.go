@@ -4,110 +4,81 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/latenighthack/lockers/go/internal/sched"
 )
 
-// scheduler implements WorkScheduler: one-shot timers per partition and
-// coalesced callbacks. It never wakes without a reason.
+// scheduler implements WorkScheduler on top of sched.Worker: wake
+// generations, coalescing, one-shot due timers, supervised retry. Each
+// subscribed partition is a Worker partition whose drain runs the
+// subscribers. It never wakes without a reason and holds no timer for a
+// partition without a scheduled deadline.
 type scheduler struct {
 	clock Clock
-	ctx   context.Context
+	w     *sched.Worker
 
-	mu    sync.Mutex
-	parts map[string]*partition
-	done  bool
+	mu   sync.Mutex
+	subs map[string]map[int]func(context.Context)
+	next int
+	due  map[string]time.Time // earliest Schedule'd deadline per partition
+	done bool
 }
 
-type partition struct {
-	subs    map[int]func(context.Context)
-	nextID  int
-	timer   Timer
-	due     time.Time
-	running bool
-	pending bool
-}
+// schedClock adapts a lockers.Clock to sched.Clock.
+type schedClock struct{ c Clock }
+
+func (a schedClock) Now() time.Time                                  { return a.c.Now() }
+func (a schedClock) AfterFunc(d time.Duration, f func()) sched.Timer { return a.c.AfterFunc(d, f) }
 
 func newScheduler(ctx context.Context, clock Clock) *scheduler {
-	return &scheduler{clock: clock, ctx: ctx, parts: map[string]*partition{}}
+	s := &scheduler{clock: clock, subs: map[string]map[int]func(context.Context){}, due: map[string]time.Time{}}
+	s.w = sched.New(sched.Config{Clock: schedClock{clock}, Drainer: s, AutoAssign: true, Concurrency: 64, Budget: 1})
+	s.w.Start(ctx)
+	return s
 }
 
-func (s *scheduler) part(name string) *partition {
-	p := s.parts[name]
-	if p == nil {
-		p = &partition{subs: map[int]func(context.Context){}}
-		s.parts[name] = p
+// Drain runs the partition's subscribers. A deadline at or before now is
+// consumed by this run; a later one stays armed (earliest wins).
+func (s *scheduler) Drain(ctx context.Context, name string, _ int) (bool, *time.Time, error) {
+	s.mu.Lock()
+	now := s.clock.Now()
+	var next *time.Time
+	if d, ok := s.due[name]; ok {
+		if d.After(now) {
+			next = &d
+		} else {
+			delete(s.due, name)
+		}
 	}
-	return p
+	fns := make([]func(context.Context), 0, len(s.subs[name]))
+	for _, fn := range s.subs[name] {
+		fns = append(fns, fn)
+	}
+	s.mu.Unlock()
+	for _, fn := range fns {
+		fn(ctx)
+	}
+	return false, next, nil
 }
 
 func (s *scheduler) Schedule(name string, due time.Time) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.done {
+		s.mu.Unlock()
 		return
 	}
-	p := s.part(name)
-	if p.timer != nil && !p.due.After(due) {
-		return // an earlier deadline is already armed
-	}
-	if p.timer != nil {
-		p.timer.Stop()
-	}
-	p.due = due
-	d := due.Sub(s.clock.Now())
-	if d < 0 {
-		d = 0
-	}
-	var t Timer
-	t = s.clock.AfterFunc(d, func() {
-		s.mu.Lock()
-		if p.timer == t {
-			p.timer = nil
-		}
+	// An earlier future deadline wins. One already reached has fired (or is
+	// about to); it is replaced so the new deadline survives its drain.
+	if cur, ok := s.due[name]; ok && !due.Before(cur) && cur.After(s.clock.Now()) {
 		s.mu.Unlock()
-		s.Wake(name)
-	})
-	p.timer = t
+		return
+	}
+	s.due[name] = due
+	s.mu.Unlock()
+	s.w.Schedule(name, due)
 }
 
-func (s *scheduler) Wake(name string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.done {
-		return
-	}
-	p := s.part(name)
-	if p.running {
-		p.pending = true
-		return
-	}
-	if len(p.subs) == 0 {
-		return
-	}
-	p.running = true
-	go s.run(p)
-}
-
-func (s *scheduler) run(p *partition) {
-	for {
-		s.mu.Lock()
-		p.pending = false
-		fns := make([]func(context.Context), 0, len(p.subs))
-		for _, fn := range p.subs {
-			fns = append(fns, fn)
-		}
-		s.mu.Unlock()
-		for _, fn := range fns {
-			fn(s.ctx)
-		}
-		s.mu.Lock()
-		if !p.pending || s.done {
-			p.running = false
-			s.mu.Unlock()
-			return
-		}
-		s.mu.Unlock()
-	}
-}
+func (s *scheduler) Wake(name string) { s.w.Wake(name) }
 
 type afterCommitter interface{ afterCommit(func()) }
 
@@ -122,25 +93,24 @@ func (s *scheduler) WakeAfterCommit(tx Tx, name string) {
 func (s *scheduler) Subscribe(name string, fn func(context.Context)) func() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	p := s.part(name)
-	id := p.nextID
-	p.nextID++
-	p.subs[id] = fn
+	m := s.subs[name]
+	if m == nil {
+		m = map[int]func(context.Context){}
+		s.subs[name] = m
+	}
+	id := s.next
+	s.next++
+	m[id] = fn
 	return func() {
 		s.mu.Lock()
-		delete(p.subs, id)
+		delete(m, id)
 		s.mu.Unlock()
 	}
 }
 
 func (s *scheduler) close() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.done = true
-	for _, p := range s.parts {
-		if p.timer != nil {
-			p.timer.Stop()
-			p.timer = nil
-		}
-	}
+	s.mu.Unlock()
+	s.w.Stop()
 }
