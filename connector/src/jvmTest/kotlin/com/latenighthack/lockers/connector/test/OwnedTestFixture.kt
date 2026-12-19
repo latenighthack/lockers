@@ -41,6 +41,32 @@ internal val TestServer.ownedRpcClient: RpcClient get() = requireNotNull(transpo
 /** Failure-safe external lifecycle: clients, HTTP transport, then server application. */
 internal fun <T> runOwnedTestWithServer(
     extensions: suspend Application.() -> T? = { null },
+    /** Non-null marks a test that needs in-process server internals; it is skipped when LOCKERS_TEST_SERVER=go. */
+    kotlinOnly: String? = null,
+    runner: suspend CoroutineScope.(server: TestServer, context: T?) -> Unit,
+) {
+    if (kotlinOnly != null) assumeKotlinServer(kotlinOnly)
+    val external = if (TestServerMode.isGo) ExternalServerProcess.start(callingTestName()) else null
+    try { runOwnedTest(external, extensions, runner) } finally { external?.stop() }
+}
+
+/** Name of the test method that called the fixture (first non-fixture frame), for per-test server logs. */
+private fun callingTestName(): String {
+    val frame = Thread.currentThread().stackTrace.firstOrNull {
+        it.className.startsWith("com.latenighthack.lockers.connector.test.") &&
+            !it.className.contains("OwnedTestFixtureKt") && !it.className.contains("ExternalServer")
+    }
+    return frame?.let { it.className.substringAfterLast('.') + "." + it.methodName } ?: "unknown"
+}
+
+/** `TestServer.port` is read-only outside ktbuf; in go mode the (never started) object only carries the port for `serverUrl`. */
+private fun TestServer.pointAt(port: Int) {
+    TestServer::class.java.getDeclaredField("port").apply { isAccessible = true }.setInt(this, port)
+}
+
+private fun <T> runOwnedTest(
+    external: ExternalServerProcess?,
+    extensions: suspend Application.() -> T?,
     runner: suspend CoroutineScope.(server: TestServer, context: T?) -> Unit,
 ) = runTest {
     val server = TestServer()
@@ -48,8 +74,14 @@ internal fun <T> runOwnedTestWithServer(
     var context: T? = null
     var failure: Throwable? = null
     try {
-        server.start { context = extensions() }
-        transports[server] = HttpRpcClient(server.serverUrl)
+        if (external != null) {
+            // ktbuf's HttpRpcClient wants a schemeless host:port, like TestServer.serverUrl.
+            server.pointAt(external.hostPort.substringAfterLast(':').toInt())
+            transports[server] = HttpRpcClient(external.hostPort)
+        } else {
+            server.start { context = extensions() }
+            transports[server] = HttpRpcClient(server.serverUrl)
+        }
         withContext(resources) {
             val runnerJob = currentCoroutineContext()[Job]!!
             var runnerFailure: Throwable? = null
@@ -73,7 +105,7 @@ internal fun <T> runOwnedTestWithServer(
         }
         close { resources.closeAndJoin() }
         close { transports.remove(server)?.closeAndJoin() }
-        close { server.stop() }
+        if (external == null) close { server.stop() }
     } }
     failure?.let { throw it }
 

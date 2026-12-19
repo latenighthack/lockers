@@ -23,7 +23,7 @@ class ReviewDestroyReconnectTests {
         runOwnedTestWithServer({ attachTestServicesWith {
             core = it
             it.overridePushProviders = listOf(RecordingPushProvider(PushBackendKind.FCM))
-        } }) { server, _ -> withContext(Dispatchers.Default) {
+        } }, kotlinOnly = "asserts on ServerCore.sessionStore") { server, _ -> withContext(Dispatchers.Default) {
             val accepted = CompletableDeferred<Unit>(); val release = CompletableDeferred<Unit>()
             val delegate = server.ownedRpcClient
             val delayed = object : RpcClient by delegate {
@@ -49,7 +49,7 @@ class ReviewDestroyReconnectTests {
     }
     @Test fun cancelledRevocationStaysClosedAndExplicitRetryTargetsTheSameIdentity() {
         lateinit var core: ServerCore
-        runOwnedTestWithServer({ attachTestServicesWith { core = it } }) { server, _ -> withContext(Dispatchers.Default) {
+        runOwnedTestWithServer({ attachTestServicesWith { core = it } }, kotlinOnly = "asserts on ServerCore.sessionStore") { server, _ -> withContext(Dispatchers.Default) {
             val entered = CompletableDeferred<Unit>()
             val delegate = server.ownedRpcClient
             val requests = mutableListOf<DestroySessionRequest>()
@@ -80,7 +80,7 @@ class ReviewDestroyReconnectTests {
     }
     @Test fun committedDestroyWithLostReplyCanBeConfirmedByFreshAuthenticatedRetry() {
         lateinit var core: ServerCore
-        runOwnedTestWithServer({ attachTestServicesWith { core = it } }) { server, _ -> withContext(Dispatchers.Default) {
+        runOwnedTestWithServer({ attachTestServicesWith { core = it } }, kotlinOnly = "asserts on ServerCore.sessionStore") { server, _ -> withContext(Dispatchers.Default) {
             val committed = CompletableDeferred<Unit>()
             val delegate = server.ownedRpcClient
             val requests = mutableListOf<DestroySessionRequest>()

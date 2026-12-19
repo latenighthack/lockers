@@ -19,7 +19,7 @@ class ReviewExpiredRatchetTests {
     fun `lost committed HTTP reply recovers key after receipt removal without resurrecting old payload`() = runOwnedTestWithServer({
         serverDatabase = ServerStorage.inMemory()
         attachTestServicesWithDatabase(requireNotNull(serverDatabase))
-    }) { server, _ -> withContext(Dispatchers.Default) {
+    }, kotlinOnly = "deletes write receipts directly in the server database") { server, _ -> withContext(Dispatchers.Default) {
         val room = RoomId(byteArrayOf(31)); val id = LockerId(byteArrayOf(32), LockerKeyspace(7))
         val scope = LockScope(kind = LockScopeKind.LOCK_SCOPE_LOCKER, keyspace = id.keyspace, lockerRawValue = id.rawValue)
         val old = Secp256r1KeyPair.generate(); var active = old
