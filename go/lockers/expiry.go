@@ -32,8 +32,9 @@ func startExpiry(ctx context.Context, st *sqlstore.Store, clock Clock, m Metrics
 		Drainer:     &sched.ExpiryDrainer{Store: st, Clock: c, Granularity: expiryGranularity},
 		Budget:      1024,
 		Concurrency: 1,
+		OnWake:      sched.WakeCounter(m, "expiry"),
 		OnError: func(string, error) {
-			m.Inc("lockers_expiry_errors")
+			m.Inc("lockers.expiry.errors")
 		},
 	})
 	w.Start(ctx)

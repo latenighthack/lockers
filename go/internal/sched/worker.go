@@ -102,7 +102,30 @@ type Config struct {
 	BackoffMin, BackoffMax time.Duration
 	// OnError observes drain failures (partition "" = worker failure).
 	OnError func(partition string, err error)
-	Hooks   Hooks
+	// OnWake observes why the worker was woken (see the Wake* cause
+	// constants). It is called with the worker lock held, once per wake
+	// event (not per partition), so it must be cheap and must not call back
+	// into the Worker. Nil = not observed.
+	OnWake func(cause string)
+	Hooks  Hooks
+}
+
+// Wake causes reported to Config.OnWake. They are a bounded set and never
+// carry partition names.
+const (
+	WakeCauseWake     = "wake"     // Wake: a writer committed runnable work
+	WakeCauseHint     = "hint"     // WakeHint: a Postgres notification
+	WakeCauseTimer    = "timer"    // a due timer fired
+	WakeCauseSchedule = "schedule" // Schedule: a deadline was recorded
+	WakeCauseRecover  = "recover"  // RecoverAll: startup, listener ready, overflow
+	WakeCauseAssign   = "assign"   // Assign: ownership acquired
+	WakeCauseBackoff  = "backoff"  // supervised retry or worker restart
+)
+
+func (w *Worker) observeWake(cause string) {
+	if f := w.cfg.OnWake; f != nil {
+		f(cause)
+	}
 }
 
 // Stats are cumulative counters.
@@ -226,6 +249,9 @@ func (w *Worker) Stop() {
 func (w *Worker) Assign(partitions ...string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if len(partitions) > 0 {
+		w.observeWake(WakeCauseAssign)
+	}
 	for _, name := range partitions {
 		p := w.partLocked(name, true)
 		if p != nil {
@@ -275,6 +301,7 @@ func (w *Worker) Assigned() []string {
 func (w *Worker) Wake(partition string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.observeWake(WakeCauseWake)
 	if p := w.partLocked(partition, w.cfg.AutoAssign); p != nil {
 		w.wakeLocked(p)
 	} else {
@@ -288,6 +315,7 @@ func (w *Worker) Wake(partition string) {
 func (w *Worker) WakeHint(hint string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.observeWake(WakeCauseHint)
 	m := w.hints[hint]
 	if len(m) == 0 {
 		w.dropped.Add(1)
@@ -310,6 +338,7 @@ func (w *Worker) Schedule(partition string, due time.Time) {
 		w.dropped.Add(1)
 		return
 	}
+	w.observeWake(WakeCauseSchedule)
 	if !p.hasHint || due.Before(p.hintMin) {
 		p.hintMin, p.hasHint = due, true
 	}
@@ -329,6 +358,7 @@ func (w *Worker) RecoverAll() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.recoveries.Add(1)
+	w.observeWake(WakeCauseRecover)
 	if w.failed {
 		return // the restart recovers everything
 	}
@@ -368,6 +398,7 @@ func (w *Worker) Fail(err error) {
 		w.failed = false
 		w.restartsN.Add(1)
 		w.fires.Add(1)
+		w.observeWake(WakeCauseBackoff)
 		for _, p := range w.parts {
 			w.wakeLocked(p)
 		}
@@ -516,6 +547,7 @@ func (w *Worker) armLocked(p *part, due time.Time) {
 	// A target already reached runs now: a past-due timer on a fake clock
 	// would otherwise wait for the next Advance.
 	if !due.After(w.cfg.Clock.Now()) {
+		w.observeWake(WakeCauseTimer)
 		w.wakeLocked(p)
 		return
 	}
@@ -528,6 +560,7 @@ func (w *Worker) armLocked(p *part, due time.Time) {
 		}
 		p.timer = nil
 		w.fires.Add(1)
+		w.observeWake(WakeCauseTimer)
 		w.wakeLocked(p)
 	}
 	// Arm at the absolute due time when the clock can, so a concurrent
@@ -551,6 +584,7 @@ func (w *Worker) armRetryLocked(p *part) {
 		}
 		p.retry = nil
 		w.fires.Add(1)
+		w.observeWake(WakeCauseBackoff)
 		w.enqueueLocked(p)
 	})
 	p.retry = t

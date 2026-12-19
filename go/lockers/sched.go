@@ -47,9 +47,10 @@ func (a schedClock) AfterFuncAt(due time.Time, f func()) sched.Timer {
 	return a.c.AfterFunc(0, f)
 }
 
-func newScheduler(ctx context.Context, clock Clock) *scheduler {
+func newScheduler(ctx context.Context, clock Clock, metrics Metrics) *scheduler {
 	s := &scheduler{clock: clock, subs: map[string]map[int]func(context.Context){}, due: map[string]time.Time{}}
-	s.w = sched.New(sched.Config{Clock: schedClock{clock}, Drainer: s, AutoAssign: true, Concurrency: 64, Budget: 1})
+	s.w = sched.New(sched.Config{Clock: schedClock{clock}, Drainer: s, AutoAssign: true, Concurrency: 64, Budget: 1,
+		OnWake: sched.WakeCounter(metrics, "host")})
 	s.w.Start(ctx)
 	return s
 }
