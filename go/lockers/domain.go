@@ -83,16 +83,26 @@ func newSessionLayer(cfg Config) *sessionLayer {
 	return l
 }
 
-// open binds the store and starts the delivery worker on the host scheduler.
-func (l *sessionLayer) open(ctx context.Context, cfg Config) {
+// open opens the domain store, runs attach (push wiring) before any service
+// can reach the store, then publishes the store and starts the delivery
+// worker. Storage kinds without a domain store leave the session services
+// Unavailable and skip attach.
+func (l *sessionLayer) open(ctx context.Context, cfg Config, attach func(store.Store) error) error {
 	st := openStore(cfg)
 	if st == nil {
-		return
+		return nil
+	}
+	if attach != nil {
+		if err := attach(st); err != nil {
+			_ = st.Close()
+			return err
+		}
 	}
 	l.store.set(st)
 	l.worker = delivery.New(delivery.Config{Store: st, Clock: schedClock{cfg.Clock}, Acceptor: l.acceptor,
 		Partitions: []string{delivery.StandalonePartition}, Metrics: cfg.Metrics})
 	l.worker.Start(ctx)
+	return nil
 }
 
 // wakeDelivery wakes the delivery worker for partition. Room commits call it
@@ -104,10 +114,16 @@ func (l *sessionLayer) wakeDelivery(partition string) {
 	}
 }
 
-func (l *sessionLayer) close() error {
-	l.hub.CloseAll()
+// stopDelivery stops the delivery worker (idempotent).
+func (l *sessionLayer) stopDelivery() {
 	if l.worker != nil {
 		l.worker.Close()
+		l.worker = nil
 	}
+}
+
+func (l *sessionLayer) close() error {
+	l.hub.CloseAll()
+	l.stopDelivery()
 	return l.store.Close()
 }

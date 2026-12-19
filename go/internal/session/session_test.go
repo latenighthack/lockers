@@ -11,9 +11,11 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
+	broadcastv1 "github.com/latenighthack/lockers/go/gen/broadcast/v1"
 	commonv1 "github.com/latenighthack/lockers/go/gen/common/v1"
 	sessionv1 "github.com/latenighthack/lockers/go/gen/session/v1"
 	"github.com/latenighthack/lockers/go/internal/gateway"
+	"github.com/latenighthack/lockers/go/internal/push"
 	"github.com/latenighthack/lockers/go/internal/sched"
 	"github.com/latenighthack/lockers/go/internal/session"
 	"github.com/latenighthack/lockers/go/internal/signing"
@@ -677,5 +679,46 @@ func TestProofCapacity(t *testing.T) {
 		if err != want {
 			t.Fatalf("proof %d: %v", i, err)
 		}
+	}
+}
+
+// Broadcast (push agent) writes an Event with an empty room into the inbox
+// and announces it through the acceptor's InboxNotifier: the live stream
+// receives it from the durable inbox, can acknowledge it, and an offline
+// session replays it on open.
+func TestBroadcastInboxRowsReachLiveAndReplay(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	live, _, _ := f.create(t, sid(1), testkit.NewKey(t))
+	offKey := testkit.NewKey(t)
+	off, offDone, offOpen := f.create(t, sid(2), offKey)
+	off.Disconnect()
+	waitDone(t, offDone)
+
+	svc, err := push.New(f.st, push.Config{WorkerDisabled: true, Clock: f.clock})
+	if err != nil {
+		t.Fatal(err)
+	}
+	acc := &gateway.Acceptor{Hub: f.hub}
+	note := &commonv1.Notification{Payload: &commonv1.Payload{RawValue: []byte("all hands")}}
+	if _, err := svc.Broadcast(acc).Broadcast(ctx, &broadcastv1.BroadcastRequest{Notification: note,
+		Target: &commonv1.BroadcastTarget{Kind: &commonv1.BroadcastTarget_Sessions{Sessions: &commonv1.BroadcastTarget_SessionList{
+			SessionIds: []*commonv1.SessionId{sid(1), sid(2)}}}}}); err != nil {
+		t.Fatal(err)
+	}
+	evs := live.Next(t).GetEvents().GetEvent()
+	if len(evs) != 1 || !proto.Equal(evs[0].Notification, note) || len(evs[0].GetRoomId().GetRawValue()) != 0 {
+		t.Fatalf("live broadcast: %v", evs)
+	}
+	live.Push(ackReq(evs[0]))
+	if c := live.Next(t).GetAck().GetConfirmedAcks(); len(c) != 1 {
+		t.Fatalf("ack: %v", c)
+	}
+	if n := len(f.inbox(t, []byte{1})); n != 0 {
+		t.Fatalf("acked broadcast still pending: %d", n)
+	}
+	s2, _ := f.watch(t, openReq(sid(2), offKey.Sign(offOpen.NextSequenceKey)))
+	if q := openOf(t, s2.Next(t)).QueuedEvents; len(q) != 1 || !proto.Equal(q[0].Notification, note) {
+		t.Fatalf("replayed broadcast: %v", q)
 	}
 }

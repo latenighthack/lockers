@@ -9,11 +9,13 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync/atomic"
 
 	"google.golang.org/protobuf/proto"
 
 	commonv1 "github.com/latenighthack/lockers/go/gen/common/v1"
 	sessionv1 "github.com/latenighthack/lockers/go/gen/session/v1"
+	"github.com/latenighthack/lockers/go/internal/push"
 	"github.com/latenighthack/lockers/go/internal/session"
 	"github.com/latenighthack/lockers/go/internal/signing"
 	"github.com/latenighthack/lockers/go/internal/store"
@@ -42,40 +44,61 @@ const (
 	ResultUnknownError      = sessionv1.PostEventResponse_UNKNOWN_ERROR
 )
 
-// PushDelivery describes one event newly accepted into some session inboxes
-// whose notification carries a push.
-type PushDelivery struct {
-	// Event is the accepted event (read-only), room sequence included.
-	Event *commonv1.Event
-	// Sessions were newly accepted in this transaction (duplicates of earlier
-	// deliveries never reach the policy, so a push is never repeated).
-	Sessions []store.SessionID
-	// Offline[i] is true when Sessions[i] had no live stream on this node at
-	// acceptance time (inbox-only delivery).
-	Offline []bool
-}
-
-// PushPolicy is the push hook of the delivery path, implemented by the push
-// service. EnqueuePush runs inside the inbox acceptance transaction, after the
-// inbox rows are written, so durable push work commits atomically with the
-// inbox rows it notifies about (Kotlin pushDelivery.outbox.commit inside the
-// session-authority transaction).
+// PushPolicy is the push hook of the delivery path (push.PushPolicy,
+// implemented by push.Service). AcceptTx calls OnOfflineDelivery inside the
+// inbox acceptance transaction, after the inbox rows are written, for the newly
+// inserted recipients without a live stream on this node; durable push work
+// thus commits atomically with the inbox rows it notifies about (Kotlin
+// pushDelivery.outbox.commit inside the session-authority transaction). The
+// returned wake runs from Outcome.AfterCommit.
 //
 // The policy is applied independently of the delivery outcome: an error is
-// counted and dropped and never fails or rolls back the inbox write. Store
-// operations are individually atomic, so a failed operation leaves nothing
-// behind; a policy that performs several operations must tolerate partial
-// application.
-type PushPolicy interface {
-	EnqueuePush(tx store.Tx, now store.UnixMillis, d PushDelivery) error
-}
+// counted and dropped and never fails or rolls back the inbox write (store
+// operations are individually atomic, so a failed one leaves nothing behind).
+type PushPolicy = push.PushPolicy
 
 // Acceptor accepts events into session inboxes on this node.
 type Acceptor struct {
 	Hub     *session.Hub
-	Push    PushPolicy // may be nil
 	Metrics session.Metrics
 	Logger  *slog.Logger
+	push    atomic.Pointer[pushHolder]
+}
+
+type pushHolder struct{ p PushPolicy }
+
+// SetPush installs (or, with nil, removes) the push policy. Safe to call while
+// the acceptor serves.
+func (a *Acceptor) SetPush(p PushPolicy) {
+	if p == nil {
+		a.push.Store(nil)
+		return
+	}
+	a.push.Store(&pushHolder{p})
+}
+
+// NotifyInbox implements push.InboxNotifier: rows accepted outside this
+// package (broadcast) wake the sessions' live streams, which replay them from
+// the durable inbox.
+func (a *Acceptor) NotifyInbox(sessions []store.SessionID) {
+	if a.Hub == nil {
+		return
+	}
+	for _, sid := range sessions {
+		a.Hub.CatchUp(sid)
+	}
+}
+
+var _ push.InboxNotifier = (*Acceptor)(nil)
+
+// DeliveryID is the stable push identity of a room event: the room
+// (length-prefixed) and event id, so a retried delivery enqueues no second
+// push while equal event ids in different rooms stay distinct.
+func DeliveryID(room store.RoomID, event store.EventID) []byte {
+	out := make([]byte, 0, 2+len(room)+len(event))
+	out = append(out, byte(len(room)>>8), byte(len(room)))
+	out = append(out, room...)
+	return append(out, event...)
 }
 
 // Outcome is the result of AcceptTx.
@@ -89,12 +112,19 @@ type Outcome struct {
 	entry    store.InboxEntry
 	dups     []store.SessionID
 	hub      *session.Hub
+	wake     func()
 }
 
 // AfterCommit hands the committed rows to live streams. Call it only after
 // the transaction that ran AcceptTx committed.
 func (o *Outcome) AfterCommit() {
-	if o == nil || o.hub == nil {
+	if o == nil {
+		return
+	}
+	if o.wake != nil {
+		o.wake()
+	}
+	if o.hub == nil {
 		return
 	}
 	for _, sid := range o.Inserted {
@@ -170,7 +200,7 @@ func Distinct(ids []*commonv1.SessionId) []store.SessionID {
 // re-inserted, even after ACK, and never re-pushed); with different bytes it
 // is INVALID. Rejections are reported in Outcome.Result with a nil error and
 // leave tx usable; a non-nil error is a storage failure.
-func (a *Acceptor) AcceptTx(tx store.Tx, now store.UnixMillis, sessions []store.SessionID, ev *commonv1.Event, encoded []byte) (*Outcome, error) {
+func (a *Acceptor) AcceptTx(ctx context.Context, tx store.Tx, now store.UnixMillis, sessions []store.SessionID, ev *commonv1.Event, encoded []byte) (*Outcome, error) {
 	out := &Outcome{Result: ResultOK, hub: a.Hub}
 	if len(sessions) == 0 {
 		return out, nil
@@ -213,14 +243,21 @@ func (a *Acceptor) AcceptTx(tx store.Tx, now store.UnixMillis, sessions []store.
 		out.Accepted = append(out.Accepted, sessions[i])
 	}
 	out.entry = store.InboxEntry{Event: eid, Room: room, Seq: seq, Payload: encoded, AcceptedAt: now}
-	if len(out.Inserted) > 0 && ev.GetNotification().GetPush() != nil && a.Push != nil {
-		d := PushDelivery{Event: ev, Sessions: out.Inserted, Offline: make([]bool, len(out.Inserted))}
-		for i, sid := range out.Inserted {
-			d.Offline[i] = a.Hub == nil || !a.Hub.Live(sid)
+	if h := a.push.Load(); h != nil && len(out.Inserted) > 0 && ev.GetNotification().GetPush() != nil {
+		var offline []store.SessionID
+		for _, sid := range out.Inserted {
+			if a.Hub == nil || !a.Hub.Live(sid) {
+				offline = append(offline, sid)
+			}
 		}
-		if err := a.Push.EnqueuePush(tx, now, d); err != nil {
-			a.metrics().Inc("lockers.session.push.enqueue.failures")
-			a.logger().Warn("push enqueue failed after durable inbox acceptance", "error", err)
+		if len(offline) > 0 {
+			wake, err := h.p.OnOfflineDelivery(ctx, tx, push.OfflineDelivery{Sessions: offline, DeliveryID: DeliveryID(room, eid),
+				Push: ev.GetNotification().GetPush(), Cause: "room", Now: now})
+			if err != nil {
+				a.metrics().Inc("lockers.session.push.enqueue.failures")
+				a.logger().Warn("push enqueue failed after durable inbox acceptance", "error", err)
+			}
+			out.wake = wake
 		}
 	}
 	a.metrics().Observe("lockers.session.inbox.saves", float64(len(out.Inserted)))

@@ -1,6 +1,7 @@
 package gateway_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"sync"
@@ -13,6 +14,7 @@ import (
 	commonv1 "github.com/latenighthack/lockers/go/gen/common/v1"
 	sessionv1 "github.com/latenighthack/lockers/go/gen/session/v1"
 	"github.com/latenighthack/lockers/go/internal/gateway"
+	"github.com/latenighthack/lockers/go/internal/push"
 	"github.com/latenighthack/lockers/go/internal/sched"
 	"github.com/latenighthack/lockers/go/internal/session"
 	"github.com/latenighthack/lockers/go/internal/store"
@@ -21,16 +23,19 @@ import (
 
 type recordingPush struct {
 	mu    sync.Mutex
-	got   []gateway.PushDelivery
+	got   []push.OfflineDelivery
 	err   error
-	write bool // write a marker in the accept transaction
+	woken int
 }
 
-func (p *recordingPush) EnqueuePush(tx store.Tx, _ store.UnixMillis, d gateway.PushDelivery) error {
+func (p *recordingPush) OnOfflineDelivery(_ context.Context, _ store.Tx, d push.OfflineDelivery) (func(), error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.got = append(p.got, d)
-	return p.err
+	if p.err != nil {
+		return nil, p.err
+	}
+	return func() { p.mu.Lock(); p.woken++; p.mu.Unlock() }, nil
 }
 
 type env struct {
@@ -47,7 +52,9 @@ func newEnv(t *testing.T, mutate ...func(*store.Config)) *env {
 	}
 	e := &env{st: memstore.New(cfg), push: &recordingPush{}}
 	hub := session.NewHub()
-	e.svc = &gateway.Service{Store: e.st, Acceptor: &gateway.Acceptor{Hub: hub, Push: e.push}, Clock: sched.NewFakeClock(time.Unix(1_800_000_000, 0))}
+	acc := &gateway.Acceptor{Hub: hub}
+	acc.SetPush(e.push)
+	e.svc = &gateway.Service{Store: e.st, Acceptor: acc, Clock: sched.NewFakeClock(time.Unix(1_800_000_000, 0))}
 	return e
 }
 
@@ -179,7 +186,8 @@ func TestPushPolicyIndependentOfWrite(t *testing.T) {
 		t.Fatalf("pushes %d", len(e.push.got))
 	}
 	d := e.push.got[0]
-	if len(d.Sessions) != 2 || !d.Offline[0] || !d.Offline[1] || d.Event.RoomSequence != 1 {
+	if len(d.Sessions) != 2 || d.Push.GetTitle() != "t" || d.Cause != "room" ||
+		!bytes.Equal(d.DeliveryID, gateway.DeliveryID([]byte{9}, []byte{1})) {
 		t.Fatalf("delivery %+v", d)
 	}
 	if e.inbox(t, []byte{1}) != 1 || e.inbox(t, []byte{2}) != 1 {
@@ -187,6 +195,11 @@ func TestPushPolicyIndependentOfWrite(t *testing.T) {
 	}
 	if r := e.post(t, event(2, nil, false), []byte{1}); r != gateway.ResultOK || len(e.push.got) != 1 {
 		t.Fatalf("silent event pushed: %v %d", r, len(e.push.got))
+	}
+	// A working policy's wake runs after commit.
+	e.push.err = nil
+	if r := e.post(t, event(3, nil, true), []byte{1}); r != gateway.ResultOK || e.push.woken != 1 {
+		t.Fatalf("wake after commit: %v %d", r, e.push.woken)
 	}
 }
 

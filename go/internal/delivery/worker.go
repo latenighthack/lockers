@@ -238,7 +238,7 @@ func (w *Worker) process(ctx context.Context, c store.Claim) error {
 				}
 			}
 			if len(local) > 0 {
-				if out, err = w.cfg.Acceptor.AcceptTx(tx, now, local, ev, encoded); err != nil {
+				if out, err = w.cfg.Acceptor.AcceptTx(ctx, tx, now, local, ev, encoded); err != nil {
 					return err
 				}
 				if out.Result != gateway.ResultOK {

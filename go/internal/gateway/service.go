@@ -93,7 +93,7 @@ func (s *Service) PostEvent(ctx context.Context, req *sessionv1.PostEventRequest
 	var out *Outcome
 	err = s.Store.InTx(ctx, func(tx store.Tx) error {
 		var err error
-		out, err = s.Acceptor.AcceptTx(tx, now, sessions, ev, encoded)
+		out, err = s.Acceptor.AcceptTx(ctx, tx, now, sessions, ev, encoded)
 		return err
 	})
 	if err != nil {
