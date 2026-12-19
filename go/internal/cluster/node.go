@@ -77,15 +77,15 @@ type Node struct {
 	started       bool
 	stopped       bool
 
-	kick        chan struct{}
-	needReload  atomic.Bool
-	needRenew   atomic.Bool
-	renewTimer  sched.Timer
-	blockTimer  sched.Timer
+	kick         chan struct{}
+	needReload   atomic.Bool
+	needRenew    atomic.Bool
+	renewTimer   sched.Timer
+	blockTimer   sched.Timer
 	blockTimerAt store.UnixMillis
-	unsubscribe func()
-	cancel      context.CancelFunc
-	done        chan struct{}
+	unsubscribe  func()
+	cancel       context.CancelFunc
+	done         chan struct{}
 
 	acquired, released, lost, renewals, renewFailures, reconciles atomic.Uint64
 }

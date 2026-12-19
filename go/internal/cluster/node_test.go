@@ -2,10 +2,10 @@ package cluster
 
 import (
 	"context"
-	"io"
-	"log/slog"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"sync"
 	"testing"
 	"time"
@@ -223,7 +223,7 @@ func TestStaleEpochWriteRejected(t *testing.T) {
 		return st.InTx(context.Background(), func(tx store.Tx) error {
 			_, err := tx.CommitBatch(store.CommitBatch{Room: room, Partition: f.Partition, Fence: f, Actor: store.SystemActor,
 				Writes: []store.LockerWrite{{Key: store.LockerKey{ID: []byte("x")}, ExpectedVersion: 0, Value: []byte("v")}},
-				Now: store.UnixMillis(time.Now().UnixMilli())})
+				Now:    store.UnixMillis(time.Now().UnixMilli())})
 			return err
 		})
 	}
@@ -314,9 +314,11 @@ func TestConfigValidation(t *testing.T) {
 		"no token":     func(c *Config) { c.PeerToken = "" },
 		"not in peers": func(c *Config) { c.NodeID = "z" },
 		"renew":        func(c *Config) { c.LeaseTTL, c.RenewInterval = time.Second, 600*time.Millisecond },
-		"takeover":     func(c *Config) { c.LeaseTTL, c.RenewInterval, c.TakeoverDeadline = time.Second, 100*time.Millisecond, time.Second },
-		"public":       func(c *Config) { c.PublicAddr = "http://u:p@h" },
-		"peer":         func(c *Config) { c.Peers = map[string]string{"a": "http://h:1"} },
+		"takeover": func(c *Config) {
+			c.LeaseTTL, c.RenewInterval, c.TakeoverDeadline = time.Second, 100*time.Millisecond, time.Second
+		},
+		"public": func(c *Config) { c.PublicAddr = "http://u:p@h" },
+		"peer":   func(c *Config) { c.Peers = map[string]string{"a": "http://h:1"} },
 	} {
 		cfg := base
 		mut(&cfg)

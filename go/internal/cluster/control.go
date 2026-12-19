@@ -44,7 +44,9 @@ func (m MapSpec) Clone() MapSpec {
 }
 
 // OverrideKey names a shard in MapSpec.Overrides.
-func OverrideKey(ks int64, shard int) string { return strconv.FormatInt(ks, 10) + "/" + strconv.Itoa(shard) }
+func OverrideKey(ks int64, shard int) string {
+	return strconv.FormatInt(ks, 10) + "/" + strconv.Itoa(shard)
+}
 
 // Counts returns the ring.ShardCounts of the spec.
 func (m MapSpec) Counts() (ring.ShardCounts, error) {
