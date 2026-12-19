@@ -4,6 +4,9 @@ import (
 	"net/http"
 	"time"
 
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/latenighthack/lockers/go/internal/push"
 )
 
@@ -145,6 +148,9 @@ type Config struct {
 	// PostgreSQL database (see ClusterConfig and docs/go/CLUSTER.md).
 	Cluster *ClusterConfig
 
+	// Telemetry enables OpenTelemetry tracing (off by default; see TelemetryConfig).
+	Telemetry TelemetryConfig
+
 	// MetricsHandler, when set, is served at /metrics on the public handler.
 	MetricsHandler http.Handler
 }
@@ -180,4 +186,26 @@ type PushConfig struct {
 	MaxPendingPerSession      int
 	// WorkerDisabled makes this node enqueue-only (PUSH_WORKER_ENABLED=false).
 	WorkerDisabled bool
+}
+
+// TelemetryConfig enables optional OpenTelemetry tracing. The zero value is
+// disabled: no wrapper is installed and no span is created.
+//
+// When TracerProvider is set the host extracts W3C trace context (traceparent
+// and tracestate, as Kotlin does, from headers and from a websocket upgrade's
+// query) on every RPC route of Handler and PrivilegedHandler, runs each RPC in
+// a SERVER span named "<service>/<method>", wraps every read-write storage
+// transaction (the commit path) in a "lockers.commit" child span, and records
+// delivery outcomes as "lockers.delivery" spans.
+//
+// Privacy: spans carry no peer labels, payloads or object capabilities and no
+// session, room, locker, write-request or delivery identifiers, hashed or
+// not. Attributes are limited to rpc.system, rpc.service, rpc.method,
+// rpc.grpc.status_code, lockers.transport, lockers.queue, lockers.outcome and
+// lockers.events (a count). Error messages are never recorded.
+type TelemetryConfig struct {
+	// TracerProvider turns tracing on. Use the application's SDK provider.
+	TracerProvider trace.TracerProvider
+	// Propagator extracts the remote parent; the default is W3C trace context.
+	Propagator propagation.TextMapPropagator
 }

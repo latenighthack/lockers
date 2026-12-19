@@ -9,6 +9,7 @@ import (
 	roomv1 "github.com/latenighthack/lockers/go/gen/room/v1"
 	sessionv1 "github.com/latenighthack/lockers/go/gen/session/v1"
 	"github.com/latenighthack/lockers/go/internal/room"
+	"github.com/latenighthack/lockers/go/internal/telemetry"
 )
 
 type clusterService struct {
@@ -18,7 +19,7 @@ type clusterService struct {
 
 // newRoomService builds the Room service from the host configuration. It
 // serves Capabilities at once and every other RPC once Open binds the store.
-func newRoomService(cfg Config, cl *clusterLayer) *room.Service {
+func newRoomService(cfg Config, cl *clusterLayer, tracing *telemetry.Tracing) *room.Service {
 	clock := cfg.Clock
 	rc := room.Config{
 		MaxLockerPayloadBytes: cfg.Limits.MaxLockerPayloadBytes,
@@ -32,6 +33,9 @@ func newRoomService(cfg Config, cl *clusterLayer) *room.Service {
 		RoomWritesPerSecond:   int(cfg.Limits.RoomWritesPerSecond),
 		RoomWriteBurst:        int(cfg.Limits.RoomWriteBurst),
 		Limits:                cfg.Limits.roomLimits(),
+	}
+	if tracing != nil {
+		rc.Span = tracing.Span
 	}
 	if cl != nil {
 		rc.AgentWorkLease = cl.agentLease

@@ -95,6 +95,12 @@ func run(listen, privListen string, storage lockers.StorageKind, dsn string, scr
 	if extraConfig != nil {
 		extraConfig(&cfg)
 	}
+	tp, stopTracing, err := tracingFromEnv(context.Background())
+	if err != nil {
+		return err
+	}
+	defer stopTracing()
+	cfg.Telemetry.TracerProvider = tp
 	stopMetrics, err := serveMetrics(metricsAddr, &cfg)
 	if err != nil {
 		return err

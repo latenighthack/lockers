@@ -76,6 +76,10 @@ type Config struct {
 	Wake func(partition string)
 	// Metrics (optional) receives room counters; see metrics.go.
 	Metrics Metrics
+	// Span (optional) starts a child span for one read-write transaction (the
+	// commit path); the returned func ends it with the transaction's error.
+	// Names are fixed operations, never identifiers.
+	Span func(ctx context.Context, op string) (context.Context, func(error))
 }
 
 // Service implements roomv1.RoomServer.
@@ -223,10 +227,15 @@ func (s *Service) view(ctx context.Context, fn func(store.ReadTx) error) error {
 }
 
 // inTx runs fn in a read-write transaction.
-func (s *Service) inTx(ctx context.Context, fn func(store.Tx) error) error {
+func (s *Service) inTx(ctx context.Context, fn func(store.Tx) error) (err error) {
 	st, err := s.store()
 	if err != nil {
 		return err
+	}
+	if s.cfg.Span != nil {
+		var end func(error)
+		ctx, end = s.cfg.Span(ctx, "lockers.commit")
+		defer func() { end(err) }()
 	}
 	err = st.InTx(ctx, fn)
 	s.observeOwnership(err)
