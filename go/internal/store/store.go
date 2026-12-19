@@ -226,6 +226,13 @@ type Tx interface {
 	DiscardParked(kind string, id WorkID, now UnixMillis) error
 
 	// ---- ownership and directory ----
+	// ClaimPartition takes a free or expired partition (a new epoch) or
+	// extends the caller's own live claim. Taking a new epoch voids every
+	// work lease on the partition in the same transaction: leased items
+	// return to pending with their token cleared (the attempt stays
+	// counted), so the new owner claims them at once instead of waiting
+	// out a prior owner's lease, and a deposed owner's late Complete,
+	// Retry, Renew or Advance fails with ErrLeaseLost.
 	ClaimPartition(partition, node, addr string, now UnixMillis, ttl int64) (Owner, error)
 	RenewPartitions(node string, now UnixMillis, ttl int64) ([]string, error)
 	ReleasePartition(partition, node string) error

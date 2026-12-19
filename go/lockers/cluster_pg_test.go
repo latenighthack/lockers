@@ -43,6 +43,11 @@ type clNode struct {
 func (n *clNode) node() *cluster.Node { return n.h.cluster.node.Load() }
 
 type clHarness struct {
+	// workLease overrides the delivery work lease (default 2s); exts adds
+	// extensions to every host (both set before the hosts start).
+	workLease time.Duration
+	exts      func(node string) []Extension
+
 	t     *testing.T
 	dsn   string
 	redis string
@@ -53,7 +58,16 @@ type clHarness struct {
 
 func newClHarness(t *testing.T, redisURL string, names ...string) *clHarness {
 	t.Helper()
-	c := &clHarness{t: t, dsn: pgtest.DSN(t), redis: redisURL, addrs: map[string]string{}, nodes: map[string]*clNode{}, order: names}
+	return newClHarnessWith(t, &clHarness{redis: redisURL}, names...)
+}
+
+// newClHarnessWith starts the hosts of c (its options pre-set).
+func newClHarnessWith(t *testing.T, c *clHarness, names ...string) *clHarness {
+	t.Helper()
+	c.t, c.dsn, c.addrs, c.nodes, c.order = t, pgtest.DSN(t), map[string]string{}, map[string]*clNode{}, names
+	if c.workLease == 0 {
+		c.workLease = 2 * time.Second
+	}
 	lns := map[string]net.Listener{}
 	for _, n := range names {
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -88,9 +102,16 @@ func (c *clHarness) start(name string, ln net.Listener) *clNode {
 	}
 	h, err := New(Config{Storage: StoragePostgres, DSN: c.dsn, PeerToken: "peer-secret", AdminToken: "admin",
 		Cluster: &ClusterConfig{NodeID: name, Peers: c.peers(), PublicAddr: name + ".public.test:443",
-			LeaseTTL: clTTL, RenewInterval: clRenew, WorkLease: 2 * time.Second, RoomShards: 8, SessionShards: 8, Redis: c.redis}})
+			LeaseTTL: clTTL, RenewInterval: clRenew, WorkLease: c.workLease, RoomShards: 8, SessionShards: 8, Redis: c.redis}})
 	if err != nil {
 		c.t.Fatal(err)
+	}
+	if c.exts != nil {
+		for _, e := range c.exts(name) {
+			if err := h.Register(e); err != nil {
+				c.t.Fatal(err)
+			}
+		}
 	}
 	if err := h.Open(context.Background()); err != nil {
 		c.t.Fatal(err)
@@ -138,8 +159,18 @@ func (c *clHarness) waitSettled(names ...string) {
 				owned[p] = true
 			}
 		}
-		return len(owned) == 8
+		return len(owned) == c.partitionCount()
 	})
+}
+
+// partitionCount is every owned partition: 8 room shards, the push shards,
+// the expiry partition and the extension shards.
+func (c *clHarness) partitionCount() int {
+	n := 8 + 1 + extShards
+	if p := c.any().h.pushSvc; p != nil {
+		n += len(p.Partitions())
+	}
+	return n
 }
 
 // any returns a running node.

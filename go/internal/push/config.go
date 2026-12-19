@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/latenighthack/lockers/go/internal/sched"
+	"github.com/latenighthack/lockers/go/internal/store"
 )
 
 // Config tunes the dispatcher. Zero values take the Kotlin defaults
@@ -38,6 +39,13 @@ type Config struct {
 	// Clock drives the push scheduler (sched.Worker timers) and due times.
 	Clock   sched.Clock
 	Metrics Metrics
+	// Fence (cluster) makes push partitions ownership-assigned: Start
+	// assigns nothing, the cluster Assigns/Releases each push partition on
+	// its single owner (Partitions lists them), and every claim carries the
+	// partition's fence so a deposed owner never claims a push. OnOwnerLost
+	// is told when a fenced claim was refused.
+	Fence       func(partition string) (store.Fence, bool)
+	OnOwnerLost func(partition string)
 	// Authorizer verifies session proofs on RegisterSession/UnregisterSession.
 	// The default verifies against the store's session keys.
 	Authorizer ProofAuthorizer

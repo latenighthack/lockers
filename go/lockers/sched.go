@@ -48,9 +48,15 @@ func (a schedClock) AfterFuncAt(due time.Time, f func()) sched.Timer {
 }
 
 func newScheduler(ctx context.Context, clock Clock, metrics Metrics) *scheduler {
+	return newSchedulerWith(ctx, clock, metrics, true, "host")
+}
+
+// newSchedulerWith builds a scheduler; autoAssign=false runs only partitions
+// that were Assign'ed (ownership-assigned partitions).
+func newSchedulerWith(ctx context.Context, clock Clock, metrics Metrics, autoAssign bool, name string) *scheduler {
 	s := &scheduler{clock: clock, subs: map[string]map[int]func(context.Context){}, due: map[string]time.Time{}}
-	s.w = sched.New(sched.Config{Clock: schedClock{clock}, Drainer: s, AutoAssign: true, Concurrency: 64, Budget: 1,
-		OnWake: sched.WakeCounter(metrics, "host")})
+	s.w = sched.New(sched.Config{Clock: schedClock{clock}, Drainer: s, AutoAssign: autoAssign, Concurrency: 64, Budget: 1,
+		OnWake: sched.WakeCounter(metrics, name)})
 	s.w.Start(ctx)
 	return s
 }

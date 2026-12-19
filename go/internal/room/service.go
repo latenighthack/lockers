@@ -56,6 +56,17 @@ type Config struct {
 	AgentTimeout     time.Duration
 	AgentMaxAttempts int
 	InlineWait       time.Duration
+	// AgentWorkLease is the work lease of a claimed agent journal item
+	// (default 30s, within [300ms, 30s]). A running execution renews it
+	// every AgentWorkLease/3, so it may be shorter than AgentTimeout; it
+	// bounds how long a crashed node's claim hides the item when no new
+	// owner voids it.
+	AgentWorkLease time.Duration
+	// PartitionFence (cluster) returns the ownership fence of an authority
+	// partition; agent claims carry it, and partitions run only when
+	// assigned. OnOwnerLost is told when a fenced claim was refused.
+	PartitionFence func(partition string) (store.Fence, bool)
+	OnOwnerLost    func(partition string)
 
 	// Now is the wall clock (default time.Now).
 	Now func() time.Time
@@ -110,6 +121,10 @@ func New(cfg Config) *Service {
 	if cfg.AgentTimeout <= 0 {
 		cfg.AgentTimeout = 30 * time.Second
 	}
+	if cfg.AgentWorkLease <= 0 || cfg.AgentWorkLease > 30*time.Second {
+		cfg.AgentWorkLease = 30 * time.Second
+	}
+	cfg.AgentWorkLease = max(cfg.AgentWorkLease, 300*time.Millisecond)
 	if cfg.AgentMaxAttempts <= 0 {
 		cfg.AgentMaxAttempts = 8
 	}

@@ -285,6 +285,17 @@ func (s *Store) attempt(ctx context.Context, fn func(store.Tx) error) (retry boo
 	return false, nil
 }
 
+// Notify commits an otherwise empty transaction that wakes partitions
+// (PostgreSQL: NOTIFY hints, so their owners anywhere in the cluster wake).
+func (s *Store) Notify(ctx context.Context, partitions ...string) error {
+	return s.InTx(ctx, func(t store.Tx) error {
+		for _, p := range partitions {
+			t.(*tx).WakePartition(p)
+		}
+		return nil
+	})
+}
+
 // View implements store.Store.
 func (s *Store) View(ctx context.Context, fn func(store.ReadTx) error) error {
 	if s.closed.Load() {
@@ -365,6 +376,18 @@ func (t *tx) QueryRowContext(ctx context.Context, query string, args ...any) *sq
 }
 
 func (t *tx) AfterCommit(f func()) { t.after = append(t.after, f) }
+
+// WakePartition marks partition as woken by this transaction: on commit the
+// dialect sends its hint in the transaction (PostgreSQL NOTIFY) and the
+// after-commit hook receives it, exactly like a partition that received
+// work. A rolled-back transaction wakes nothing.
+func (t *tx) WakePartition(partition string) {
+	if t.inOp {
+		t.opWakes = append(t.opWakes, partition)
+		return
+	}
+	t.wakes = append(t.wakes, partition)
+}
 
 func (t *tx) SQLDialect() string { return t.d.Name }
 

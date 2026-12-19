@@ -108,8 +108,14 @@ type Config struct {
 	// It is renewed every LeaseFor/3, so it must cover a call-slot wait plus
 	// one call: CallTimeout is capped at LeaseFor/3.
 	LeaseFor time.Duration
-	Metrics  session.Metrics
-	Logger   *slog.Logger
+	// Fence (cluster) returns the partition's ownership fence; claims carry
+	// it, so a deposed owner never claims (sched.WorkDrainer.Fence). With a
+	// Fence set, partitions run only when assigned (no auto-assign).
+	Fence func(partition string) (store.Fence, bool)
+	// OnOwnerLost is told when a fenced claim was refused.
+	OnOwnerLost func(partition string)
+	Metrics     session.Metrics
+	Logger      *slog.Logger
 }
 
 // Worker drains delivery work through sched: a sched.WorkDrainer claims due
@@ -164,9 +170,9 @@ func New(cfg Config) *Worker {
 	}
 	w.drainer = &sched.WorkDrainer{Store: cfg.Store, Clock: cfg.Clock, Kinds: []string{cfg.Kind}, Owner: cfg.Owner,
 		LeaseFor: cfg.LeaseFor, PerLane: perLane, MaxBytes: claimBytes, Handle: w.handle,
-		InFlight: cfg.InFlight, OnError: onError, Metrics: cfg.Metrics}
+		InFlight: cfg.InFlight, OnError: onError, Metrics: cfg.Metrics, Fence: cfg.Fence, OnOwnerLost: cfg.OnOwnerLost}
 	w.sched = sched.New(sched.Config{Clock: cfg.Clock, Drainer: w.drainer, Budget: w.budget, Concurrency: cfg.Concurrency,
-		AutoAssign: true, OnError: onError, OnWake: sched.WakeCounter(cfg.Metrics, "delivery")})
+		AutoAssign: cfg.Fence == nil, OnError: onError, OnWake: sched.WakeCounter(cfg.Metrics, "delivery")})
 	w.drainer.Waker = w.sched
 	return w
 }
@@ -201,6 +207,16 @@ func (w *Worker) Close() {
 func (w *Worker) DrainOnce(ctx context.Context, partition string) (bool, error) {
 	more, _, err := w.drainer.DrainWait(ctx, partition, w.budget)
 	return more, err
+}
+
+// Quiesce waits, bounded by ctx, until partition has no drain and no
+// delivering room in flight (graceful handoff, after Release). It waits on
+// channels closed by the last finishing drain and lane; nothing polls.
+func (w *Worker) Quiesce(ctx context.Context, partition string) error {
+	if err := w.sched.Quiesce(ctx, partition); err != nil {
+		return err
+	}
+	return w.drainer.WaitLanes(ctx, partition)
 }
 
 // InFlight reports the rooms of partition currently delivering

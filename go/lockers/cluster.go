@@ -15,7 +15,9 @@ import (
 	clusterv1 "github.com/latenighthack/lockers/go/gen/cluster/v1"
 	"github.com/latenighthack/lockers/go/internal/cluster"
 	"github.com/latenighthack/lockers/go/internal/gateway"
+	"github.com/latenighthack/lockers/go/internal/push"
 	"github.com/latenighthack/lockers/go/internal/room"
+	"github.com/latenighthack/lockers/go/internal/sched"
 	"github.com/latenighthack/lockers/go/internal/session"
 	"github.com/latenighthack/lockers/go/internal/store"
 	"github.com/latenighthack/lockers/go/internal/store/sqlstore"
@@ -42,12 +44,16 @@ type ClusterConfig struct {
 	TakeoverDeadline time.Duration
 	// DirectoryTTL is the session gateway claim expiry (default LeaseTTL).
 	DirectoryTTL time.Duration
-	// WorkLease is the delivery work lease (default and maximum 30s): an
-	// event claimed by a node that dies is redelivered by the partition's
-	// next owner once its lease expires, so a crash delays the rooms that
-	// were mid-delivery by up to WorkLease after takeover. Peer calls are
-	// bounded by WorkLease/3.
+	// WorkLease is the delivery work lease (default and maximum 30s). A new
+	// owner voids a prior owner's leases when it takes the partition (new
+	// fence epoch), so after a crash delivery resumes at takeover; the lease
+	// still bounds a claim that no takeover voids. Peer calls are bounded by
+	// WorkLease/3.
 	WorkLease time.Duration
+	// AgentWorkLease is the agent journal work lease (default 30s, within
+	// [300ms, 30s]). Running agent executions renew it every lease/3, and a
+	// takeover voids it like WorkLease.
+	AgentWorkLease time.Duration
 
 	// RoomShards / SessionShards seed the first published shard maps
 	// (defaults 64 / 64).
@@ -57,16 +63,19 @@ type ClusterConfig struct {
 	// Redis enables the optional Redis/Valkey session directory cache
 	// (redis:// URL). Empty (default) = PostgreSQL only.
 	Redis string
-	// RedisMaxStaleness caps cache entry lifetime (default 5s).
+	// RedisMaxStaleness caps cache entry lifetime (default 5s, at most
+	// DirectoryTTL): the bound on how long a cached route can outlive its
+	// last confirmation (--redis-max-staleness).
 	RedisMaxStaleness time.Duration
 }
 
 // clusterLayer holds the cluster runtime; the services see it through lazy
 // delegates because it exists only once storage is open.
 type clusterLayer struct {
-	cfg       cluster.Config
-	redis     cluster.RedisConfig
-	workLease time.Duration
+	cfg        cluster.Config
+	redis      cluster.RedisConfig
+	workLease  time.Duration
+	agentLease time.Duration
 
 	node  atomic.Pointer[cluster.Node]
 	reg   atomic.Pointer[cluster.Registry]
@@ -76,6 +85,9 @@ type clusterLayer struct {
 
 	// crashed (tests) makes stop release nothing, as a killed process.
 	crashed atomic.Bool
+	// remoteGate (tests) runs before every outbound gateway connection of
+	// delivery: a test stalls a node mid-delivery with it.
+	remoteGate atomic.Pointer[func(context.Context) error]
 }
 
 func newClusterLayer(cfg Config) (*clusterLayer, error) {
@@ -98,12 +110,32 @@ func newClusterLayer(cfg Config) (*clusterLayer, error) {
 	default:
 		l.workLease = c.WorkLease
 	}
-	if c.Redis != "" {
-		l.redis = cluster.RedisConfig{URL: c.Redis, MaxTTL: c.RedisMaxStaleness}
+	switch {
+	case c.AgentWorkLease == 0:
+		l.agentLease = 30 * time.Second
+	case c.AgentWorkLease < 300*time.Millisecond || c.AgentWorkLease > 30*time.Second:
+		return nil, errors.New("lockers: cluster agent work lease must be within [300ms, 30s]")
+	default:
+		l.agentLease = c.AgentWorkLease
 	}
 	// Validate now (boot-fail on a bad roster, token or deadlines).
-	if _, err := cluster.New(l.cfg, nil, nil); err != nil {
+	n, err := cluster.New(l.cfg, nil, nil)
+	if err != nil {
 		return nil, fmt.Errorf("lockers: %w", err)
+	}
+	eff := n.Config()
+	if c.RedisMaxStaleness < 0 || c.RedisMaxStaleness > eff.DirectoryTTL {
+		return nil, fmt.Errorf("lockers: redis max staleness %v must be within (0, directory TTL %v]", c.RedisMaxStaleness, eff.DirectoryTTL)
+	}
+	if c.Redis != "" {
+		staleness := c.RedisMaxStaleness
+		if staleness == 0 {
+			staleness = min(5*time.Second, eff.DirectoryTTL)
+		}
+		l.redis = cluster.RedisConfig{URL: c.Redis, MaxTTL: staleness}
+	}
+	for _, w := range eff.Warnings() {
+		slog.Default().Warn("cluster configuration", "warning", w)
 	}
 	return l, nil
 }
@@ -133,30 +165,42 @@ func (l *clusterLayer) open(ctx context.Context, st *sqlstore.Store, dsn string)
 	return nil
 }
 
-// start installs the worker hooks and joins.
+// start registers the owned non-room partitions, installs the worker hooks
+// and joins.
 func (l *clusterLayer) start(ctx context.Context, h *Host) error {
 	node := l.node.Load()
 	reg := l.reg.Load()
+	// One owner each, cluster-wide: push shards, retention expiry and the
+	// extension (HostDeps.Owned) shards.
+	if h.pushSvc != nil {
+		node.AddPartitions(h.pushSvc.Partitions()...)
+	}
+	node.AddPartitions(sched.ExpiryPartition)
+	node.AddPartitions(extPartitions()...)
 	node.SetHooks(cluster.Hooks{
-		Assign: func(ps ...string) {
-			if w := h.session.worker; w != nil {
-				w.Sched().Assign(ps...)
-			}
-			h.room.AssignAgentPartitions(ps...)
-		},
-		Release: func(ps ...string) {
-			if w := h.session.worker; w != nil {
-				w.Sched().Release(ps...)
-			}
-			h.room.ReleaseAgentPartitions(ps...)
-		},
+		Assign:  func(ps ...string) { l.route(h, ps, true) },
+		Release: func(ps ...string) { l.route(h, ps, false) },
 		Quiesce: func(ctx context.Context, p string) {
-			w := h.session.worker
-			for w != nil && w.InFlight(p) > 0 && ctx.Err() == nil {
-				select { // bounded handoff wait, not discovery
-				case <-ctx.Done():
-				case <-time.After(5 * time.Millisecond):
+			// Event-driven: each wait is a channel closed when the last
+			// in-flight drain, lane or send of p returns, bounded by ctx.
+			switch {
+			case push.IsPartition(p):
+				if h.pushSvc != nil {
+					_ = h.pushSvc.Quiesce(ctx, p)
 				}
+			case p == sched.ExpiryPartition:
+				if h.expiry != nil {
+					_ = h.expiry.w.Quiesce(ctx, p)
+				}
+			case isExtPartition(p):
+				if h.owned != nil {
+					h.owned.quiesce(ctx, p)
+				}
+			default:
+				if w := h.session.worker; w != nil {
+					_ = w.Quiesce(ctx, p)
+				}
+				h.room.QuiesceAgentPartition(ctx, p)
 			}
 		},
 		Tick: func(ctx context.Context, _ time.Time) {
@@ -166,6 +210,79 @@ func (l *clusterLayer) start(ctx context.Context, h *Host) error {
 		},
 	})
 	return node.Start(ctx)
+}
+
+// route hands acquired (assign) or lost partitions to the worker that runs
+// them: room authority partitions to delivery and agents, push shards to the
+// push worker, the expiry partition to the expiry runner, ext shards to the
+// owned extension scheduler.
+func (l *clusterLayer) route(h *Host, ps []string, assign bool) {
+	var rooms, pushes, exts []string
+	expiry := false
+	for _, p := range ps {
+		switch {
+		case push.IsPartition(p):
+			pushes = append(pushes, p)
+		case p == sched.ExpiryPartition:
+			expiry = true
+		case isExtPartition(p):
+			exts = append(exts, p)
+		default:
+			rooms = append(rooms, p)
+		}
+	}
+	if len(rooms) > 0 {
+		if w := h.session.worker; w != nil {
+			if assign {
+				w.Sched().Assign(rooms...)
+			} else {
+				w.Sched().Release(rooms...)
+			}
+		}
+		if assign {
+			h.room.AssignAgentPartitions(rooms...)
+		} else {
+			h.room.ReleaseAgentPartitions(rooms...)
+		}
+	}
+	if len(pushes) > 0 && h.pushSvc != nil {
+		if assign {
+			h.pushSvc.Assign(pushes...)
+		} else {
+			h.pushSvc.Release(pushes...)
+		}
+	}
+	if expiry && h.expiry != nil {
+		if assign {
+			h.expiry.assign()
+		} else {
+			h.expiry.release()
+		}
+	}
+	if len(exts) > 0 && h.owned != nil {
+		if assign {
+			h.owned.assign(exts...)
+		} else {
+			h.owned.release(exts...)
+		}
+	}
+}
+
+// fence is the ownership fence of a partition this node holds (work claims
+// carry it); ok=false when it does not hold it.
+func (l *clusterLayer) fence(p string) (store.Fence, bool) {
+	n := l.node.Load()
+	if n == nil {
+		return store.Fence{}, false
+	}
+	return n.Fence(p)
+}
+
+// verify re-checks a partition whose fenced claim the store refused.
+func (l *clusterLayer) verify(p string) {
+	if n := l.node.Load(); n != nil {
+		n.Verify(p)
+	}
 }
 
 func (l *clusterLayer) stop(ctx context.Context) {
@@ -273,6 +390,11 @@ func (r lazyRegistry) RemoteSessions(ctx context.Context, ids []store.SessionID)
 type lazyRemote struct{ l *clusterLayer }
 
 func (r lazyRemote) Connect(ctx context.Context, node, addr string) (gateway.Client, error) {
+	if g := r.l.remoteGate.Load(); g != nil {
+		if err := (*g)(ctx); err != nil {
+			return nil, err
+		}
+	}
 	p := r.l.pool.Load()
 	if p == nil {
 		return nil, errClusterNotOpen

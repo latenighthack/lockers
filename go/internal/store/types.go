@@ -482,6 +482,11 @@ type ClaimRequest struct {
 	MaxLanes  int   // 1..64
 	PerLane   int   // 1..64
 	MaxBytes  int64 // payload byte budget across the claim; 0 = 16 MiB
+	// Fence (optional; Epoch 0 = unfenced) makes the claim conditional on
+	// the caller still holding the partition at that epoch, checked in the
+	// claim transaction like a commit fence (NOT_OWNER / EPOCH_STALE). A
+	// deposed owner therefore never claims work its successor recovered.
+	Fence Fence
 }
 
 // ResolveRequest bounds recipient expansion for one delivery claim.

@@ -33,7 +33,9 @@ func main() {
 	renew := flag.Duration("renew-interval", 0, "cluster: liveness renewal cadence (default min(3s, lease-ttl/4))")
 	takeover := flag.Duration("takeover-deadline", 0, "cluster: bound on a dead peer's unowned window (default lease-ttl + 2*renew-interval)")
 	dirTTL := flag.Duration("directory-ttl", 0, "cluster: session gateway claim TTL (default lease-ttl)")
-	workLease := flag.Duration("work-lease", 0, "cluster: delivery work lease; bounds redelivery of a dead node's in-flight events after takeover (default 30s)")
+	workLease := flag.Duration("work-lease", 0, "cluster: delivery work lease, voided by a takeover; bounds redelivery of a claim no takeover voids (default 30s)")
+	agentLease := flag.Duration("agent-work-lease", 0, "cluster: agent journal work lease, renewed while an agent runs and voided by a takeover (default 30s, within [300ms, 30s])")
+	redisStale := flag.Duration("redis-max-staleness", 0, "cluster: cap on how long a Redis directory cache entry outlives its last confirmation (default min(5s, directory-ttl))")
 	roomShards := flag.Int("room-shards", 0, "cluster: room shards when seeding the first shard map (default 64)")
 	sessionShards := flag.Int("session-shards", 0, "cluster: session shards when seeding the first shard map (default 64)")
 	metricsListen := flag.String("metrics-listen", "", "Prometheus /metrics listen address (disabled when empty)")
@@ -45,6 +47,7 @@ func main() {
 	if *peers != "" || *nodeID != "" {
 		cl = &lockers.ClusterConfig{NodeID: *nodeID, Peers: *peers, PublicAddr: *publicAddr, Redis: *redisURL,
 			LeaseTTL: *leaseTTL, RenewInterval: *renew, TakeoverDeadline: *takeover, DirectoryTTL: *dirTTL, WorkLease: *workLease,
+			AgentWorkLease: *agentLease, RedisMaxStaleness: *redisStale,
 			RoomShards: *roomShards, SessionShards: *sessionShards}
 		if *privListen == "" {
 			log.Fatalf("lockersd: cluster mode needs --privileged-listen (peer RPC)")

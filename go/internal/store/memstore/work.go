@@ -137,6 +137,14 @@ func (t *tx) ClaimDue(req store.ClaimRequest) ([]store.Claim, error) {
 			int64(req.Now) > math.MaxInt64-req.LeaseFor {
 			return store.Invalid("claim bounds")
 		}
+		if req.Fence.Epoch != 0 {
+			if req.Fence.Partition != req.Partition {
+				return store.Invalid("claim fence partition")
+			}
+			if err := t.checkFence(req.Fence, req.Now); err != nil {
+				return err
+			}
+		}
 		budget := req.MaxBytes
 		if budget == 0 {
 			budget = 16 << 20
@@ -478,10 +486,12 @@ func (t *tx) ClaimPartition(partition, node, addr string, now store.UnixMillis, 
 				return store.Quota("partition claims")
 			}
 			cur = store.Owner{Partition: partition, Node: node, Addr: addr, Epoch: 1, ExpiresAt: expires}
+			t.voidLeases(partition)
 		case cur.Node == node && cur.ExpiresAt > now:
 			cur.Addr, cur.ExpiresAt = addr, expires
 		case cur.ExpiresAt <= now:
 			cur = store.Owner{Partition: partition, Node: node, Addr: addr, Epoch: cur.Epoch + 1, ExpiresAt: expires}
+			t.voidLeases(partition)
 		default:
 			out = cur
 			return nil
@@ -491,6 +501,18 @@ func (t *tx) ClaimPartition(partition, node, addr string, now store.UnixMillis, 
 		return nil
 	})
 	return out, err
+}
+
+// voidLeases returns every leased item of partition to pending with its
+// token cleared (a new epoch was taken); the attempt stays counted.
+func (t *tx) voidLeases(partition string) {
+	for k, w := range t.st.work {
+		if w.Partition == partition && w.State == store.WorkLeased {
+			w.State = store.WorkPending
+			w.LeaseOwner, w.LeaseToken, w.LeaseUntil = "", "", 0
+			t.st.work[k] = w
+		}
+	}
 }
 
 func (t *tx) RenewPartitions(node string, now store.UnixMillis, ttl int64) ([]string, error) {

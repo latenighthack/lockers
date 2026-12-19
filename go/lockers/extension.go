@@ -62,6 +62,19 @@ type HostDeps struct {
 	// Domain is the full domain surface (the same value as Lockers):
 	// client- and server-authority writes and locker reads.
 	Domain *Domain
+	// Owned is a WorkScheduler whose partitions each have exactly one owner
+	// node cluster-wide (docs/go/CLUSTER.md, "Extension contract"):
+	//   - Subscribe(p, fn) runs fn only on p's owner.
+	//   - When a node acquires p (startup or takeover) it runs fn once as
+	//     recovery: fn must re-read its durable state and re-arm deadlines.
+	//   - Schedule, Wake and WakeAfterCommit on a non-owner never run fn
+	//     locally: they send an opaque NOTIFY hint that wakes the owner (in
+	//     the transaction for WakeAfterCommit on PostgreSQL), whose fn then
+	//     re-reads durable state. A deadline therefore has to be durable.
+	//   - Losing ownership cancels p's timers on the old node.
+	// On a standalone (SQLite, memory or single-node PostgreSQL) host it is
+	// the same scheduler as Wake.
+	Owned WorkScheduler
 }
 
 // DB is the host database.

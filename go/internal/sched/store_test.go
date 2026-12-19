@@ -323,3 +323,72 @@ func TestPerRoomOrderAndFairness(t *testing.T) {
 		t.Fatal("timer left armed")
 	}
 }
+
+// WaitLanes (graceful handoff) returns when the partition's last
+// asynchronous lane finishes; a fenced drain claims nothing on a partition
+// the node does not hold and reports a refused fence as ownership loss.
+func TestWaitLanesAndFencedClaims(t *testing.T) {
+	ctx := context.Background()
+	cfg := store.DefaultConfig()
+	st := memstore.New(cfg)
+	c := NewFakeClock(t0)
+	if err := st.InTx(ctx, func(tx store.Tx) error {
+		_, err := tx.ClaimPartition("p", "A", "a:1", toMillis(c.Now()), 60_000)
+		if err != nil {
+			return err
+		}
+		_, err = tx.EnqueueWork(store.WorkSpec{Kind: "job", ID: store.WorkID("x"), Partition: "p", Payload: []byte("x"), NotBefore: toMillis(c.Now())}, toMillis(c.Now()))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	var fence atomic.Pointer[store.Fence]
+	fence.Store(&store.Fence{Partition: "p", Node: "A", Epoch: 1})
+	var lost atomic.Int32
+	d := &WorkDrainer{Store: st, Clock: c, Kinds: []string{"job"}, Owner: "A", InFlight: 1, Waker: nopWaker{},
+		Fence: func(p string) (store.Fence, bool) {
+			f := fence.Load()
+			return *f, f.Epoch != 0
+		},
+		OnOwnerLost: func(string) { lost.Add(1) },
+		Handle: func(ctx context.Context, cl store.Claim) Outcome {
+			<-release
+			return Outcome{Action: Complete}
+		}}
+	if err := d.WaitLanes(ctx, "p"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := d.Drain(ctx, "p", 8); err != nil {
+		t.Fatal(err)
+	}
+	if d.InFlightLanes("p") != 1 {
+		t.Fatal("lane not in flight")
+	}
+	done := make(chan error, 1)
+	go func() { done <- d.WaitLanes(ctx, "p") }()
+	select {
+	case <-done:
+		t.Fatal("WaitLanes returned with a lane in flight")
+	case <-time.After(20 * time.Millisecond):
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	d.Wait()
+	// Not held: no claim, no query.
+	fence.Store(&store.Fence{})
+	if more, next, err := d.Drain(ctx, "p", 8); more || next != nil || err != nil {
+		t.Fatalf("unheld drain: %v %v %v", more, next, err)
+	}
+	// A stale fence: refused, reported, not an error (no backoff).
+	fence.Store(&store.Fence{Partition: "p", Node: "A", Epoch: 7})
+	if _, _, err := d.Drain(ctx, "p", 8); err != nil || lost.Load() != 1 {
+		t.Fatalf("stale fence: err %v lost %d", err, lost.Load())
+	}
+}
+
+type nopWaker struct{}
+
+func (nopWaker) Wake(string) {}

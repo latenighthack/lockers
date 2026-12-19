@@ -551,6 +551,59 @@ var fenceTests = []test{
 			return tx.ReplaceWriteOutcome(room, op("o"), fenceB, []byte("x"), 20_002)
 		}), store.ErrEpochStale)
 	}},
+	{"takeover voids prior work leases and fences claims", func(t *testing.T, open Opener) {
+		x := newH(t, open)
+		var a, b store.Owner
+		x.must(func(tx store.Tx) error {
+			var err error
+			a, err = tx.ClaimPartition("p", "A", "a:1", 0, 100)
+			return err
+		})
+		x.events(room, 1, "e1", "e2", "e3")
+		x.events(store.RoomID("room-void-2"), 1, "f1")
+		fenceA := store.Fence{Partition: "p", Node: "A", Epoch: a.Epoch}
+		req := claimReq("p", 2)
+		req.Owner, req.Fence, req.PerLane, req.LeaseFor = "A", fenceA, 2, 30_000
+		c := x.claim(req)
+		sameStrings(t, "A claims lane prefixes", ids(c), "e1", "e2", "f1")
+		// A owner renewing its own live claim keeps its leases.
+		x.must(func(tx store.Tx) error { _, err := tx.ClaimPartition("p", "A", "a:1", 50, 100); return err })
+		equal(t, "self renew keeps lease", x.work(store.KindDelivery, []byte("e1")).State, store.WorkLeased)
+		// A dies; B takes the expired partition: A's leases are void now,
+		// not when their 30s lease would expire.
+		x.must(func(tx store.Tx) error {
+			var err error
+			b, err = tx.ClaimPartition("p", "B", "b:1", 200, 100)
+			return err
+		})
+		equal(t, "new epoch", b.Epoch, a.Epoch+1)
+		for _, id := range []string{"e1", "e2", "f1"} {
+			w := x.work(store.KindDelivery, []byte(id))
+			equal(t, id+" pending", w.State, store.WorkPending)
+			equal(t, id+" token cleared", w.LeaseToken, "")
+			equal(t, id+" attempt kept", w.Attempts, int32(1))
+		}
+		// A's late settles cannot clobber B's recovery.
+		wantErr(t, x.tx(func(tx store.Tx) error { return tx.CompleteWork(c[0], 201) }), store.ErrLeaseLost)
+		wantErr(t, x.tx(func(tx store.Tx) error { return tx.RetryWork(c[2], 10_000, "late") }), store.ErrLeaseLost)
+		wantErr(t, x.tx(func(tx store.Tx) error { return tx.RenewWork(c[1], 201, 1000) }), store.ErrLeaseLost)
+		// A's fenced claim is refused; B claims immediately.
+		req.Now = 201
+		wantErr(t, x.tx(func(tx store.Tx) error { _, err := tx.ClaimDue(req); return err }), store.ErrNotOwner)
+		reqB := claimReq("p", 201)
+		reqB.Owner, reqB.Fence, reqB.PerLane = "B", store.Fence{Partition: "p", Node: "B", Epoch: b.Epoch}, 8
+		cb := x.claim(reqB)
+		sameStrings(t, "B claims at takeover, in order", ids(cb), "e1", "e2", "e3", "f1")
+		equal(t, "second attempt", cb[0].Item.Attempts, int32(2))
+		// A stale epoch of the same node is refused too.
+		stale := reqB
+		stale.Fence.Epoch = a.Epoch
+		wantErr(t, x.tx(func(tx store.Tx) error { _, err := tx.ClaimDue(stale); return err }), store.ErrEpochStale)
+		// The fence must name the claimed partition.
+		wrong := reqB
+		wrong.Partition = "q"
+		wantErr(t, x.tx(func(tx store.Tx) error { _, err := tx.ClaimDue(wrong); return err }), store.ErrInvalid)
+	}},
 	{"concurrent partition claims elect one owner per epoch", func(t *testing.T, open Opener) {
 		x := newH(t, open)
 		var wg sync.WaitGroup
