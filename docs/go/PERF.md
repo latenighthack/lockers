@@ -8,8 +8,8 @@ Both servers ran against the same ephemeral Postgres cluster (separate databases
 
 | | |
 |---|---|
-| Date | 2026-12-19T21:46:27Z |
-| Commit | c932a67+dirty (worktree-agent-a6ab82f7cdb24f0b6) |
+| Date | 2026-12-19T22:18:00Z |
+| Commit | f4f3e00+dirty (go/perf-gaps) |
 | Kotlin reference baseline | b7c2f38 (go/BASELINE.md) |
 | Machine | Apple M4 Max, 16 logical CPUs, 64 GiB RAM, macOS 26.5.2 |
 | Go | go version go1.26.1 darwin/arm64 |
@@ -18,21 +18,53 @@ Both servers ran against the same ephemeral Postgres cluster (separate databases
 | Kotlin storage | Postgres via ktstore (LOCKERS_DB_URL, LOCKERS_ROOM_OWNERSHIP default local) |
 | Go storage | Postgres via lockersd --storage postgres --scratch-db |
 | Quick mode | no |
-| Driver flags | --workloads fanout,catchup,batch,snapshot,idle  |
+| Driver flags | --workloads fanout,catchup,batch,snapshot,getall,idle  |
+| Load average (1/5/15 min) at start / end | 7.16 6.39 6.43 / 7.00 7.22 6.84 (other processes on the machine compete with the run) |
 
 ## Headline
 
 | Workload / series | p50 Kotlin | p50 Go | p95 Kotlin | p95 Go | p99 Kotlin | p99 Go | SQL calls Kotlin | SQL calls Go |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| fan-out write RPC | 2.10 ms | 1.96 ms | 3.23 ms | 2.40 ms | 6.01 ms | 6.84 ms | 309362 | 190404 |
-| fan-out delivery (write → subscriber) | 7.39 ms | 4.45 ms | 10.51 ms | 5.33 ms | 30.47 ms | 14.79 ms | 309362 | 190404 |
-| 64-item batch write RPC | 13.06 ms | 8.14 ms | 19.43 ms | 12.54 ms | 23.45 ms | 13.08 ms | 325863 | 228916 |
-| batch delivery | 1648 ms | 458.3 ms | 11472 ms | 16270 ms | 28716 ms | 28653 ms | 325863 | 228916 |
-| catch-up: reconnect → all events replayed | 3927 ms | 201.2 ms | 3981 ms | 213.2 ms | 3981 ms | 216.3 ms | 123000 | 2046 |
-| snapshot page (SubscribeAndSnapshot) | 1.23 ms | 0.640 ms | 2.43 ms | 0.859 ms | 387.6 ms | 10.11 ms | 31302 | 2465 |
-| snapshot, whole room | 426.2 ms | 57.47 ms | 505.8 ms | 81.31 ms | 505.8 ms | 81.31 ms | 31302 | 2465 |
+| fan-out write RPC | 1.97 ms | 1.98 ms | 2.37 ms | 2.29 ms | 4.69 ms | 2.51 ms | 308715 | 178496 |
+| fan-out delivery (write → subscriber) | 6.98 ms | 4.18 ms | 8.39 ms | 4.96 ms | 12.97 ms | 5.57 ms | 308715 | 178496 |
+| 64-item batch write RPC | 13.08 ms | 6.59 ms | 17.91 ms | 11.53 ms | 18.78 ms | 13.08 ms | 326794 | 31765 |
+| batch delivery (intended start → subscriber) | 2035 ms | 420.0 ms | 11468 ms | 16208 ms | 26296 ms | 29488 ms | 326794 | 31765 |
+| batch delivery after the write committed | 166.8 ms | 27.15 ms | 339.3 ms | 33.96 ms | 721.6 ms | 42.25 ms | 326794 | 31765 |
+| catch-up: reconnect → all events replayed | 4111 ms | 65.49 ms | 4151 ms | 68.25 ms | 4154 ms | 72.81 ms | 122998 | 2063 |
+| snapshot page (SubscribeAndSnapshot) | 1.26 ms | 0.651 ms | 2.52 ms | 1.35 ms | 376.5 ms | 9.19 ms | 32501 | 1904 |
+| snapshot, whole room | 407.7 ms | 44.09 ms | 536.8 ms | 85.84 ms | 536.8 ms | 85.84 ms | 32501 | 1904 |
 
 SQL calls cover the whole measured phase of the workload (see each section for its size), so compare them within a row, not across rows.
+
+## Go before and after
+
+Go before: lockersd built from main at 272dfdd (L5), run Go-only on the same machine about 20 minutes before this run, with this run's driver (load average at its start / end: 5.30 5.87 6.32 / 9.07 6.61 6.51 ). Go after: this run.
+
+| Workload | Metric | Kotlin | Go before | Go after | after / before |
+|---|---|---:|---:|---:|---:|
+| catchup | Queue phase (writes + delivery into offline inboxes) | 19.18 s | 7.24 s | 7.24 s | 1.00× |
+| catchup |   of which waiting for delivery to settle (floor 1.5 s) | 14.13 s | 2.03 s | 2.04 s | 1.01× |
+| catchup | Queue-phase SQL calls | 247020 | 88970 | 59313 | 0.67× |
+| catchup | Replay complete p95 | 4151 ms | 79.82 ms | 68.25 ms | 0.86× |
+| batch | Delivery after the write committed p50 | 166.8 ms | 52.17 ms | 27.15 ms | 0.52× |
+| batch | Delivery after the write committed p95 | 339.3 ms | 105.9 ms | 33.96 ms | 0.32× |
+| batch | Delivery after the write committed p99 | 721.6 ms | 194.3 ms | 42.25 ms | 0.22× |
+| batch | Delivery from intended start p95 (incl. admission retries) | 11468 ms | 14245 ms | 16208 ms | 1.14× |
+| batch | Batch RPC p95 | 17.91 ms | 155.7 ms | 11.53 ms | 0.07× |
+| batch | SQL calls | 326794 | 228701 | 31765 | 0.14× |
+| batch | SQL calls per item | 63.83 | 44.67 | 6.20 | 0.14× |
+| batch | Server CPU | 51.07 s | 7.31 s | 2.54 s | 0.35× |
+| fanout | Delivery p95 | 8.39 ms | 5.28 ms | 4.96 ms | 0.94× |
+| fanout | Delivery p99 | 12.97 ms | 7.95 ms | 5.57 ms | 0.70× |
+| fanout | Write RPC p99 | 4.69 ms | 2.95 ms | 2.51 ms | 0.85× |
+| fanout | SQL calls per delivered event | 41.16 | 25.40 | 23.80 | 0.94× |
+| fanout | Server CPU | 42.55 s | 6.62 s | 6.27 s | 0.95× |
+| fanout_heavy | Delivery p95 | 18521 ms | 3719 ms | 3707 ms | 1.00× |
+| fanout_heavy | Delivered / expected events | 0.672 | 1.00 | 1.00 | 1.00× |
+| fanout_heavy | SQL calls per delivered event | 32.11 | 17.65 | 16.30 | 0.92× |
+| snapshot | Whole-room p95 | 536.8 ms | 54.66 ms | 85.84 ms | 1.57× |
+| idle | Second window: SQL calls (expiry pruning) | 11.00 | 0.000 | 0.000 | n/a |
+| idle | Second window: SQL rows | 8.00 | 0.000 | 0.000 | n/a |
 
 ## (a) Fan-out: N sessions, M rooms, write rate R, F subscribers per room
 
@@ -42,13 +74,13 @@ Parameters: `{"duration_s":15,"fanout":5,"payload_bytes":256,"rooms":20,"session
 
 | Metric | Kotlin | Go | Go / Kotlin |
 |---|---:|---:|---:|
-| Write RPC p50 | 2.10 ms | 1.96 ms | 0.93× |
-| Write RPC p95 | 3.23 ms | 2.40 ms | 0.74× |
-| Write RPC p99 | 6.01 ms | 6.84 ms | 1.14× |
-| Delivery p50 | 7.39 ms | 4.45 ms | 0.60× |
-| Delivery p95 | 10.51 ms | 5.33 ms | 0.51× |
-| Delivery p99 | 30.47 ms | 14.79 ms | 0.49× |
-| Delivery max | 62.13 ms | 85.38 ms | 1.37× |
+| Write RPC p50 | 1.97 ms | 1.98 ms | 1.00× |
+| Write RPC p95 | 2.37 ms | 2.29 ms | 0.97× |
+| Write RPC p99 | 4.69 ms | 2.51 ms | 0.54× |
+| Delivery p50 | 6.98 ms | 4.18 ms | 0.60× |
+| Delivery p95 | 8.39 ms | 4.96 ms | 0.59× |
+| Delivery p99 | 12.97 ms | 5.57 ms | 0.43× |
+| Delivery max | 46.00 ms | 24.97 ms | 0.54× |
 | Writes/s achieved | 100.0 | 100.0 | 1.00× |
 | Events delivered/s | 498.6 | 498.6 | 1.00× |
 | Delivered / expected events | 1.00 | 1.00 | 1.00× |
@@ -56,24 +88,24 @@ Parameters: `{"duration_s":15,"fanout":5,"payload_bytes":256,"rooms":20,"session
 | Write retries (rate limited) | 0.000 | 0.000 | n/a |
 | Downstream bytes per fan-out event | 354.0 B | 354.0 B | 1.00× |
 | Unary bytes per write (req+resp) | 372.0 B | 372.0 B | 1.00× |
-| SQL calls (total) | 309362 | 190404 | 0.62× |
-| SQL calls excl. BEGIN/COMMIT/SET/LISTEN | 271007 | 130456 | 0.48× |
-| SQL rows | 269866 | 136482 | 0.51× |
-| SQL calls per write | 206.2 | 126.9 | 0.62× |
-| SQL calls per delivered event | 41.25 | 25.39 | 0.62× |
-| SQL rows per write | 179.9 | 90.99 | 0.51× |
-| Server CPU seconds (user+sys) | 44.61 s | 6.75 s | 0.15× |
-| Server RSS at end | 532.7 MB | 40.02 MB | 0.08× |
+| SQL calls (total) | 308715 | 178496 | 0.58× |
+| SQL calls excl. BEGIN/COMMIT/SET/LISTEN | 270419 | 118498 | 0.44× |
+| SQL rows | 269018 | 136499 | 0.51× |
+| SQL calls per write | 205.8 | 119.0 | 0.58× |
+| SQL calls per delivered event | 41.16 | 23.80 | 0.58× |
+| SQL rows per write | 179.3 | 91.00 | 0.51× |
+| Server CPU seconds (user+sys) | 42.55 s | 6.27 s | 0.15× |
+| Server RSS at end | 671.8 MB | 40.42 MB | 0.06× |
 | Measured wall time | 15.04 s | 15.04 s | 1.00× |
 
 <details><summary>Kotlin: most frequent statements</summary>
 
 | Calls | Rows | Statement |
 |---:|---:|---|
-| 38355 | 0 | `BEGIN` |
+| 38296 | 0 | `BEGIN` |
 | 37500 | 22500 | `SELECT __value, replay FROM inbox WHERE sessionIdtoByteArray = $1 AND eventIdtoByteArray = $2` |
 | 34500 | 34500 | `SELECT __value, scope FROM inbox_byte_ledger_v2 WHERE scope = $1` |
-| 27190 | 27190 | `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))` |
+| 27056 | 27056 | `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))` |
 | 24000 | 24000 | `INSERT INTO inbox_byte_ledger_v2 (__value,scope) VALUES ($1,$2) ON CONFLICT (scope) DO UPDATE SET __value = EX…` |
 | 13500 | 12000 | `SELECT __value, counter FROM capacity_counters_v1 WHERE counter = $1` |
 
@@ -83,12 +115,12 @@ Parameters: `{"duration_s":15,"fanout":5,"payload_bytes":256,"rooms":20,"session
 
 | Calls | Rows | Statement |
 |---:|---:|---|
-| 24000 | 24000 | `INSERT INTO capacity (family, stripe, value) VALUES ($1, $2, $3) ON CONFLICT (family, stripe) DO UPDATE SET va…` |
-| 16478 | 0 | `begin isolation level read committed` |
-| 16478 | 0 | `commit` |
-| 13496 | 0 | `RELEASE SAVEPOINT lockers_op` |
-| 13496 | 0 | `SAVEPOINT lockers_op` |
-| 7500 | 7500 | `INSERT INTO inbox_ledger (session_id, events, bytes, receipts) VALUES ($1, $2, $3, $4) ON CONFLICT (session_id…` |
+| 19500 | 19500 | `INSERT INTO capacity (family, stripe, value) VALUES ($1, $2, $3) ON CONFLICT (family, stripe) DO UPDATE SET va…` |
+| 16499 | 0 | `commit` |
+| 16499 | 0 | `begin isolation level read committed` |
+| 13500 | 0 | `SAVEPOINT lockers_op` |
+| 13500 | 0 | `RELEASE SAVEPOINT lockers_op` |
+| 7500 | 7500 | `UPDATE inbox_ledger SET events = events - $1, bytes = bytes - $2 WHERE session_id = $3` |
 
 </details>
 
@@ -100,40 +132,40 @@ Parameters: `{"duration_s":10,"fanout":10,"payload_bytes":256,"rooms":20,"sessio
 
 | Metric | Kotlin | Go | Go / Kotlin |
 |---|---:|---:|---:|
-| Write RPC p50 | 10.66 ms | 1.43 ms | 0.13× |
-| Write RPC p95 | 3123 ms | 3704 ms | 1.19× |
-| Write RPC p99 | 4915 ms | 5110 ms | 1.04× |
-| Delivery p50 | 2408 ms | 3.72 ms | 0.00× |
-| Delivery p95 | 16399 ms | 3706 ms | 0.23× |
-| Delivery p99 | 17538 ms | 5119 ms | 0.29× |
-| Delivery max | 22184 ms | 7513 ms | 0.34× |
+| Write RPC p50 | 13.00 ms | 1.72 ms | 0.13× |
+| Write RPC p95 | 2725 ms | 3705 ms | 1.36× |
+| Write RPC p99 | 4322 ms | 5309 ms | 1.23× |
+| Delivery p50 | 3756 ms | 4.50 ms | 0.00× |
+| Delivery p95 | 18521 ms | 3707 ms | 0.20× |
+| Delivery p99 | 20173 ms | 5320 ms | 0.26× |
+| Delivery max | 22095 ms | 6920 ms | 0.31× |
 | Writes/s achieved | 200.0 | 200.0 | 1.00× |
-| Events delivered/s | 526.3 | 1593 | 3.03× |
-| Delivered / expected events | 0.586 | 1.00 | 1.71× |
+| Events delivered/s | 606.6 | 1598 | 2.63× |
+| Delivered / expected events | 0.672 | 1.00 | 1.49× |
 | Write errors | 0.000 | 0.000 | n/a |
-| Write retries (rate limited) | 7699 | 9232 | 1.20× |
+| Write retries (rate limited) | 7534 | 9129 | 1.21× |
 | Downstream bytes per fan-out event | 354.0 B | 354.0 B | 1.00× |
-| Unary bytes per write (req+resp) | 1627 B | 1877 B | 1.15× |
-| SQL calls (total) | 388259 | 353673 | 0.91× |
-| SQL calls excl. BEGIN/COMMIT/SET/LISTEN | 344013 | 233831 | 0.68× |
-| SQL rows | 357184 | 291955 | 0.82× |
-| SQL calls per write | 194.1 | 176.8 | 0.91× |
-| SQL calls per delivered event | 33.13 | 17.68 | 0.53× |
-| SQL rows per write | 178.6 | 146.0 | 0.82× |
-| Server CPU seconds (user+sys) | 54.84 s | 12.87 s | 0.23× |
-| Server RSS at end | 481.3 MB | 42.86 MB | 0.09× |
-| Measured wall time | 22.27 s | 12.55 s | 0.56× |
+| Unary bytes per write (req+resp) | 1600 B | 1860 B | 1.16× |
+| SQL calls (total) | 431755 | 326028 | 0.76× |
+| SQL calls excl. BEGIN/COMMIT/SET/LISTEN | 382105 | 206872 | 0.54× |
+| SQL rows | 392928 | 290810 | 0.74× |
+| SQL calls per write | 215.9 | 163.0 | 0.76× |
+| SQL calls per delivered event | 32.11 | 16.30 | 0.51× |
+| SQL rows per write | 196.5 | 145.4 | 0.74× |
+| Server CPU seconds (user+sys) | 53.57 s | 11.50 s | 0.21× |
+| Server RSS at end | 503.3 MB | 43.78 MB | 0.09× |
+| Measured wall time | 22.17 s | 12.51 s | 0.56× |
 
 <details><summary>Kotlin: most frequent statements</summary>
 
 | Calls | Rows | Statement |
 |---:|---:|---|
-| 58594 | 35144 | `SELECT __value, replay FROM inbox WHERE sessionIdtoByteArray = $1 AND eventIdtoByteArray = $2` |
-| 50362 | 50312 | `SELECT __value, scope FROM inbox_byte_ledger_v2 WHERE scope = $1` |
-| 44246 | 0 | `BEGIN` |
-| 36311 | 36311 | `INSERT INTO inbox_byte_ledger_v2 (__value,scope) VALUES ($1,$2) ON CONFLICT (scope) DO UPDATE SET __value = EX…` |
-| 28888 | 28888 | `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))` |
-| 16330 | 14270 | `SELECT __value, counter FROM capacity_counters_v1 WHERE counter = $1` |
+| 67281 | 40331 | `SELECT __value, replay FROM inbox WHERE sessionIdtoByteArray = $1 AND eventIdtoByteArray = $2` |
+| 57816 | 57766 | `SELECT __value, scope FROM inbox_byte_ledger_v2 WHERE scope = $1` |
+| 49650 | 0 | `BEGIN` |
+| 41688 | 41688 | `INSERT INTO inbox_byte_ledger_v2 (__value,scope) VALUES ($1,$2) ON CONFLICT (scope) DO UPDATE SET __value = EX…` |
+| 30998 | 30998 | `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))` |
+| 16400 | 14340 | `SELECT __value, counter FROM capacity_counters_v1 WHERE counter = $1` |
 
 </details>
 
@@ -141,12 +173,12 @@ Parameters: `{"duration_s":10,"fanout":10,"payload_bytes":256,"rooms":20,"sessio
 
 | Calls | Rows | Statement |
 |---:|---:|---|
-| 52000 | 52000 | `INSERT INTO capacity (family, stripe, value) VALUES ($1, $2, $3) ON CONFLICT (family, stripe) DO UPDATE SET va…` |
-| 31942 | 0 | `begin isolation level read committed` |
-| 31942 | 0 | `commit` |
-| 27979 | 0 | `RELEASE SAVEPOINT lockers_op` |
-| 27979 | 0 | `SAVEPOINT lockers_op` |
-| 20000 | 20000 | `UPDATE inbox_ledger SET events = events - $1, bytes = bytes - $2 WHERE session_id = $3` |
+| 45710 | 45710 | `INSERT INTO capacity (family, stripe, value) VALUES ($1, $2, $3) ON CONFLICT (family, stripe) DO UPDATE SET va…` |
+| 31770 | 0 | `begin isolation level read committed` |
+| 31770 | 0 | `commit` |
+| 27808 | 0 | `SAVEPOINT lockers_op` |
+| 27808 | 0 | `RELEASE SAVEPOINT lockers_op` |
+| 19862 | 19862 | `SELECT events FROM inbox_ledger WHERE session_id = $1 FOR UPDATE` |
 
 </details>
 
@@ -158,36 +190,36 @@ Parameters: `{"payload_bytes":256,"queued_events_per_session":1000,"rooms":20,"s
 
 | Metric | Kotlin | Go | Go / Kotlin |
 |---|---:|---:|---:|
-| Open reply p50 | 199.2 ms | 26.03 ms | 0.13× |
-| Open reply p95 | 364.7 ms | 37.00 ms | 0.10× |
-| Open reply p99 | 366.1 ms | 43.99 ms | 0.12× |
-| Replay complete p50 | 3927 ms | 201.2 ms | 0.05× |
-| Replay complete p95 | 3981 ms | 213.2 ms | 0.05× |
-| Replay complete p99 | 3981 ms | 216.3 ms | 0.05× |
-| Events replayed/s (aggregate) | 5024 | 92410 | 18.40× |
+| Open reply p50 | 264.9 ms | 11.41 ms | 0.04× |
+| Open reply p95 | 367.8 ms | 20.23 ms | 0.05× |
+| Open reply p99 | 420.1 ms | 20.45 ms | 0.05× |
+| Replay complete p50 | 4111 ms | 65.49 ms | 0.02× |
+| Replay complete p95 | 4151 ms | 68.25 ms | 0.02× |
+| Replay complete p99 | 4154 ms | 72.81 ms | 0.02× |
+| Events replayed/s (aggregate) | 4814 | 273330 | 56.78× |
 | Events in Open reply | 1280 | 1280 | 1.00× |
 | Events received / expected | 20000 | 20000 | 1.00× |
 | Events expected | 20000 | 20000 | 1.00× |
 | Sessions that did not finish | 0.000 | 0.000 | n/a |
 | Bytes per replayed event | 351.1 B | 351.1 B | 1.00× |
-| Replay SQL calls (total) | 123000 | 2046 | 0.02× |
-| Replay SQL rows | 156700 | 26363 | 0.17× |
-| Replay SQL calls per event | 6.15 | 0.102 | 0.02× |
-| Queue-phase write p95 | 380.7 ms | 280.1 ms | 0.74× |
-| Queue-phase write p99 | 906.7 ms | 566.3 ms | 0.62× |
-| Queue-phase SQL calls | 247435 | 79847 | 0.32× |
-| Queue-phase SQL rows | 242594 | 151673 | 0.63× |
-| Queue-phase seconds (writes + delivery to inbox) | 19.21 s | 32.49 s | 1.69× |
-|   of which waiting for delivery to settle | 14.12 s | 27.25 s | 1.93× |
-| Server CPU seconds (user+sys) | 4.15 s | 0.240 s | 0.06× |
-| Server RSS at end | 541.2 MB | 46.67 MB | 0.09× |
-| Measured wall time | 3.98 s | 0.216 s | 0.05× |
+| Replay SQL calls (total) | 122998 | 2063 | 0.02× |
+| Replay SQL rows | 156698 | 26760 | 0.17× |
+| Replay SQL calls per event | 6.15 | 0.103 | 0.02× |
+| Queue-phase write p95 | 380.2 ms | 253.6 ms | 0.67× |
+| Queue-phase write p99 | 707.4 ms | 379.0 ms | 0.54× |
+| Queue-phase SQL calls | 247020 | 59313 | 0.24× |
+| Queue-phase SQL rows | 242291 | 139010 | 0.57× |
+| Queue-phase seconds (writes + delivery to inbox) | 19.18 s | 7.24 s | 0.38× |
+|   of which waiting for delivery to settle | 14.13 s | 2.04 s | 0.14× |
+| Server CPU seconds (user+sys) | 4.15 s | 0.180 s | 0.04× |
+| Server RSS at end | 552.8 MB | 51.14 MB | 0.09× |
+| Measured wall time | 4.15 s | 0.073 s | 0.02× |
 
 <details><summary>Kotlin: most frequent statements</summary>
 
 | Calls | Rows | Statement |
 |---:|---:|---|
-| 39907 | 39907 | `SELECT __value, replay FROM inbox WHERE sessionIdtoByteArray = $1 AND eventIdtoByteArray = $2` |
+| 39905 | 39905 | `SELECT __value, replay FROM inbox WHERE sessionIdtoByteArray = $1 AND eventIdtoByteArray = $2` |
 | 39880 | 39880 | `SELECT __value, sessionId, eventId FROM inbox_metadata_v2 WHERE sessionId = $1 AND eventId = $2` |
 | 25408 | 0 | `BEGIN` |
 | 5380 | 5380 | `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))` |
@@ -200,58 +232,62 @@ Parameters: `{"payload_bytes":256,"queued_events_per_session":1000,"rooms":20,"s
 
 | Calls | Rows | Statement |
 |---:|---:|---|
-| 380 | 0 | `rollback` |
 | 380 | 0 | `begin isolation level repeatable read read only` |
+| 380 | 0 | `rollback` |
 | 300 | 19000 | `SELECT i.seq, i.event_id, i.room_id, i.payload, i.accepted_at FROM inbox i WHERE i.session_id = $1 AND (i.seq,…` |
-| 170 | 170 | `INSERT INTO capacity (family, stripe, value) VALUES ($1, $2, $3) ON CONFLICT (family, stripe) DO UPDATE SET va…` |
-| 121 | 0 | `begin isolation level read committed` |
+| 177 | 177 | `INSERT INTO capacity (family, stripe, value) VALUES ($1, $2, $3) ON CONFLICT (family, stripe) DO UPDATE SET va…` |
+| 118 | 0 | `begin isolation level read committed` |
 | 116 | 0 | `SAVEPOINT lockers_op` |
 
 </details>
 
 ## (c) Batch writes
 
-Closed-loop writers each post a 64-item `PostLockerChanges` batch (new lockers, one room) and wait for the reply; subscribers receive and acknowledge every item event.
+Closed-loop writers each post a 64-item `PostLockerChanges` batch (new lockers, one room) and wait for the reply; subscribers receive and acknowledge every item event. Delivery is measured twice: from the batch's intended start (this includes the time the write spent being refused by the global CPU admission bucket and retried, see the caveat on limiter-bound runs) and from the moment the client received the write's OK (the delivery path alone).
 
 Parameters: `{"batches":80,"concurrency":8,"items_per_batch":64,"payload_bytes":256,"rooms":40,"subscribers_per_room":1}`
 
 | Metric | Kotlin | Go | Go / Kotlin |
 |---|---:|---:|---:|
-| Batch RPC p50 | 13.06 ms | 8.14 ms | 0.62× |
-| Batch RPC p95 | 19.43 ms | 12.54 ms | 0.65× |
-| Batch RPC p99 | 23.45 ms | 13.08 ms | 0.56× |
-| Delivery p50 | 1648 ms | 458.3 ms | 0.28× |
-| Delivery p95 | 11472 ms | 16270 ms | 1.42× |
-| Delivery p99 | 28716 ms | 28653 ms | 1.00× |
+| Batch RPC p50 | 13.08 ms | 6.59 ms | 0.50× |
+| Batch RPC p95 | 17.91 ms | 11.53 ms | 0.64× |
+| Batch RPC p99 | 18.78 ms | 13.08 ms | 0.70× |
+| Delivery p50 | 2035 ms | 420.0 ms | 0.21× |
+| Delivery p95 | 11468 ms | 16208 ms | 1.41× |
+| Delivery p99 | 26296 ms | 29488 ms | 1.12× |
+| Delivery after the write committed p50 | 166.8 ms | 27.15 ms | 0.16× |
+| Delivery after the write committed p95 | 339.3 ms | 33.96 ms | 0.10× |
+| Delivery after the write committed p99 | 721.6 ms | 42.25 ms | 0.06× |
+| Delivery after the write committed max | 943.5 ms | 42.25 ms | 0.04× |
 | Batches/s | 2.64 | 2.69 | 1.02× |
-| Items/s | 168.8 | 172.0 | 1.02× |
-| Events delivered/s | 168.8 | 172.0 | 1.02× |
+| Items/s | 169.2 | 172.3 | 1.02× |
+| Events delivered/s | 169.2 | 172.3 | 1.02× |
 | Delivered / expected events | 1.00 | 1.00 | 1.00× |
-| Batch RPC incl. rate-limit retries p95 | 11157 ms | 16191 ms | 1.45× |
+| Batch RPC incl. rate-limit retries p95 | 11163 ms | 16186 ms | 1.45× |
 | Write errors | 0.000 | 0.000 | n/a |
-| Write retries (rate limited) | 1388 | 1378 | 0.99× |
-| Downstream bytes per fan-out event | 354.2 B | 354.2 B | 1.00× |
-| Unary bytes per batch (req+resp) | 340734 B | 338426 B | 0.99× |
-| SQL calls (total) | 325863 | 228916 | 0.70× |
-| SQL calls excl. BEGIN/COMMIT/SET/LISTEN | 284542 | 166520 | 0.59× |
-| SQL rows | 284772 | 160299 | 0.56× |
-| SQL calls per batch | 4073 | 2861 | 0.70× |
-| SQL calls per item | 63.65 | 44.71 | 0.70× |
-| SQL rows per item | 55.62 | 31.31 | 0.56× |
-| Server CPU seconds (user+sys) | 59.62 s | 7.27 s | 0.12× |
-| Server RSS at end | 519.9 MB | 41.67 MB | 0.08× |
-| Measured wall time | 30.33 s | 29.76 s | 0.98× |
+| Write retries (rate limited) | 1393 | 1378 | 0.99× |
+| Downstream bytes per fan-out event | 354.2 B | 351.3 B | 0.99× |
+| Unary bytes per batch (req+resp) | 341889 B | 338426 B | 0.99× |
+| SQL calls (total) | 326794 | 31765 | 0.10× |
+| SQL calls excl. BEGIN/COMMIT/SET/LISTEN | 285356 | 29845 | 0.10× |
+| SQL rows | 285260 | 69206 | 0.24× |
+| SQL calls per batch | 4085 | 397.1 | 0.10× |
+| SQL calls per item | 63.83 | 6.20 | 0.10× |
+| SQL rows per item | 55.71 | 13.52 | 0.24× |
+| Server CPU seconds (user+sys) | 51.07 s | 2.54 s | 0.05× |
+| Server RSS at end | 534.8 MB | 42.67 MB | 0.08× |
+| Measured wall time | 30.25 s | 29.72 s | 0.98× |
 
 <details><summary>Kotlin: most frequent statements</summary>
 
 | Calls | Rows | Statement |
 |---:|---:|---|
-| 41321 | 0 | `BEGIN` |
-| 41223 | 41223 | `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))` |
+| 41452 | 41452 | `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))` |
+| 41438 | 0 | `BEGIN` |
 | 35840 | 35816 | `SELECT __value, scope FROM inbox_byte_ledger_v2 WHERE scope = $1` |
 | 25600 | 15360 | `SELECT __value, replay FROM inbox WHERE sessionIdtoByteArray = $1 AND eventIdtoByteArray = $2` |
+| 20480 | 15360 | `SELECT __value, eventIdtoByteArray FROM delivery_outbox WHERE eventIdtoByteArray = $1` |
 | 20480 | 20480 | `INSERT INTO inbox_byte_ledger_v2 (__value,scope) VALUES ($1,$2) ON CONFLICT (scope) DO UPDATE SET __value = EX…` |
-| 20315 | 15259 | `SELECT __value, eventIdtoByteArray FROM delivery_outbox WHERE eventIdtoByteArray = $1` |
 
 </details>
 
@@ -259,12 +295,12 @@ Parameters: `{"batches":80,"concurrency":8,"items_per_batch":64,"payload_bytes":
 
 | Calls | Rows | Statement |
 |---:|---:|---|
-| 30980 | 30980 | `INSERT INTO capacity (family, stripe, value) VALUES ($1, $2, $3) ON CONFLICT (family, stripe) DO UPDATE SET va…` |
-| 15678 | 0 | `commit` |
-| 15678 | 0 | `begin isolation level read committed` |
-| 15520 | 15520 | `SELECT COALESCE(SUM(value), 0) FROM capacity WHERE family = $1` |
-| 15520 | 0 | `RELEASE SAVEPOINT lockers_op` |
-| 15520 | 0 | `SAVEPOINT lockers_op` |
+| 5200 | 5200 | `SELECT enforce_membership FROM rooms WHERE room_id = $1` |
+| 5120 | 5120 | `SELECT s.session_id FROM subscriptions s JOIN sessions x ON x.session_id = s.session_id WHERE s.room_id = $1 A…` |
+| 5120 | 5120 | `UPDATE work SET state = $7, lease_owner = $1, lease_token = $2, lease_until = $3, attempts = $4 WHERE kind = $…` |
+| 5120 | 0 | `SELECT session_id, node_id, node_addr FROM session_gateways WHERE expires_at > $1 AND session_id IN ($2::bytea…` |
+| 5120 | 5120 | `SELECT kind, work_id, part, lane, room_id, seq, session_id, payload, cause, not_before, deadline, max_attempts…` |
+| 559 | 0 | `commit` |
 
 </details>
 
@@ -276,36 +312,36 @@ Parameters: `{"concurrency":1,"lockers":2000,"page_size":64,"payload_bytes":256,
 
 | Metric | Kotlin | Go | Go / Kotlin |
 |---|---:|---:|---:|
-| Page p50 | 1.23 ms | 0.640 ms | 0.52× |
-| Page p95 | 2.43 ms | 0.859 ms | 0.35× |
-| Page p99 | 387.6 ms | 10.11 ms | 0.03× |
-| Whole-room p50 | 426.2 ms | 57.47 ms | 0.13× |
-| Whole-room p95 | 505.8 ms | 81.31 ms | 0.16× |
-| Whole-room p99 | 505.8 ms | 81.31 ms | 0.16× |
-| Lockers read/s | 4486 | 31774 | 7.08× |
+| Page p50 | 1.26 ms | 0.651 ms | 0.52× |
+| Page p95 | 2.52 ms | 1.35 ms | 0.54× |
+| Page p99 | 376.5 ms | 9.19 ms | 0.02× |
+| Whole-room p50 | 407.7 ms | 44.09 ms | 0.11× |
+| Whole-room p95 | 536.8 ms | 85.84 ms | 0.16× |
+| Whole-room p99 | 536.8 ms | 85.84 ms | 0.16× |
+| Lockers read/s | 4532 | 37544 | 8.28× |
 | Snapshots completed | 4.00 | 4.00 | 1.00× |
 | Snapshots with wrong locker count | 0.000 | 0.000 | n/a |
 | Page errors | 0.000 | 0.000 | n/a |
-| Page retries (room read limiter) | 0.000 | 5.00 | n/a |
+| Page retries (room read limiter) | 0.000 | 3.00 | n/a |
 | Response bytes per page | 18292 B | 18292 B | 1.00× |
-| SQL calls (total) | 31302 | 2465 | 0.08× |
-| SQL rows | 20132 | 9656 | 0.48× |
-| SQL calls per page | 244.5 | 19.26 | 0.08× |
-| SQL rows per page | 157.3 | 75.44 | 0.48× |
-| Server CPU seconds (user+sys) | 1.64 s | 0.120 s | 0.07× |
-| Server RSS at end | 556.7 MB | 46.89 MB | 0.08× |
-| Measured wall time | 1.78 s | 0.252 s | 0.14× |
+| SQL calls (total) | 32501 | 1904 | 0.06× |
+| SQL rows | 21370 | 9340 | 0.44× |
+| SQL calls per page | 253.9 | 14.88 | 0.06× |
+| SQL rows per page | 167.0 | 72.97 | 0.44× |
+| Server CPU seconds (user+sys) | 1.50 s | 0.110 s | 0.07× |
+| Server RSS at end | 565.5 MB | 49.64 MB | 0.09× |
+| Measured wall time | 1.77 s | 0.213 s | 0.12× |
 
 <details><summary>Kotlin: most frequent statements</summary>
 
 | Calls | Rows | Statement |
 |---:|---:|---|
 | 24000 | 0 | `SELECT __value, roomIdtoByteArray, scopeKind, keyspace, lockerIdtoByteArray FROM locks WHERE roomIdtoByteArray…` |
-| 2266 | 6532 | `SELECT a.attname FROM pg_index i JOIN pg_class t ON t.oid = i.indrelid JOIN pg_namespace n ON n.oid = t.relnam…` |
+| 2341 | 6682 | `SELECT a.attname FROM pg_index i JOIN pg_class t ON t.oid = i.indrelid JOIN pg_namespace n ON n.oid = t.relnam…` |
 | 1996 | 9976 | `SELECT __value, roomIdtoByteArray,roomIdtoByteArray,keyspace,lockerIdtoByteArray FROM lockers WHERE roomIdtoBy…` |
+| 564 | 564 | `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))` |
 | 500 | 500 | `DELETE FROM used_session_proofs_v2 WHERE identity = $1` |
 | 500 | 500 | `DELETE FROM used_session_proof_owners_v2 WHERE identity = $1` |
-| 296 | 296 | `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))` |
 
 </details>
 
@@ -313,16 +349,78 @@ Parameters: `{"concurrency":1,"lockers":2000,"page_size":64,"payload_bytes":256,
 
 | Calls | Rows | Statement |
 |---:|---:|---|
-| 193 | 0 | `commit` |
-| 192 | 0 | `begin isolation level read committed` |
-| 168 | 0 | `RELEASE SAVEPOINT lockers_op` |
-| 168 | 0 | `SAVEPOINT lockers_op` |
-| 167 | 167 | `INSERT INTO capacity (family, stripe, value) VALUES ($1, $2, $3) ON CONFLICT (family, stripe) DO UPDATE SET va…` |
 | 136 | 136 | `SELECT COALESCE(SUM(value), $2) FROM capacity WHERE family = $1` |
+| 136 | 136 | `INSERT INTO capacity (family, stripe, value) VALUES ($1, $2, $3) ON CONFLICT (family, stripe) DO UPDATE SET va…` |
+| 136 | 0 | `SAVEPOINT lockers_op` |
+| 136 | 0 | `RELEASE SAVEPOINT lockers_op` |
+| 128 | 0 | `begin isolation level read committed` |
+| 128 | 128 | `INSERT INTO used_proofs (identity, session_id, expires_at) VALUES ($1, $2, $3) ON CONFLICT (identity) DO UPDAT…` |
 
 </details>
 
-## (e) Idle quiescence
+## (e) `GetAllLockers` on a room over the legacy cap
+
+A fresh room is seeded with L lockers (more than the 1024-locker legacy cap). One unpaged `GetAllLockers` call, then several paged whole-room reads in a row (page 64). Each paged read stores a snapshot lease for its later pages; both servers cap leases per room (4 per lease lifetime of 60 s by default), so reads past the cap are refused with `RESOURCE_EXHAUSTED` until a lease expires. The first page of each read retries that refusal for a short budget; continuation pages retry the room read limiter. The server responses are listed under the table.
+
+Parameters: `{"first_page_retry_budget_s":2,"lockers":2000,"page_size":64,"payload_bytes":256,"reads":6}`
+
+| Metric | Kotlin | Go | Go / Kotlin |
+|---|---:|---:|---:|
+| Paged reads completed | 4.00 | 4.00 | 1.00× |
+| Paged reads refused (lease cap) | 2.00 | 2.00 | 1.00× |
+| Reads with wrong locker count | 0.000 | 0.000 | n/a |
+| Unpaged call refused | 1.00 | 1.00 | 1.00× |
+| Other errors | 0.000 | 0.000 | n/a |
+| Retries (RESOURCE_EXHAUSTED) | 8.00 | 26.00 | 3.25× |
+| Page p50 | 0.385 ms | 0.317 ms | 0.82× |
+| Page p95 | 0.881 ms | 0.686 ms | 0.78× |
+| Whole-room read p50 | 360.6 ms | 19.85 ms | 0.06× |
+| Whole-room read p95 | 409.1 ms | 47.72 ms | 0.12× |
+| SQL calls (total) | 105776 | 1177 | 0.01× |
+| SQL rows | 60823 | 67346 | 1.11× |
+| Server CPU seconds (user+sys) | 1.96 s | 0.290 s | 0.15× |
+| Server RSS at end | 551.2 MB | 50.80 MB | 0.09× |
+| Measured wall time | 6.53 s | 4.46 s | 0.68× |
+
+<details><summary>Kotlin: most frequent statements</summary>
+
+| Calls | Rows | Statement |
+|---:|---:|---|
+| 90000 | 0 | `SELECT __value, roomIdtoByteArray, scopeKind, keyspace, lockerIdtoByteArray FROM locks WHERE roomIdtoByteArray…` |
+| 7557 | 22614 | `SELECT a.attname FROM pg_index i JOIN pg_class t ON t.oid = i.indrelid JOIN pg_namespace n ON n.oid = t.relnam…` |
+| 7485 | 37410 | `SELECT __value, roomIdtoByteArray,roomIdtoByteArray,keyspace,lockerIdtoByteArray FROM lockers WHERE roomIdtoBy…` |
+| 208 | 208 | `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))` |
+| 174 | 0 | `BEGIN` |
+| 124 | 124 | `SELECT __value, identity FROM snapshot_pages_v2 WHERE identity = $1` |
+
+</details>
+
+<details><summary>Go: most frequent statements</summary>
+
+| Calls | Rows | Statement |
+|---:|---:|---|
+| 153 | 0 | `rollback` |
+| 124 | 0 | `begin isolation level repeatable read read only` |
+| 124 | 124 | `SELECT binding, expiry, pages FROM snapshot_leases WHERE token = $1` |
+| 124 | 124 | `SELECT page FROM snapshot_pages WHERE token = $1 AND page_index = $2` |
+| 83 | 83 | `SELECT enforce_membership FROM rooms WHERE room_id = $1` |
+| 40 | 0 | `begin isolation level read committed` |
+
+</details>
+
+Kotlin responses:
+
+- `unpaged: OUT_OF_RANGE (11) ""`
+- `paged read 5, first page: RESOURCE_EXHAUSTED (8) "" after 2s of retries`
+- `paged read 6, first page: RESOURCE_EXHAUSTED (8) "" after 2s of retries`
+
+Go responses:
+
+- `unpaged: OUT_OF_RANGE (11) ""`
+- `paged read 5, first page: RESOURCE_EXHAUSTED (8) "" after 2s of retries`
+- `paged read 6, first page: RESOURCE_EXHAUSTED (8) "" after 2s of retries`
+
+## (f) Idle quiescence
 
 Sessions connected and subscribed, no traffic, observed in two consecutive windows after the earlier workloads. A server that polls shows steady SQL calls and CPU in both windows; one driven by timers and wake-ups shows near zero, apart from due-time work left by the earlier workloads (expiring proofs, receipts, leases), which can fire once in the first window and is visible in the statements below.
 
@@ -330,25 +428,25 @@ Parameters: `{"sessions":50,"window_s":20,"windows":2}`
 
 | Metric | Kotlin | Go | Go / Kotlin |
 |---|---:|---:|---:|
-| SQL calls (total) | 5.00 | 0.000 | 0.00× |
-| SQL calls per second | 0.250 | 0.000 | 0.00× |
-| SQL calls excl. BEGIN/COMMIT/SET/LISTEN per second | 0.200 | 0.000 | 0.00× |
-| Second window: SQL calls | 16.00 | 890.0 | 55.62× |
-| Second window: SQL rows | 12.00 | 1321 | 110.08× |
-| Server CPU % | 0.200 % | 0.000 % | 0.00× |
-| Server CPU seconds | 0.040 s | n/a | n/a |
-| Server RSS at end | 60.16 MB | 23.02 MB | 0.38× |
+| SQL calls (total) | 10.00 | 0.000 | 0.00× |
+| SQL calls per second | 0.500 | 0.000 | 0.00× |
+| SQL calls excl. BEGIN/COMMIT/SET/LISTEN per second | 0.400 | 0.000 | 0.00× |
+| Second window: SQL calls | 11.00 | 0.000 | 0.00× |
+| Second window: SQL rows | 8.00 | 0.000 | 0.00× |
+| Server CPU % | 0.150 % | 0.000 % | 0.00× |
+| Server CPU seconds | 0.030 s | n/a | n/a |
+| Server RSS at end | 500.9 MB | 34.39 MB | 0.07× |
 | First window | 20.00 s | 20.00 s | 1.00× |
 
 <details><summary>Kotlin: most frequent statements</summary>
 
 | Calls | Rows | Statement |
 |---:|---:|---|
-| 1 | 1 | `SELECT count(*) FROM delivery_outbox WHERE eventIdtoByteArray IS NOT NULL` |
-| 1 | 1 | `SELECT count(*) FROM push_delivery_outbox WHERE eventIdtoByteArray IS NOT NULL` |
-| 1 | 1 | `SELECT count(*) FROM push WHERE pushIdtoByteArray IS NOT NULL` |
-| 1 | 1 | `SELECT count(*) FROM push_deadletter WHERE pushIdtoByteArray IS NOT NULL` |
-| 1 | 0 | `BEGIN` |
+| 2 | 2 | `SELECT count(*) FROM delivery_outbox WHERE eventIdtoByteArray IS NOT NULL` |
+| 2 | 2 | `SELECT count(*) FROM push_delivery_outbox WHERE eventIdtoByteArray IS NOT NULL` |
+| 2 | 2 | `SELECT count(*) FROM push WHERE pushIdtoByteArray IS NOT NULL` |
+| 2 | 2 | `SELECT count(*) FROM push_deadletter WHERE pushIdtoByteArray IS NOT NULL` |
+| 2 | 0 | `BEGIN` |
 
 </details>
 

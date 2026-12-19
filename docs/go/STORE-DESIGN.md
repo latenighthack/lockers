@@ -429,6 +429,24 @@ A cross-node gateway (`PostEvents`) path is also supported: accept remotely, the
 after the RPC succeeds. A retry after an ambiguous RPC re-sends the same `(session, event_id)`,
 which the inbox dedups.
 
+**Room runs (batched delivery).** When a claim batch holds several events of one room (lane),
+the worker delivers the longest prefix whose events each resolve in one recipient page and that
+fit one inbox batch (`MaxBatchItems` rows, the expansion budget) in two transactions for the
+whole run instead of two per event:
+
+```
+InTx: for each claim of the prefix: ResolveGroups (Done in one page)
+      AcceptInboxBatch(items of every event of the run)    // recipients' ledger rows locked once
+after commit: notify live streams in room order
+InTx: CompleteWorks(prefix claims)                          // lane locked and head recomputed once
+```
+
+The recipients' `inbox_ledger` rows are the lock that serializes concurrent rooms delivering to
+the same sessions, so taking them once per run instead of once per event is what removes the
+convoy. Everything else (a cluster node with peer gateways, an event that needs recipient
+paging, a rejected batch, any failure) goes through the per-event flow above unchanged. A crash
+or failure between the two transactions re-delivers the run, which the inbox deduplicates.
+
 ### 4.6 Work queue
 
 `EnqueueWork(spec)`: `(kind, id)` is the identity. Re-enqueue with identical payload (SHA-256) is a
@@ -444,6 +462,10 @@ counts up to `PerLane` claimed items. Inline parking: `now >= deadline` → "dea
 byte budget". Parked items leave the lane so later items proceed (Kotlin `DeliveryOutboxStore.claim`).
 A claim sets `state=leased`, a fresh `lease_token`, `lease_until = now+lease` and `attempts+1`. An
 expired lease is reclaimable, and the old token then gets `ErrLeaseLost`.
+
+`CompleteWorks(claims ≤1024)` settles a run all or nothing (every claim must hold its lease,
+else `ErrLeaseLost` and nothing changes): each lane is locked once, the rows are deleted or kept
+per chunk, and each lane's counter and head are updated once.
 
 `RenewWork`, `CompleteWork` (delete, or keep as `done` for `retain_for` for dedup), `RetryWork(at,
 reason)` (pending, `not_before = at`), `ParkWork(reason)`, `AdvanceWork(cursor)` and
@@ -495,7 +517,11 @@ over `maxBytes` → `ErrQuota`.
 - `PutSnapshot` / `GetSnapshotPage` are immutable leased pages. Leases are capped globally, per
   room and in bytes. Expired leases are purged on put and pruned daily.
 - `PruneExpired(now, ≤4096)` deletes expired receipts, settled work past `retain_for`, outcomes,
-  proofs and snapshots in expiry order. `NextExpiry()` is the minimum expiry. The daily cleanup slot
+  proofs and snapshots, set-based: one bounded `DELETE … WHERE key IN (SELECT key … WHERE
+  expiry <= now ORDER BY expiry LIMIT n)` per table (row-value `IN` on both dialects; SQLite's
+  composite-key tables have no rowid), sharing one budget in table order, with the receipts'
+  per-session ledger charges released in multi-row statements. A full page makes the expiry
+  drainer run again. `NextExpiry()` is the minimum expiry. The daily cleanup slot
   (`idle-quiescence.md` §C) arms one timer for it.
 
 ## 5. Kotlin → Go mapping
