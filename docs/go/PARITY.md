@@ -11,7 +11,7 @@ Status values:
 | **missing** | Kotlin has it, Go does not. |
 | **Go-only** | Go has it, Kotlin does not. |
 
-Evidence paths are relative to the repository root. "Connector suite" means `LOCKERS_TEST_SERVER=go ./gradlew :connector:jvmTest` ([CONNECTOR-SUITE.md](CONNECTOR-SUITE.md)), which runs the unmodified KMP connector tests against `lockersd`. That suite was **not** re-run for this document; its status is taken from the Go-side docs. Performance numbers are in [PERF.md](PERF.md); the load driver's identical-bytes result (same bytes per fan-out event and per write on both servers) is wire-level evidence for the event and write paths.
+Evidence paths are relative to the repository root. "Connector suite" means `LOCKERS_TEST_SERVER=go ./gradlew :connector:jvmTest` ([CONNECTOR-SUITE.md](CONNECTOR-SUITE.md)), which runs the unmodified KMP connector tests against `lockersd`. It was re-run in sqlite mode (`LOCKERS_GO_STORAGE=sqlite`) for this revision: 222 tests, 0 failures, 0 errors, 8 skipped. Memory and postgres modes were not re-run. Performance numbers are in [PERF.md](PERF.md); the load driver's identical-bytes result (same bytes per fan-out event and per write on both servers) is wire-level evidence for the event and write paths.
 
 ## Room service (`room.v1.Room`)
 
@@ -196,4 +196,4 @@ Numbers are in [PERF.md](PERF.md) (one machine, shared with other work; treat ra
 14. **Bulk delivery into offline inboxes is slower on Go than Kotlin** in the L5 catch-up queue phase and in the heavy batch run's p95 (see above); not investigated.
 15. **Expiry pruning is row at a time** (one `DELETE` and one `capacity` upsert per expired proof).
 16. **The L5 numbers come from a single run on a shared machine** with Postgres durability off; re-run `scripts/go-vs-kotlin-bench.sh` before quoting them.
-17. **The connector JVM suite was not re-run for this document.** Re-run it in both modes before treating the matrix as current.
+17. **The connector JVM suite was re-run only in sqlite mode** (222 tests, 0 failures, 8 skipped). Re-run memory and postgres modes before treating the matrix as current.
