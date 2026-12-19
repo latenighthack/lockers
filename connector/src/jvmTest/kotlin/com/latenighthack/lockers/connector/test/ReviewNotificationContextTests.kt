@@ -19,7 +19,7 @@ class ReviewNotificationContextTests {
     fun `context authenticated partial push metadata survives live and offline replay`() = runTestWithServer({
         capturedCore = null
         attachTestServicesWith { capturedCore = it }
-    }) { server, _ -> withContext(Dispatchers.Default) {
+    }, kotlinOnly = "polls ServerCore.sessionInboxStore") { server, _ -> withContext(Dispatchers.Default) {
         val encodedContexts = CopyOnWriteArrayList<NotificationContext>()
         val decodedContexts = CopyOnWriteArrayList<NotificationContext>()
         val codec = object : NotificationCodec {

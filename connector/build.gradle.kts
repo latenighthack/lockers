@@ -86,3 +86,18 @@ android {
         minSdk = 26
     }
 }
+
+// Optionally run the JVM integration tests against an external Go server (see docs/go/CONNECTOR-SUITE.md).
+// LOCKERS_TEST_SERVER=kotlin (default) | go; go mode also reads LOCKERS_GO_BIN, LOCKERS_GO_STORAGE,
+// LOCKERS_GO_ARGS and LOCKERS_GO_LOG_DIR. Env vars and -D system properties of the same dotted name both work.
+tasks.named<Test>("jvmTest") {
+    val passthrough = listOf("LOCKERS_TEST_SERVER", "LOCKERS_GO_BIN", "LOCKERS_GO_STORAGE", "LOCKERS_GO_ARGS", "LOCKERS_GO_LOG_DIR")
+    passthrough.forEach { name ->
+        val value = providers.systemProperty(name.lowercase().replace('_', '.')).orElse(providers.environmentVariable(name))
+        inputs.property(name, value.orElse(""))
+        value.orNull?.let { environment(name, it) }
+    }
+    environment("LOCKERS_REPO_ROOT", rootDir.absolutePath)
+    // The Go binary is not a tracked input, so never treat a go-mode run as up to date.
+    outputs.upToDateWhen { (System.getenv("LOCKERS_TEST_SERVER") ?: System.getProperty("lockers.test.server") ?: "kotlin") != "go" }
+}

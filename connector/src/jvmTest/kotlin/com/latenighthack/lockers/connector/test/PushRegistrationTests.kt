@@ -46,7 +46,7 @@ class PushRegistrationTests {
     @Test(timeout = 15_000)
     fun `a registered device receives a push for a subscribed update`() {
         val apnsProvider = RecordingPushProvider(PushBackendKind.APNS)
-        runTestWithServer({ attachTestServicesWith { it.overridePushProviders = listOf(apnsProvider) } }) { server, _ ->
+        runTestWithServer({ attachTestServicesWith { it.overridePushProviders = listOf(apnsProvider) } }, kotlinOnly = "injects a RecordingPushProvider into ServerCore") { server, _ ->
             val client = createClient(server.rpcClient)
             val typed = client.typed(KEYSPACE, ExampleLocker::toByteArray, ExampleLocker.Companion::fromByteArray)
             val roomId = randomRoomId()

@@ -58,7 +58,7 @@ class InlineMoveClientTests {
 
     private fun withAgentServer(block: suspend (TestServer) -> Unit) = runOwnedTestWithServer({
         attachTestServicesWith { core -> core.overrideAgentRegistry = agent }
-    }) { server, _ -> withContext(Dispatchers.Default) { block(server) } }
+    }, kotlinOnly = "injects a Kotlin LockerAgentRegistry into ServerCore") { server, _ -> withContext(Dispatchers.Default) { block(server) } }
 
     @Test(timeout = 30_000)
     fun `signed moves reuse known authority and return their frames`() = withAgentServer { server ->
