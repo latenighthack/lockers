@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -71,7 +72,7 @@ func New(st store.Store, cfg Config) (*Service, error) {
 		s.providers[b] = p
 		b2 := b
 		s.drainers[b] = &sched.WorkDrainer{Store: st, Clock: cfg.Clock, Kinds: pushKinds, Owner: cfg.WorkerID,
-			LeaseFor: leaseDuration, PerLane: 1,
+			LeaseFor: leaseDuration, PerLane: 1, Fence: cfg.Fence, OnOwnerLost: cfg.OnOwnerLost,
 			Handle: func(ctx context.Context, c store.Claim) sched.Outcome { return s.handle(ctx, b2, c) }, Metrics: cfg.Metrics}
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
@@ -103,19 +104,70 @@ func (s *Service) Start(ctx context.Context) error {
 		return nil
 	}
 	s.worker = sched.New(sched.Config{
-		Clock: s.cfg.Clock, Drainer: s, Budget: 1, AutoAssign: true,
+		Clock: s.cfg.Clock, Drainer: s, Budget: 1, AutoAssign: s.cfg.Fence == nil,
 		Concurrency: len(s.providers) * s.cfg.SendConcurrencyPerBackend,
 		OnWake:      sched.WakeCounter(s.cfg.Metrics, "push"),
 	})
 	s.worker.Start(ctx)
+	if s.cfg.Fence == nil {
+		s.worker.Assign(s.Partitions()...)
+	}
+	return nil
+}
+
+// Partitions lists this node's push partitions: every shard of every
+// supported backend. In a cluster each has one owner (Config.Fence), so the
+// push configuration must be identical on every node.
+func (s *Service) Partitions() []string {
 	var parts []string
 	for _, b := range s.Supported() {
 		for i := 0; i < s.cfg.SendConcurrencyPerBackend; i++ {
 			parts = append(parts, b.Partition(i))
 		}
 	}
-	s.worker.Assign(parts...)
+	return parts
+}
+
+// IsPartition reports whether p names a push partition.
+func IsPartition(p string) bool { return strings.HasPrefix(p, partitionPrefix) }
+
+// Assign hands acquired push partitions to the worker, which recovers each
+// from durable state once (cluster ownership).
+func (s *Service) Assign(partitions ...string) {
+	if w := s.currentWorker(); w != nil {
+		w.Assign(partitions...)
+	}
+}
+
+// Release stops claiming on push partitions this node no longer owns.
+func (s *Service) Release(partitions ...string) {
+	if w := s.currentWorker(); w != nil {
+		w.Release(partitions...)
+	}
+}
+
+// Quiesce waits, bounded by ctx, until partition's in-flight send has
+// settled (graceful handoff after Release), so the next owner never sends
+// a push this node is still sending.
+func (s *Service) Quiesce(ctx context.Context, partition string) error {
+	if w := s.currentWorker(); w != nil {
+		return w.Quiesce(ctx, partition)
+	}
 	return nil
+}
+
+// Assigned lists the push partitions this node's worker runs.
+func (s *Service) Assigned() []string {
+	if w := s.currentWorker(); w != nil {
+		return w.Assigned()
+	}
+	return nil
+}
+
+func (s *Service) currentWorker() *sched.Worker {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.worker
 }
 
 // Stop cancels in-flight sends (their leases expire and are reclaimed, with the

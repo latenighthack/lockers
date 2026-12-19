@@ -65,6 +65,7 @@ type Host struct {
 	cluster  *clusterLayer
 	wakes    wakeFanout
 	expiry   *expiryRunner
+	owned    *ownedScheduler // HostDeps.Owned in cluster mode
 
 	pushBridge *pushBridge
 	pushSvc    *push.Service
@@ -249,7 +250,14 @@ func (h *Host) open(ctx context.Context) error {
 		st.SetCommitHook(f)
 	}
 	// Retention: one timer, armed only while expiring rows exist.
-	h.expiry = startExpiry(runCtx, st, h.cfg.Clock, h.cfg.Metrics)
+	h.expiry = startExpiry(runCtx, st, h.cfg.Clock, h.cfg.Metrics, h.cluster != nil)
+	// The expiry worker hears its partition's hint: in a cluster, non-owners
+	// forward due expiries to the single owner with it.
+	h.wakes.add(h.expiry.w)
+	if h.cluster != nil {
+		h.owned = newOwnedScheduler(runCtx, h.cfg.Clock, h.cfg.Metrics, st)
+		h.wakes.add(h.owned)
+	}
 	// Push attaches to the domain store before delivery starts, so every
 	// offline delivery reaches the push policy; its broadcast fans out to live
 	// streams through the session layer's acceptor.
@@ -288,7 +296,11 @@ func (h *Host) open(ctx context.Context) error {
 		}
 	}
 	dom := &Domain{h: h}
-	deps := HostDeps{DB: db, Dialect: dialect, Clock: h.cfg.Clock, Wake: h.sched, Lockers: dom, Domain: dom, Metrics: h.cfg.Metrics}
+	var owned WorkScheduler = h.sched
+	if h.owned != nil {
+		owned = h.owned
+	}
+	deps := HostDeps{DB: db, Dialect: dialect, Clock: h.cfg.Clock, Wake: h.sched, Owned: owned, Lockers: dom, Domain: dom, Metrics: h.cfg.Metrics}
 	for _, ext := range h.exts {
 		if err := ext.Start(runCtx, deps); err != nil {
 			return fmt.Errorf("lockers: start %s: %w", ext.Name(), err)
@@ -395,6 +407,10 @@ func (h *Host) closeLocked(ctx context.Context) error {
 	}
 	if h.sched != nil {
 		h.sched.close()
+	}
+	if h.owned != nil {
+		h.owned.close()
+		h.owned = nil
 	}
 	if h.expiry != nil {
 		h.expiry.stop()

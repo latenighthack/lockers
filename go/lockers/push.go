@@ -172,12 +172,21 @@ func (h *Host) attachPush(ctx context.Context, st store.Store, notify push.Inbox
 		return nil, err
 	}
 	pc := h.cfg.Push
-	svc, err := push.New(st, push.Config{
+	cfg := push.Config{
 		MaxAttempts: pc.MaxAttempts, BaseDelay: pc.BaseDelay, MaxDelay: pc.MaxDelay,
 		SendConcurrencyPerBackend: pc.SendConcurrencyPerBackend, SendTimeout: pc.SendTimeout,
 		MaxPendingPerSession: pc.MaxPendingPerSession, WorkerDisabled: pc.WorkerDisabled,
 		Providers: providers, Clock: schedClock{h.cfg.Clock}, Metrics: h.cfg.Metrics,
-	})
+	}
+	if h.cluster != nil {
+		// Each push partition has one owner cluster-wide (assigned by
+		// ownership handoff); claims carry its fence.
+		cfg.Fence, cfg.OnOwnerLost = h.cluster.fence, h.cluster.verify
+		if n := h.cluster.node.Load(); n != nil {
+			cfg.WorkerID = n.OwnerID()
+		}
+	}
+	svc, err := push.New(st, cfg)
 	if err != nil {
 		return nil, err
 	}

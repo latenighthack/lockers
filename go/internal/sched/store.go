@@ -83,9 +83,18 @@ type WorkDrainer struct {
 	// Metrics (optional) observes claims and settlements; see metrics.go.
 	// Labels carry only the work kind and bounded enums, never identities.
 	Metrics Metrics
+	// Fence (optional, cluster) returns the partition's current ownership
+	// fence. Claims carry it, so the store refuses a claim by a deposed
+	// owner. ok=false means this node does not hold the partition: Drain
+	// claims nothing.
+	Fence func(partition string) (store.Fence, bool)
+	// OnOwnerLost (optional) is told when the store refused a fenced claim
+	// (NOT_OWNER / EPOCH_STALE), so ownership can re-verify the partition.
+	OnOwnerLost func(partition string)
 
 	mu      sync.Mutex
-	running map[string]int // partition → lanes in flight
+	running map[string]int           // partition → lanes in flight
+	idle    map[string]chan struct{} // closed when the partition's lanes reach 0
 	wg      sync.WaitGroup
 }
 
@@ -110,6 +119,32 @@ func (d *WorkDrainer) InFlightLanes(partition string) int {
 	return d.running[partition]
 }
 
+// WaitLanes blocks until no asynchronous lane of partition is in flight or
+// ctx ends (graceful handoff). It is event-driven: the last finishing lane
+// closes the channel it waits on.
+func (d *WorkDrainer) WaitLanes(ctx context.Context, partition string) error {
+	d.mu.Lock()
+	if d.running[partition] == 0 {
+		d.mu.Unlock()
+		return nil
+	}
+	if d.idle == nil {
+		d.idle = map[string]chan struct{}{}
+	}
+	ch := d.idle[partition]
+	if ch == nil {
+		ch = make(chan struct{})
+		d.idle[partition] = ch
+	}
+	d.mu.Unlock()
+	select {
+	case <-ch:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func (d *WorkDrainer) lease() time.Duration {
 	if d.LeaseFor <= 0 {
 		return 30 * time.Second
@@ -131,13 +166,21 @@ func (d *WorkDrainer) drain(ctx context.Context, partition string, budget int, a
 		}
 		lanes = min(lanes, free)
 	}
+	var fence store.Fence
+	if d.Fence != nil {
+		f, ok := d.Fence(partition)
+		if !ok {
+			return false, nil, nil // not ours: the owner drains it
+		}
+		fence = f
+	}
 	now := toMillis(d.Clock.Now())
 	var claims []store.Claim
 	var next *time.Time
 	err := d.Store.InTx(ctx, func(tx store.Tx) error {
 		claims, next = nil, nil
 		cs, err := tx.ClaimDue(store.ClaimRequest{Partition: partition, Kinds: d.Kinds, Owner: d.Owner, Now: now,
-			LeaseFor: d.lease().Milliseconds(), MaxLanes: lanes, PerLane: perLane, MaxBytes: d.MaxBytes})
+			LeaseFor: d.lease().Milliseconds(), MaxLanes: lanes, PerLane: perLane, MaxBytes: d.MaxBytes, Fence: fence})
 		if err != nil {
 			return err
 		}
@@ -155,6 +198,14 @@ func (d *WorkDrainer) drain(ctx context.Context, partition string, budget int, a
 		return nil
 	})
 	if err != nil {
+		if fence.Epoch != 0 && (errors.Is(err, store.ErrNotOwner) || errors.Is(err, store.ErrEpochStale)) {
+			// Deposed: the successor recovers this partition. Not a drain
+			// failure (no backoff timer); ownership re-verifies it.
+			if d.OnOwnerLost != nil {
+				d.OnOwnerLost(partition)
+			}
+			return false, nil, nil
+		}
 		return false, nil, err
 	}
 	if len(claims) == 0 {
@@ -184,6 +235,10 @@ func (d *WorkDrainer) drain(ctx context.Context, partition string, budget int, a
 			d.mu.Lock()
 			if d.running[partition]--; d.running[partition] <= 0 {
 				delete(d.running, partition)
+				if ch := d.idle[partition]; ch != nil {
+					close(ch)
+					delete(d.idle, partition)
+				}
 			}
 			d.mu.Unlock()
 			if !async {

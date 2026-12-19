@@ -160,6 +160,27 @@ func (c *Config) validate() error {
 	return errors.Join(errs...)
 }
 
+// ClockSkewBudget is how far host clocks may disagree. Lease expiries are
+// written with the renewing host's clock and judged by every other host's
+// clock: a node stops using its authority LeaseTTL - RenewInterval after
+// its last successful renewal began, while peers take over once their own
+// clock passes that renewal + LeaseTTL. The margin between the two is one
+// RenewInterval, and it must also absorb the renewal transaction's latency.
+func (c Config) ClockSkewBudget() time.Duration { return c.RenewInterval }
+
+// Warnings lists configuration that validates but is fragile. Boot logs
+// them. (RenewInterval*2 >= LeaseTTL is rejected outright by validation.)
+func (c Config) Warnings() []string {
+	var out []string
+	if c.RenewInterval*2 >= c.LeaseTTL {
+		out = append(out, fmt.Sprintf("renew interval %v x 2 >= lease TTL %v: a single slow renewal loses ownership", c.RenewInterval, c.LeaseTTL))
+	}
+	if b := c.ClockSkewBudget(); b < time.Second {
+		out = append(out, fmt.Sprintf("host clocks must agree within the renew interval (%v); keep NTP skew well below it", b))
+	}
+	return out
+}
+
 // ParsePeers parses "--peers": a comma-separated list of node=host:port (or
 // bare host:port, whose host is the node id), as Kotlin LOCKERS_PEERS.
 func ParsePeers(spec, self, advertise string) (map[string]string, error) {

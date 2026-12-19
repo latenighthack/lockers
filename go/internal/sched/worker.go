@@ -150,6 +150,9 @@ type part struct {
 	hintMin time.Time
 	hasHint bool
 	spins   int
+
+	// quiet is closed when the in-flight drain returns (Quiesce waiters).
+	quiet chan struct{}
 }
 
 // Worker drains a partition set. See the package doc for the protocol.
@@ -411,6 +414,29 @@ func (w *Worker) Fail(err error) {
 	}
 }
 
+// Quiesce blocks until partition has no drain in flight, or ctx ends. Call
+// it after Release during a graceful handoff. It is event-driven: the
+// executor closes the channel it waits on when the drain returns.
+func (w *Worker) Quiesce(ctx context.Context, partition string) error {
+	w.mu.Lock()
+	p := w.parts[partition]
+	if p == nil || !p.running {
+		w.mu.Unlock()
+		return nil
+	}
+	if p.quiet == nil {
+		p.quiet = make(chan struct{})
+	}
+	ch := p.quiet
+	w.mu.Unlock()
+	select {
+	case <-ch:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // WaitIdle blocks until no partition is queued or draining. Timers may be
 // armed. Intended for tests and orderly shutdown.
 func (w *Worker) WaitIdle() {
@@ -634,6 +660,10 @@ func (w *Worker) exec() {
 
 		w.mu.Lock()
 		p.running = false
+		if p.quiet != nil {
+			close(p.quiet)
+			p.quiet = nil
+		}
 		w.busy--
 		post := w.settleLocked(p, seen, more, next, err)
 		if post != nil {

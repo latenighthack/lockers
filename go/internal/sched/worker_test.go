@@ -535,3 +535,43 @@ func TestFakeClockOrdering(t *testing.T) {
 		t.Fatalf("%v %v", got, c.Now())
 	}
 }
+
+// Quiesce (graceful handoff) waits for the partition's in-flight drain on a
+// channel the executor closes when the drain returns, bounded by ctx.
+func TestQuiesceWaitsForInFlightDrain(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	w := New(Config{Clock: NewFakeClock(time.Unix(0, 0)), Drainer: DrainFunc(func(ctx context.Context, p string, _ int) (bool, *time.Time, error) {
+		close(entered)
+		<-release
+		return false, nil, nil
+	})})
+	w.Start(context.Background())
+	defer w.Stop()
+	if err := w.Quiesce(context.Background(), "p"); err != nil {
+		t.Fatal("idle unknown partition must not wait")
+	}
+	w.Assign("p")
+	<-entered
+	w.Release("p")
+	short, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if err := w.Quiesce(short, "p"); err == nil {
+		t.Fatal("quiesce returned while the drain was in flight")
+	}
+	done := make(chan error, 1)
+	go func() { done <- w.Quiesce(context.Background(), "p") }()
+	select {
+	case <-done:
+		t.Fatal("quiesce returned early")
+	case <-time.After(20 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("quiesce never returned")
+	}
+}

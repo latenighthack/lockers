@@ -21,12 +21,12 @@ import (
 // reveals an owner-only body to a non-owner); reads are served by any node
 // from the shared store and enforced there.
 func TestClusterOwnerOnlyAcrossNodes(t *testing.T) {
-	c := newClHarnessWith(t, "", func(_ []byte, keyspace int32) Access {
+	c := newClHarnessWith(t, &clHarness{access: func(_ []byte, keyspace int32) Access {
 		if keyspace == 2 {
 			return AccessOwnerOnly
 		}
 		return AccessOpen
-	}, "a", "b")
+	}}, "a", "b")
 	ctx := context.Background()
 	room := c.roomOwnedBy("a")
 	edge := c.nodes["b"].h.room // not the room's owner: writes forward to a

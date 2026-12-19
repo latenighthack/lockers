@@ -73,7 +73,8 @@ type Node struct {
 	certain       bool // connected and state reloaded since
 	controlLostAt time.Time
 	lastRenewOK   time.Time
-	joined        bool // member lease held as of the last renewal
+	joined        bool     // member lease held as of the last renewal
+	extra         []string // owned non-room partitions (push, expiry, ext)
 	started       bool
 	stopped       bool
 
@@ -104,6 +105,45 @@ func New(cfg Config, st store.Store, ctl Control) (*Node, error) {
 
 // SetHooks installs worker hooks. Call before Start.
 func (n *Node) SetHooks(h Hooks) { n.hooks = h }
+
+// AddPartitions registers owned partitions beyond the room authority
+// partitions (push shards, the retention-expiry partition, extension
+// partitions). Each has one owner cluster-wide: the owner of the room-ring
+// shard its name hashes to, so it moves with that shard through the same
+// release-then-acquire handoff, gets its own fence epoch, and is recovered
+// on takeover. Every node must register the same set. Call before Start.
+func (n *Node) AddPartitions(partitions ...string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for _, p := range partitions {
+		if !slices.Contains(n.extra, p) {
+			n.extra = append(n.extra, p)
+		}
+	}
+}
+
+// Fence returns the ownership fence of partition while this node holds it
+// (not draining, authority valid). Work claims carry it.
+func (n *Node) Fence(partition string) (store.Fence, bool) {
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	e, ok := n.held[partition]
+	if !ok || n.draining[partition] || !n.authorityLocked(n.now()) {
+		return store.Fence{}, false
+	}
+	return store.Fence{Partition: partition, Node: n.owner, Epoch: e}, true
+}
+
+// Verify re-reads partition's claim on the ownership loop (a fenced commit
+// or claim was refused: the fence may have moved).
+func (n *Node) Verify(partition string) {
+	n.mu.Lock()
+	if _, ok := n.held[partition]; ok {
+		n.verify[partition] = true
+	}
+	n.mu.Unlock()
+	n.signal()
+}
 
 // Config returns the effective configuration.
 func (n *Node) Config() Config { return n.cfg }
@@ -504,8 +544,9 @@ func (n *Node) rebuildLocked() {
 	n.sessMap = buildMap(n.sessSpec, n.live)
 }
 
-// desired returns every room partition and its desired owner node.
-func desiredRoom(m *ring.ShardMap) map[string]string {
+// desired returns every room partition and its desired owner node, plus
+// every extra partition, owned with the room shard its name hashes to.
+func desired(m *ring.ShardMap, extra []string) map[string]string {
 	out := map[string]string{}
 	if m == nil {
 		return out
@@ -513,8 +554,13 @@ func desiredRoom(m *ring.ShardMap) map[string]string {
 	for s := 0; s < m.Counts().ForKeyspace(0); s++ {
 		out[RoomPartition(0, s)] = string(m.Assignment().Owner(0, ring.ShardID(s)))
 	}
+	for _, p := range extra {
+		out[p] = string(m.Owner(0, []byte(p)))
+	}
 	return out
 }
+
+func (n *Node) desiredLocked() map[string]string { return desired(n.roomMap, n.extra) }
 
 // ---- reconcile / handoff ----
 
@@ -523,7 +569,7 @@ func (n *Node) reconcile(ctx context.Context) {
 	defer n.recMu.Unlock()
 	n.reconciles.Add(1)
 	n.mu.RLock()
-	want := desiredRoom(n.roomMap)
+	want := n.desiredLocked()
 	var out, in []string
 	for p := range n.held {
 		if want[p] != n.cfg.NodeID {
@@ -740,11 +786,13 @@ func (n *Node) Ready() error {
 	case !n.certain:
 		return errors.New("cluster control view not current")
 	case !n.authorityLocked(n.now()):
-		return errors.New("cluster member lease not held")
+		// Authority is judged by this host's clock against lease expiries
+		// other hosts wrote: clocks must agree within the renew interval.
+		return fmt.Errorf("cluster member lease not held (no renewal confirmed within lease TTL - renew interval; check database reachability and that host clocks agree within the renew interval %v)", n.cfg.ClockSkewBudget())
 	case n.roomMap == nil || n.sessMap == nil:
 		return errors.New("cluster shard maps not loaded")
 	}
-	for p, node := range desiredRoom(n.roomMap) {
+	for p, node := range n.desiredLocked() {
 		if node != n.cfg.NodeID {
 			continue
 		}
@@ -806,7 +854,7 @@ func (n *Node) Settled() bool {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
 	want := 0
-	for p, node := range desiredRoom(n.roomMap) {
+	for p, node := range n.desiredLocked() {
 		if node != n.cfg.NodeID {
 			if _, ok := n.held[p]; ok {
 				return false

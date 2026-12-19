@@ -309,6 +309,14 @@ func (t *tx) ClaimDue(req store.ClaimRequest) ([]store.Claim, error) {
 			int64(req.Now) > math.MaxInt64-req.LeaseFor {
 			return store.Invalid("claim bounds")
 		}
+		if req.Fence.Epoch != 0 {
+			if req.Fence.Partition != req.Partition {
+				return store.Invalid("claim fence partition")
+			}
+			if err := t.checkFence(req.Fence, req.Now); err != nil {
+				return err
+			}
+		}
 		budget := req.MaxBytes
 		if budget == 0 {
 			budget = 16 << 20

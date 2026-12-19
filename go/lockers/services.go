@@ -20,7 +20,7 @@ type clusterService struct {
 // serves Capabilities at once and every other RPC once Open binds the store.
 func newRoomService(cfg Config, cl *clusterLayer) *room.Service {
 	clock := cfg.Clock
-	return room.New(room.Config{
+	rc := room.Config{
 		MaxLockerPayloadBytes: cfg.Limits.MaxLockerPayloadBytes,
 		DisableDeliveryOutbox: cfg.DisableDeliveryOutbox,
 		PeerToken:             cfg.PeerToken,
@@ -29,7 +29,12 @@ func newRoomService(cfg Config, cl *clusterLayer) *room.Service {
 		Ownership:             roomOwnership(cl),
 		Forwarder:             roomForwarder(cl),
 		Metrics:               cfg.Metrics,
-	})
+	}
+	if cl != nil {
+		rc.AgentWorkLease = cl.agentLease
+		rc.PartitionFence, rc.OnOwnerLost = cl.fence, cl.verify
+	}
+	return room.New(rc)
 }
 
 // registerPublic mounts Kotlin's clientServices: Session, Room, Push.

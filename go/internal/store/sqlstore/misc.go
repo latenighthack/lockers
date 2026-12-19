@@ -42,13 +42,15 @@ func (t *tx) ClaimPartition(partition, node, addr string, now store.UnixMillis, 
 					return store.Quota("partition claims")
 				}
 				out = store.Owner{Partition: partition, Node: node, Addr: addr, Epoch: 1, ExpiresAt: expires}
-				return nil
+				return t.voidLeases(partition)
 			}
+			takeover := false
 			switch {
 			case cur.Node == node && cur.ExpiresAt > now:
 				cur.Addr, cur.ExpiresAt = addr, expires
 			case cur.ExpiresAt <= now:
 				cur = store.Owner{Partition: partition, Node: node, Addr: addr, Epoch: cur.Epoch + 1, ExpiresAt: expires}
+				takeover = true
 			default:
 				out = cur
 				return nil
@@ -58,10 +60,26 @@ func (t *tx) ClaimPartition(partition, node, addr string, now store.UnixMillis, 
 				return err
 			}
 			out = cur
+			if takeover {
+				return t.voidLeases(partition)
+			}
 			return nil
 		}
 	})
 	return out, err
+}
+
+// voidLeases returns every leased item of partition's lanes to pending with
+// its token cleared (a new epoch was taken). Lanes are found through their
+// leased heads (work_due), then voided whole through work_lane, so a
+// lane-prefix claim (PerLane > 1) loses its followers too. A lane head's
+// ready_at becomes its not_before: claimable by the new owner now.
+func (t *tx) voidLeases(partition string) error {
+	_, err := t.exec(`UPDATE work SET state = 1, lease_owner = '', lease_token = '', lease_until = 0,
+		ready_at = CASE WHEN ready_at IS NULL THEN NULL ELSE not_before END
+		WHERE state = 2 AND part = ? AND (kind, lane_key) IN
+			(SELECT kind, lane_key FROM work WHERE part = ? AND ready_at IS NOT NULL AND state = 2)`, partition, partition)
+	return err
 }
 
 func (t *tx) RenewPartitions(node string, now store.UnixMillis, ttl int64) ([]string, error) {

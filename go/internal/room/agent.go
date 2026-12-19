@@ -455,8 +455,46 @@ type agentWorker struct {
 
 func newAgentWorker(s *Service) *agentWorker {
 	drainer := &sched.WorkDrainer{Store: s.st, Clock: sched.SystemClock{}, Kinds: []string{store.KindAgent},
-		Owner: "lockers.room.agent", LeaseFor: 30 * time.Second, Handle: s.handleAgentClaim}
-	return &agentWorker{w: sched.New(sched.Config{Clock: sched.SystemClock{}, Drainer: drainer, AutoAssign: true, Budget: 16})}
+		Owner: "lockers.room.agent", LeaseFor: s.cfg.AgentWorkLease, Handle: s.handleAgentClaimLeased,
+		Fence: s.cfg.PartitionFence, OnOwnerLost: s.cfg.OnOwnerLost}
+	return &agentWorker{w: sched.New(sched.Config{Clock: sched.SystemClock{}, Drainer: drainer,
+		AutoAssign: s.cfg.PartitionFence == nil, Budget: 16})}
+}
+
+// handleAgentClaimLeased runs handleAgentClaim while renewing the claim's
+// lease every AgentWorkLease/3 (only while this execution runs), so the
+// lease can be short without a slow agent losing it. A lost lease (a new
+// owner voided it) cancels the execution; its settle then fails with
+// ErrLeaseLost and the new owner's run is the one that counts.
+func (s *Service) handleAgentClaimLeased(ctx context.Context, c store.Claim) sched.Outcome {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		lease := s.cfg.AgentWorkLease
+		t := time.NewTicker(lease / 3)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+			now := s.now()
+			err := s.inTx(ctx, func(tx store.Tx) error { return tx.RenewWork(c, now, lease.Milliseconds()) })
+			if errors.Is(err, store.ErrLeaseLost) {
+				cancel()
+				return
+			}
+		}
+	}()
+	defer func() { close(stop); wg.Wait() }()
+	return s.handleAgentClaim(ctx, c)
 }
 
 func (a *agentWorker) start(ctx context.Context) {
@@ -691,6 +729,14 @@ func (s *Service) replaceOutcome(ctx context.Context, room, op []byte, resp *roo
 func (s *Service) AssignAgentPartitions(partitions ...string) {
 	if w := s.currentWorker(); w != nil {
 		w.w.Assign(partitions...)
+	}
+}
+
+// QuiesceAgentPartition waits, bounded by ctx, until partition's in-flight
+// agent drain returned (graceful handoff, after ReleaseAgentPartitions).
+func (s *Service) QuiesceAgentPartition(ctx context.Context, partition string) {
+	if w := s.currentWorker(); w != nil {
+		_ = w.w.Quiesce(ctx, partition)
 	}
 }
 
