@@ -188,6 +188,8 @@ func reportCmd(args []string) int {
 	kp := fs.String("kotlin", "", "Kotlin results JSON")
 	gp := fs.String("go", "", "Go results JSON")
 	mp := fs.String("meta", "", "key=value metadata (machine, commit, versions)")
+	bp := fs.String("go-before", "", "Go results JSON of an earlier build (comma list), rendered as a before/after section")
+	bl := fs.String("before-label", "", "what the --go-before build is (commit, notes)")
 	out := fs.String("out", "", "markdown output (stdout when empty)")
 	_ = fs.Parse(args)
 	ko, err := loadOut(*kp)
@@ -245,6 +247,15 @@ func reportCmd(args []string) int {
 		fmt.Fprintf(&sb, "| %s | %s | %s | %s | %s | %s | %s | %s | %s |\n", h.name, c(kr, "p50"), c(gr, "p50"), c(kr, "p95"), c(gr, "p95"), c(kr, "p99"), c(gr, "p99"), s(kr), s(gr))
 	}
 	sb.WriteString("\nSQL calls cover the whole measured phase of the workload (see each section for its size), so compare them within a row, not across rows.\n\n")
+
+	if *bp != "" {
+		before, err := loadOut(*bp)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		beforeAfter(&sb, *bl, ko, before, gt)
+	}
 
 	section := func(title, wl, note string, rows []row) {
 		kr, gr := k(wl), g(wl)
@@ -384,4 +395,71 @@ func caveats(meta map[string]string) string {
 	}
 	sb.WriteString("\n## Reproducing\n\n```sh\nscripts/go-vs-kotlin-bench.sh              # full run (about 6-8 minutes), rewrites this file\nBENCH_QUICK=1 scripts/go-vs-kotlin-bench.sh # smoke run with tiny workloads, writes to a temp file\n```\n\nThe script builds `lockersd`, `lockersload` and the Kotlin `installDist`, starts an ephemeral Postgres (`initdb`, `pg_stat_statements` preloaded), runs `lockersload run` against each server and renders this report with `lockersload report`. Knobs are documented at the top of the script.\n")
 	return sb.String()
+}
+
+// beforeAfter renders the Go results of an earlier build next to this run's
+// (same machine, same driver), with Kotlin from this run for reference.
+func beforeAfter(sb *strings.Builder, label string, ko, before, after *Output) {
+	sb.WriteString("## Go before and after\n\n")
+	if label != "" {
+		sb.WriteString(label + "\n\n")
+	}
+	sb.WriteString("| Workload | Metric | Kotlin | Go before | Go after | after / before |\n|---|---|---:|---:|---:|---:|\n")
+	type item struct {
+		wl   string
+		name string
+		m    metric
+		unit string
+	}
+	for _, it := range []item{
+		{"catchup", "Queue phase (writes + delivery into offline inboxes)", der("queue_phase_seconds"), " s"},
+		{"catchup", "  of which waiting for delivery to settle (floor 1.5 s)", der("queue_settle_seconds"), " s"},
+		{"catchup", "Queue-phase SQL calls", sqlExtra("queue_phase", "calls"), ""},
+		{"catchup", "Replay complete p95", lat("replay_complete", "p95"), " ms"},
+		{"batch", "Delivery after the write committed p50", lat("delivery_after_commit", "p50"), " ms"},
+		{"batch", "Delivery after the write committed p95", lat("delivery_after_commit", "p95"), " ms"},
+		{"batch", "Delivery after the write committed p99", lat("delivery_after_commit", "p99"), " ms"},
+		{"batch", "Delivery from intended start p95 (incl. admission retries)", lat("delivery", "p95"), " ms"},
+		{"batch", "Batch RPC p95", lat("batch_write", "p95"), " ms"},
+		{"batch", "SQL calls", sqlm("calls"), ""},
+		{"batch", "SQL calls per item", der("sql_calls_per_item"), ""},
+		{"batch", "Server CPU", cpu, " s"},
+		{"fanout", "Delivery p95", lat("delivery", "p95"), " ms"},
+		{"fanout", "Delivery p99", lat("delivery", "p99"), " ms"},
+		{"fanout", "Write RPC p99", lat("write", "p99"), " ms"},
+		{"fanout", "SQL calls per delivered event", der("sql_calls_per_delivered_event"), ""},
+		{"fanout", "Server CPU", cpu, " s"},
+		{"fanout_heavy", "Delivery p95", lat("delivery", "p95"), " ms"},
+		{"fanout_heavy", "Delivered / expected events", der("delivery_ratio"), ""},
+		{"fanout_heavy", "SQL calls per delivered event", der("sql_calls_per_delivered_event"), ""},
+		{"snapshot", "Whole-room p95", lat("snapshot_total", "p95"), " ms"},
+		{"idle", "Second window: SQL calls (expiry pruning)", sqlExtra("second_window", "calls"), ""},
+		{"idle", "Second window: SQL rows", sqlExtra("second_window", "rows"), ""},
+	} {
+		val := func(o *Output) (float64, bool) {
+			r := find(o, it.wl)
+			if r == nil {
+				return 0, false
+			}
+			return it.m(r)
+		}
+		kv, kok := val(ko)
+		bv, bok := val(before)
+		av, aok := val(after)
+		if !bok && !aok {
+			continue
+		}
+		cell := func(v float64, ok bool) string {
+			if !ok {
+				return "n/a"
+			}
+			return fmtv(v) + it.unit
+		}
+		ratio := "n/a"
+		if bok && aok && bv != 0 {
+			ratio = fmt.Sprintf("%.2f×", av/bv)
+		}
+		fmt.Fprintf(sb, "| %s | %s | %s | %s | %s | %s |\n", it.wl, it.name, cell(kv, kok), cell(bv, bok), cell(av, aok), ratio)
+	}
+	sb.WriteString("\n")
 }
