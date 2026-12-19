@@ -307,6 +307,64 @@ var miscTests = []test{
 			return nil
 		})
 	}},
+	{"pruning is bounded, set-based and releases receipt quotas", func(t *testing.T, open Opener) {
+		cfg := store.DefaultConfig()
+		cfg.Limits.ReceiptRetention = 100
+		cfg.Limits.MaxInboxReceiptsPerSess = 200
+		cfg.Limits.MaxInboxReceipts = 400
+		x := newHCfg(t, open, cfg)
+		a, b := x.session("a"), x.session("b")
+		var items []store.InboxItem
+		var acks []store.EventID
+		for i := range 150 {
+			ev := fmt.Sprintf("e%03d", i)
+			items = append(items, item(a, ev, store.RoomSeq(i+1), "p"), item(b, ev, store.RoomSeq(i+1), "p"))
+			acks = append(acks, store.EventID(ev))
+		}
+		_, err := x.accept(items, 10)
+		noErr(t, err)
+		x.must(func(tx store.Tx) error {
+			for _, s := range []store.SessionID{a, b} {
+				for start := 0; start < len(acks); start += 100 {
+					if _, err := tx.Ack(s, acks[start:min(start+100, len(acks))]); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		})
+		stats, counted := x.s.(store.StatsProvider)
+		var before uint64
+		if counted {
+			before = stats.Stats().Statements
+		}
+		var first, second int
+		x.must(func(tx store.Tx) error {
+			var err error
+			if first, err = tx.PruneExpired(500, 250); err != nil {
+				return err
+			}
+			second, err = tx.PruneExpired(500, 250)
+			return err
+		})
+		equal(t, "first page is full", first, 250)
+		equal(t, "second page is the rest", second, 50)
+		if counted {
+			// Row-at-a-time pruning would cost several statements per row.
+			if d := stats.Stats().Statements - before; d > 40 {
+				t.Fatalf("pruning 300 receipts took %d statements; want a bounded, set-based prune", d)
+			}
+		}
+		// The receipts' per-session and global charges were released: a
+		// second full set fits under the same caps.
+		var again []store.InboxItem
+		for i := range 150 {
+			ev := fmt.Sprintf("f%03d", i)
+			again = append(again, item(a, ev, store.RoomSeq(i+1), "p"), item(b, ev, store.RoomSeq(i+1), "p"))
+		}
+		_, err = x.accept(again, 600)
+		noErr(t, err)
+	}},
 	{"returned bytes are copies", func(t *testing.T, open Opener) {
 		x := newH(t, open)
 		val := []byte("value")

@@ -22,6 +22,9 @@ type Params struct {
 	BatchItems, Batches, BatchConc, BatchRooms, BatchFanout int
 	// snapshot
 	SnapLockers, SnapPage, SnapCount, SnapConc int
+	// GetAllLockers probe (shares the snapshot room size and page size)
+	GetAllCount int
+	GetAllRetry time.Duration
 	// idle
 	IdleSessions int
 	IdleDuration time.Duration
@@ -324,6 +327,7 @@ func (e *env) batchWorkload(ctx context.Context) *Result {
 		r.Error = err.Error()
 		return r
 	}
+	f.commits = newCommitMarks()
 	f.startReaders()
 	run := func(batches int, marker byte, col *collector) {
 		sw := &switchCollector{}
@@ -338,14 +342,16 @@ func (e *env) batchWorkload(ctx context.Context) *Result {
 				room := i % len(f.rooms)
 				t0 := time.Now()
 				pl := make([][]byte, p.BatchItems)
+				mark := uint32(i+1) | uint32(marker)<<24
 				for k := range pl {
-					pl[k] = payload(t0, marker, p.Payload)
+					pl[k] = markedPayload(t0, marker, p.Payload, mark)
 				}
 				last, err := write(ctx, f.base, f.rooms[room], pl, sw)
 				if err != nil {
 					col.add("write_errors", 1)
 					continue
 				}
+				f.commits.committed(mark, time.Now())
 				col.obs("batch_write", last)
 				col.obs("batch_total_with_retries", time.Since(t0))
 				col.add("writes_ok", 1)
@@ -365,6 +371,7 @@ func (e *env) batchWorkload(ctx context.Context) *Result {
 	drain(col, col.get("events_expected"), 15*time.Second)
 	r.SQL = m.end(ctx, r)
 	f.col.set(nil)
+	f.commits.observe(col, "delivery_after_commit")
 	r.finish(col)
 	r.Derived["batches_per_s"] = float64(col.get("writes_ok")) / r.Seconds
 	r.Derived["items_per_s"] = float64(col.get("items_ok")) / r.Seconds

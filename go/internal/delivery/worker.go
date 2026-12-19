@@ -174,7 +174,7 @@ func New(cfg Config) *Worker {
 		cfg.Logger.Warn("delivery drain failed", "error", err)
 	}
 	w.drainer = &sched.WorkDrainer{Store: cfg.Store, Clock: cfg.Clock, Kinds: []string{cfg.Kind}, Owner: cfg.Owner,
-		LeaseFor: cfg.LeaseFor, PerLane: perLane, MaxBytes: claimBytes, Handle: w.handle,
+		LeaseFor: cfg.LeaseFor, PerLane: perLane, MaxBytes: claimBytes, Handle: w.handle, HandleBatch: w.handleBatch,
 		InFlight: cfg.InFlight, OnError: onError, Metrics: cfg.Metrics, Fence: cfg.Fence, OnOwnerLost: cfg.OnOwnerLost}
 	w.sched = sched.New(sched.Config{Clock: cfg.Clock, Drainer: w.drainer, Budget: w.budget, Concurrency: cfg.Concurrency,
 		AutoAssign: cfg.Fence == nil, OnError: onError, OnWake: sched.WakeCounter(cfg.Metrics, "delivery")})
@@ -572,6 +572,128 @@ func (w *Worker) handle(ctx context.Context, c store.Claim) sched.Outcome {
 	}
 	return sched.Outcome{Action: sched.Retry, Reason: reason,
 		At: w.cfg.Clock.Now().Add(time.Duration(backoff(c.Item.Attempts)) * time.Millisecond)}
+}
+
+// errBatchFallback rolls a batch back so its events take the per-event path.
+var errBatchFallback = errors.New("delivery: batch falls back to per-event delivery")
+
+// handleBatch is the WorkDrainer batch handler: it delivers a run of one
+// room's events in one inbox transaction and settles the run in a second
+// one (CompleteWorks), instead of two transactions per event. It takes the
+// longest prefix of claims whose events
+//   - decode, and
+//   - resolve to all their recipients in one page (no recipient cursor to
+//     persist), and
+//   - fit together in one inbox batch (MaxBatchItems rows and the
+//     expansion budget),
+//
+// and accepts them with one AcceptInboxBatch: the recipients' inbox ledger
+// rows are locked once per run instead of once per event, which is what
+// serializes concurrent rooms delivering to the same sessions. Room order is
+// kept: the run is a prefix of the lane, it commits atomically, and live
+// streams are handed its events in room sequence after the commit.
+//
+// Anything else (a cluster node with peer gateways, an event needing
+// recipient paging, a rejected batch, a failed transaction) returns early:
+// the claims not settled here take the per-event path, which pages,
+// retries and parks exactly as before. A crash or a failure between the
+// two transactions re-delivers the run, which the inbox deduplicates.
+func (w *Worker) handleBatch(ctx context.Context, claims []store.Claim) int {
+	if w.cfg.Remote != nil {
+		// Cluster: accepted recipients may have moved to a peer gateway
+		// meanwhile (see relocated); the per-event path follows them up.
+		return 0
+	}
+	type prepared struct {
+		claim store.Claim
+		d     gateway.Delivery
+	}
+	var run []prepared
+	var outs []*gateway.Outcome
+	budget := int64(gateway.MaxBatchExpansionBytes - expansionMargin)
+	err := w.cfg.Store.InTx(ctx, func(tx store.Tx) error {
+		run, outs = run[:0], nil
+		now := w.now()
+		var items int
+		var expansion int64
+		for _, c := range claims {
+			if len(run) == store.MaxBatchItems {
+				break
+			}
+			ev, encoded, err := decode(c.Item)
+			if err != nil {
+				break // parks on the per-event path
+			}
+			var ownerOnly *int64
+			if ks := ev.GetLocker().GetLockerId().GetKeyspace().GetValue(); ev.GetLocker() != nil && w.cfg.Access.OwnerOnly(c.Item.Room, ks) {
+				ownerOnly = &ks
+			}
+			res, err := tx.ResolveGroups(store.ResolveRequest{Claim: c, Now: now, MaxRecipients: maxRecipients,
+				MaxExpansionBytes: budget, OwnerOnlyKeyspace: ownerOnly})
+			if err != nil {
+				if len(run) == 0 {
+					return err
+				}
+				// A failed domain op leaves the transaction usable: deliver
+				// the run so far; this claim takes the per-event path.
+				break
+			}
+			if !res.Done {
+				break // needs recipient paging
+			}
+			var sessions []store.SessionID
+			var cost int64
+			for _, g := range res.Groups {
+				for _, sid := range g.Sessions {
+					sessions = append(sessions, sid)
+					cost += store.RecipientExpansionBytes(len(encoded), len(sid))
+				}
+			}
+			if len(run) > 0 && (items+len(sessions) > store.MaxBatchItems || expansion+cost > budget) {
+				break
+			}
+			items += len(sessions)
+			expansion += cost
+			run = append(run, prepared{claim: c, d: gateway.Delivery{Event: ev, Encoded: encoded, Sessions: sessions}})
+		}
+		if len(run) == 0 {
+			return nil
+		}
+		ds := make([]gateway.Delivery, len(run))
+		for i, p := range run {
+			ds[i] = p.d
+		}
+		var err error
+		if outs, err = w.cfg.Acceptor.AcceptManyTx(ctx, tx, now, ds); err != nil {
+			return err
+		}
+		for _, o := range outs {
+			if o.Result != gateway.ResultOK {
+				return errBatchFallback // the per-event path attributes the rejection
+			}
+		}
+		return nil
+	})
+	if err != nil || len(run) == 0 {
+		return 0
+	}
+	for _, o := range outs {
+		o.AfterCommit()
+		w.cfg.Metrics.Observe("lockers.delivery.accepted", float64(len(o.Accepted)), w.label()...)
+	}
+	settled := make([]store.Claim, len(run))
+	for i, p := range run {
+		settled[i] = p.claim
+	}
+	if err := w.cfg.Store.InTx(ctx, func(tx store.Tx) error { return tx.CompleteWorks(settled, w.now()) }); err != nil {
+		// Accepted but not settled: the per-event path re-delivers (the
+		// inbox deduplicates) and settles, or abandons on a lost lease.
+		return 0
+	}
+	for range run {
+		w.cfg.Metrics.Inc("lockers.delivery.completed", w.label()...)
+	}
+	return len(run)
 }
 
 // backoff is DeliveryOutboxStore.retryIfPending's delay: 100ms doubling per

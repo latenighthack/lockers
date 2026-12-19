@@ -52,6 +52,68 @@ func (t *tx) capAdd(family string, delta, limit int64) error {
 	return err
 }
 
+// capDelta is one family's change for capAddMany.
+type capDelta struct {
+	family string
+	delta  int64
+	limit  int64
+}
+
+// capAddMany is capAdd for several families in two statements: one read of
+// the families' totals (only those growing) and one multi-row upsert of this
+// transaction's stripes. Families are written in the order given.
+func (t *tx) capAddMany(ds ...capDelta) error {
+	var grow []any
+	var live []capDelta
+	for _, d := range ds {
+		if d.delta == 0 {
+			continue
+		}
+		live = append(live, d)
+		if d.delta > 0 {
+			grow = append(grow, d.family)
+		}
+	}
+	switch len(live) {
+	case 0:
+		return nil
+	case 1:
+		return t.capAdd(live[0].family, live[0].delta, live[0].limit)
+	}
+	if len(grow) > 0 {
+		rows, err := t.query(`SELECT family, COALESCE(SUM(value), 0) FROM capacity WHERE family IN `+t.d.inList(len(grow), "text")+
+			` GROUP BY family`, grow...)
+		if err != nil {
+			return err
+		}
+		cur := map[string]int64{}
+		for rows.Next() {
+			var f string
+			var v int64
+			if err := rows.Scan(&f, &v); err != nil {
+				rows.Close()
+				return err
+			}
+			cur[f] = v
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		for _, d := range live {
+			if d.delta > 0 && cur[d.family]+d.delta > d.limit {
+				return store.Quota(d.family)
+			}
+		}
+	}
+	args := make([]any, 0, 3*len(live))
+	for _, d := range live {
+		args = append(args, d.family, t.stripe, d.delta)
+	}
+	_, err := t.exec(`INSERT INTO capacity (family, stripe, value) VALUES `+placeholders(len(live), 3)+`
+		ON CONFLICT (family, stripe) DO UPDATE SET value = capacity.value + excluded.value`, args...)
+	return err
+}
+
 // lockCounter locks (creating if needed) the unstriped row of family and
 // returns its value. It is the mutex for exact counters.
 func (t *tx) lockCounter(family string) (int64, error) {

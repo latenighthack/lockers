@@ -188,6 +188,8 @@ func reportCmd(args []string) int {
 	kp := fs.String("kotlin", "", "Kotlin results JSON")
 	gp := fs.String("go", "", "Go results JSON")
 	mp := fs.String("meta", "", "key=value metadata (machine, commit, versions)")
+	bp := fs.String("go-before", "", "Go results JSON of an earlier build (comma list), rendered as a before/after section")
+	bl := fs.String("before-label", "", "what the --go-before build is (commit, notes)")
 	out := fs.String("out", "", "markdown output (stdout when empty)")
 	_ = fs.Parse(args)
 	ko, err := loadOut(*kp)
@@ -221,7 +223,8 @@ func reportCmd(args []string) int {
 	}
 	sb.WriteString("| Workload / series | p50 Kotlin | p50 Go | p95 Kotlin | p95 Go | p99 Kotlin | p99 Go | SQL calls Kotlin | SQL calls Go |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|\n")
 	for _, h := range []head{{"fan-out write RPC", "fanout", "write"}, {"fan-out delivery (write → subscriber)", "fanout", "delivery"},
-		{"64-item batch write RPC", "batch", "batch_write"}, {"batch delivery", "batch", "delivery"},
+		{"64-item batch write RPC", "batch", "batch_write"}, {"batch delivery (intended start → subscriber)", "batch", "delivery"},
+		{"batch delivery after the write committed", "batch", "delivery_after_commit"},
 		{"catch-up: reconnect → all events replayed", "catchup", "replay_complete"},
 		{"snapshot page (SubscribeAndSnapshot)", "snapshot", "snapshot_page"}, {"snapshot, whole room", "snapshot", "snapshot_total"}} {
 		kr, gr := k(h.wl), g(h.wl)
@@ -244,6 +247,15 @@ func reportCmd(args []string) int {
 		fmt.Fprintf(&sb, "| %s | %s | %s | %s | %s | %s | %s | %s | %s |\n", h.name, c(kr, "p50"), c(gr, "p50"), c(kr, "p95"), c(gr, "p95"), c(kr, "p99"), c(gr, "p99"), s(kr), s(gr))
 	}
 	sb.WriteString("\nSQL calls cover the whole measured phase of the workload (see each section for its size), so compare them within a row, not across rows.\n\n")
+
+	if *bp != "" {
+		before, err := loadOut(*bp)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		beforeAfter(&sb, *bl, ko, before, gt)
+	}
 
 	section := func(title, wl, note string, rows []row) {
 		kr, gr := k(wl), g(wl)
@@ -290,10 +302,12 @@ func reportCmd(args []string) int {
 			{"Queue-phase SQL calls", sqlExtra("queue_phase", "calls"), ""}, {"Queue-phase SQL rows", sqlExtra("queue_phase", "rows"), ""}, {"Queue-phase seconds (writes + delivery to inbox)", der("queue_phase_seconds"), " s"}, {"  of which waiting for delivery to settle", der("queue_settle_seconds"), " s"},
 		}, common...))
 	section("(c) Batch writes", "batch",
-		"Closed-loop writers each post a 64-item `PostLockerChanges` batch (new lockers, one room) and wait for the reply; subscribers receive and acknowledge every item event.",
+		"Closed-loop writers each post a 64-item `PostLockerChanges` batch (new lockers, one room) and wait for the reply; subscribers receive and acknowledge every item event. Delivery is measured twice: from the batch's intended start (this includes the time the write spent being refused by the global CPU admission bucket and retried, see the caveat on limiter-bound runs) and from the moment the client received the write's OK (the delivery path alone).",
 		append([]row{
 			{"Batch RPC p50", lat("batch_write", "p50"), " ms"}, {"Batch RPC p95", lat("batch_write", "p95"), " ms"}, {"Batch RPC p99", lat("batch_write", "p99"), " ms"},
 			{"Delivery p50", lat("delivery", "p50"), " ms"}, {"Delivery p95", lat("delivery", "p95"), " ms"}, {"Delivery p99", lat("delivery", "p99"), " ms"},
+			{"Delivery after the write committed p50", lat("delivery_after_commit", "p50"), " ms"}, {"Delivery after the write committed p95", lat("delivery_after_commit", "p95"), " ms"},
+			{"Delivery after the write committed p99", lat("delivery_after_commit", "p99"), " ms"}, {"Delivery after the write committed max", lat("delivery_after_commit", "max"), " ms"},
 			{"Batches/s", der("batches_per_s"), ""}, {"Items/s", der("items_per_s"), ""}, {"Events delivered/s", der("events_delivered_per_s"), ""}, {"Delivered / expected events", der("delivery_ratio"), ""},
 			{"Batch RPC incl. rate-limit retries p95", lat("batch_total_with_retries", "p95"), " ms"}, {"Write errors", cnt("write_errors"), ""}, {"Write retries (rate limited)", cnt("write_retries"), ""},
 			{"Downstream bytes per fan-out event", der("fanout_event_frame_bytes_per_event"), " B"}, {"Unary bytes per batch (req+resp)", der("unary_bytes_per_write"), " B"},
@@ -315,7 +329,28 @@ func reportCmd(args []string) int {
 			{"SQL calls (total)", sqlm("calls"), ""}, {"SQL rows", sqlm("rows"), ""}, {"SQL calls per page", der("sql_calls_per_page"), ""}, {"SQL rows per page", der("sql_rows_per_page"), ""},
 		}, common...))
 	}
-	section("(e) Idle quiescence", "idle",
+	section("(e) `GetAllLockers` on a room over the legacy cap", "getall",
+		"A fresh room is seeded with L lockers (more than the 1024-locker legacy cap). One unpaged `GetAllLockers` call, then several paged whole-room reads in a row (page 64). Each paged read stores a snapshot lease for its later pages; both servers cap leases per room (4 per lease lifetime of 60 s by default), so reads past the cap are refused with `RESOURCE_EXHAUSTED` until a lease expires. The first page of each read retries that refusal for a short budget; continuation pages retry the room read limiter. The server responses are listed under the table.",
+		append([]row{
+			{"Paged reads completed", cnt("reads_ok"), ""}, {"Paged reads refused (lease cap)", cnt("reads_refused"), ""}, {"Reads with wrong locker count", cnt("count_mismatch"), ""},
+			{"Unpaged call refused", cnt("legacy_refused"), ""}, {"Other errors", cnt("errors"), ""}, {"Retries (RESOURCE_EXHAUSTED)", cnt("retries"), ""},
+			{"Page p50", lat("getall_page", "p50"), " ms"}, {"Page p95", lat("getall_page", "p95"), " ms"},
+			{"Whole-room read p50", lat("getall_total", "p50"), " ms"}, {"Whole-room read p95", lat("getall_total", "p95"), " ms"},
+			{"SQL calls (total)", sqlm("calls"), ""}, {"SQL rows", sqlm("rows"), ""},
+		}, common...))
+	notes := func(label string, r *Result) {
+		if r == nil || len(r.Notes) == 0 {
+			return
+		}
+		fmt.Fprintf(&sb, "%s responses:\n\n", label)
+		for _, n := range r.Notes {
+			fmt.Fprintf(&sb, "- `%s`\n", n)
+		}
+		sb.WriteString("\n")
+	}
+	notes("Kotlin", k("getall"))
+	notes("Go", g("getall"))
+	section("(f) Idle quiescence", "idle",
 		"Sessions connected and subscribed, no traffic, observed in two consecutive windows after the earlier workloads. A server that polls shows steady SQL calls and CPU in both windows; one driven by timers and wake-ups shows near zero, apart from due-time work left by the earlier workloads (expiring proofs, receipts, leases), which can fire once in the first window and is visible in the statements below.",
 		[]row{{"SQL calls (total)", sqlm("calls"), ""}, {"SQL calls per second", der("sql_calls_per_s"), ""}, {"SQL calls excl. BEGIN/COMMIT/SET/LISTEN per second", der("sql_calls_excl_tx_per_s"), ""},
 			{"Second window: SQL calls", sqlExtra("second_window", "calls"), ""}, {"Second window: SQL rows", sqlExtra("second_window", "rows"), ""}, {"Server CPU %", der("server_cpu_percent"), " %"}, {"Server CPU seconds", cpu, " s"}, {"Server RSS at end", rss, " MB"}, {"First window", seconds, " s"}})
@@ -360,4 +395,71 @@ func caveats(meta map[string]string) string {
 	}
 	sb.WriteString("\n## Reproducing\n\n```sh\nscripts/go-vs-kotlin-bench.sh              # full run (about 6-8 minutes), rewrites this file\nBENCH_QUICK=1 scripts/go-vs-kotlin-bench.sh # smoke run with tiny workloads, writes to a temp file\n```\n\nThe script builds `lockersd`, `lockersload` and the Kotlin `installDist`, starts an ephemeral Postgres (`initdb`, `pg_stat_statements` preloaded), runs `lockersload run` against each server and renders this report with `lockersload report`. Knobs are documented at the top of the script.\n")
 	return sb.String()
+}
+
+// beforeAfter renders the Go results of an earlier build next to this run's
+// (same machine, same driver), with Kotlin from this run for reference.
+func beforeAfter(sb *strings.Builder, label string, ko, before, after *Output) {
+	sb.WriteString("## Go before and after\n\n")
+	if label != "" {
+		sb.WriteString(label + "\n\n")
+	}
+	sb.WriteString("| Workload | Metric | Kotlin | Go before | Go after | after / before |\n|---|---|---:|---:|---:|---:|\n")
+	type item struct {
+		wl   string
+		name string
+		m    metric
+		unit string
+	}
+	for _, it := range []item{
+		{"catchup", "Queue phase (writes + delivery into offline inboxes)", der("queue_phase_seconds"), " s"},
+		{"catchup", "  of which waiting for delivery to settle (floor 1.5 s)", der("queue_settle_seconds"), " s"},
+		{"catchup", "Queue-phase SQL calls", sqlExtra("queue_phase", "calls"), ""},
+		{"catchup", "Replay complete p95", lat("replay_complete", "p95"), " ms"},
+		{"batch", "Delivery after the write committed p50", lat("delivery_after_commit", "p50"), " ms"},
+		{"batch", "Delivery after the write committed p95", lat("delivery_after_commit", "p95"), " ms"},
+		{"batch", "Delivery after the write committed p99", lat("delivery_after_commit", "p99"), " ms"},
+		{"batch", "Delivery from intended start p95 (incl. admission retries)", lat("delivery", "p95"), " ms"},
+		{"batch", "Batch RPC p95", lat("batch_write", "p95"), " ms"},
+		{"batch", "SQL calls", sqlm("calls"), ""},
+		{"batch", "SQL calls per item", der("sql_calls_per_item"), ""},
+		{"batch", "Server CPU", cpu, " s"},
+		{"fanout", "Delivery p95", lat("delivery", "p95"), " ms"},
+		{"fanout", "Delivery p99", lat("delivery", "p99"), " ms"},
+		{"fanout", "Write RPC p99", lat("write", "p99"), " ms"},
+		{"fanout", "SQL calls per delivered event", der("sql_calls_per_delivered_event"), ""},
+		{"fanout", "Server CPU", cpu, " s"},
+		{"fanout_heavy", "Delivery p95", lat("delivery", "p95"), " ms"},
+		{"fanout_heavy", "Delivered / expected events", der("delivery_ratio"), ""},
+		{"fanout_heavy", "SQL calls per delivered event", der("sql_calls_per_delivered_event"), ""},
+		{"snapshot", "Whole-room p95", lat("snapshot_total", "p95"), " ms"},
+		{"idle", "Second window: SQL calls (expiry pruning)", sqlExtra("second_window", "calls"), ""},
+		{"idle", "Second window: SQL rows", sqlExtra("second_window", "rows"), ""},
+	} {
+		val := func(o *Output) (float64, bool) {
+			r := find(o, it.wl)
+			if r == nil {
+				return 0, false
+			}
+			return it.m(r)
+		}
+		kv, kok := val(ko)
+		bv, bok := val(before)
+		av, aok := val(after)
+		if !bok && !aok {
+			continue
+		}
+		cell := func(v float64, ok bool) string {
+			if !ok {
+				return "n/a"
+			}
+			return fmtv(v) + it.unit
+		}
+		ratio := "n/a"
+		if bok && aok && bv != 0 {
+			ratio = fmt.Sprintf("%.2f×", av/bv)
+		}
+		fmt.Fprintf(sb, "| %s | %s | %s | %s | %s | %s |\n", it.wl, it.name, cell(kv, kok), cell(bv, bok), cell(av, aok), ratio)
+	}
+	sb.WriteString("\n")
 }

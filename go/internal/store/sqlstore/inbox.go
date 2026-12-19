@@ -264,15 +264,6 @@ func (t *tx) AcceptInboxBatch(items []store.InboxItem, now store.UnixMillis) (st
 				addReceipts++
 			}
 		}
-		if err := t.capAdd(famInboxEvents, addEvents, lim.MaxInboxEvents); err != nil {
-			return err
-		}
-		if err := t.capAdd(famInboxBytes, addBytes, lim.MaxInboxBytes); err != nil {
-			return err
-		}
-		if err := t.capAdd(famInboxReceipts, addReceipts, lim.MaxInboxReceipts); err != nil {
-			return err
-		}
 		for sid, n := range add {
 			cur := ledgers[sid]
 			if cur == nil {
@@ -287,6 +278,10 @@ func (t *tx) AcceptInboxBatch(items []store.InboxItem, now store.UnixMillis) (st
 			if cur.receipts+n.receipts > lim.MaxInboxReceiptsPerSess {
 				return store.Quota("session inbox receipts")
 			}
+		}
+		if err := t.capAddMany(capDelta{famInboxEvents, addEvents, lim.MaxInboxEvents},
+			capDelta{famInboxBytes, addBytes, lim.MaxInboxBytes}, capDelta{famInboxReceipts, addReceipts, lim.MaxInboxReceipts}); err != nil {
+			return err
 		}
 		for start := 0; start < len(accepted); start += chunk {
 			part := accepted[start:min(start+chunk, len(accepted))]
@@ -311,12 +306,18 @@ func (t *tx) AcceptInboxBatch(items []store.InboxItem, now store.UnixMillis) (st
 			sids = append(sids, sid)
 		}
 		slices.Sort(sids)
-		for _, sid := range sids {
-			n := add[sid]
-			if _, err := t.exec(`INSERT INTO inbox_ledger (session_id, events, bytes, receipts) VALUES (?, ?, ?, ?)
+		// One multi-row upsert per chunk of sessions (in session order, the
+		// order the rows were locked in).
+		for start := 0; start < len(sids); start += chunk {
+			part := sids[start:min(start+chunk, len(sids))]
+			args := make([]any, 0, 4*len(part))
+			for _, sid := range part {
+				n := add[sid]
+				args = append(args, []byte(sid), n.events, n.bytes, n.receipts)
+			}
+			if _, err := t.exec(`INSERT INTO inbox_ledger (session_id, events, bytes, receipts) VALUES `+placeholders(len(part), 4)+`
 				ON CONFLICT (session_id) DO UPDATE SET events = inbox_ledger.events + excluded.events,
-				bytes = inbox_ledger.bytes + excluded.bytes, receipts = inbox_ledger.receipts + excluded.receipts`,
-				[]byte(sid), n.events, n.bytes, n.receipts); err != nil {
+				bytes = inbox_ledger.bytes + excluded.bytes, receipts = inbox_ledger.receipts + excluded.receipts`, args...); err != nil {
 				return err
 			}
 		}

@@ -21,8 +21,12 @@ sweep or regular empty claim anywhere.
 - Shipped drainers:
   - `WorkDrainer`: `ClaimDue`, then the handler (Complete / Retry(at) / Park / Abandon), then a
     settle tx. Its final batch is one tx that claims nothing and reads `NextDue`.
+    With `HandleBatch` set, a lane's run of claims is offered to it first: it settles a prefix
+    itself (delivery: one inbox transaction and one `CompleteWorks` for a room's run) and returns
+    its length; the next claim goes through `Handle`, then the rest is offered again. Order and
+    the stop-at-first-unsettled rule are unchanged.
   - `ExpiryDrainer`: `PruneExpired` in pages until a short page, then `NextExpiry`. It has
-    optional `Granularity` rounding.
+    optional `Granularity` rounding. Each page is a few set-based statements, not one per row.
   - `Router` dispatches by partition name.
 - Ordering: `ClaimDue` lane order gives per-room order, and the drainer keeps it across
   retries. One claim can lease a prefix of a lane (`PerLane > 1`). The drainer runs a lane's

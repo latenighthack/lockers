@@ -53,7 +53,7 @@ func runCmd(args []string) int {
 	pgDSN := fs.String("pg-dsn", "", "Postgres URL of the cluster (needs pg_stat_statements) for SQL call counts")
 	pid := fs.Int("pid", 0, "server process id (CPU time and RSS)")
 	suffix := fs.String("suffix", "", "appended to every workload name (_heavy) so two runs of one workload can share a report")
-	which := fs.String("workloads", "fanout,catchup,batch,snapshot,idle", "comma-separated workloads")
+	which := fs.String("workloads", "fanout,catchup,batch,snapshot,getall,idle", "comma-separated workloads")
 	var p Params
 	fs.IntVar(&p.Sessions, "sessions", 50, "fanout: sessions (N)")
 	fs.IntVar(&p.Rooms, "rooms", 20, "fanout: rooms (M)")
@@ -74,6 +74,8 @@ func runCmd(args []string) int {
 	fs.IntVar(&p.SnapPage, "snap-page", 64, "snapshot: page size (server cap 64)")
 	fs.IntVar(&p.SnapCount, "snap-count", 4, "snapshot: snapshots per pass")
 	fs.IntVar(&p.SnapConc, "snap-conc", 1, "snapshot: concurrency of the second pass (1 skips it); the server allows 4 snapshot leases per room per minute")
+	fs.IntVar(&p.GetAllCount, "getall-count", 6, "getall: paged whole-room GetAllLockers reads in a row (fresh room of --snap-lockers)")
+	fs.DurationVar(&p.GetAllRetry, "getall-retry", 2*time.Second, "getall: how long the first page of a read retries RESOURCE_EXHAUSTED")
 	fs.IntVar(&p.IdleSessions, "idle-sessions", 50, "idle: connected sessions")
 	fs.DurationVar(&p.IdleDuration, "idle-duration", 20*time.Second, "idle: observation window")
 	_ = fs.Parse(args)
@@ -108,6 +110,8 @@ func runCmd(args []string) int {
 				rs = []*Result{e.batchWorkload(ctx)}
 			case "snapshot":
 				rs = e.snapshotWorkload(ctx)
+			case "getall":
+				rs = []*Result{e.getAllWorkload(ctx)}
 			case "idle":
 				rs = []*Result{e.idleWorkload(ctx)}
 			default:

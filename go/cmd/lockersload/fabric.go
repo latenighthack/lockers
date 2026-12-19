@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -149,6 +150,58 @@ type fabric struct {
 	stopRead context.CancelFunc
 	readCtx  context.Context
 	readers  sync.WaitGroup
+	// commits (optional) correlates received events with the time their
+	// write was acknowledged (payload bytes 9..12 carry the write's mark).
+	commits *commitMarks
+}
+
+// commitMarks records, per write mark, when the write returned and when its
+// events arrived, for the "delivery after the write committed" series: the
+// delivery path alone, without the time a write spent being retried by
+// admission control before it committed.
+type commitMarks struct {
+	mu       sync.Mutex
+	commit   map[uint32]time.Time
+	arrivals map[uint32][]time.Time
+}
+
+func newCommitMarks() *commitMarks {
+	return &commitMarks{commit: map[uint32]time.Time{}, arrivals: map[uint32][]time.Time{}}
+}
+
+func (m *commitMarks) committed(mark uint32, at time.Time) {
+	m.mu.Lock()
+	m.commit[mark] = at
+	m.mu.Unlock()
+}
+
+func (m *commitMarks) arrived(mark uint32, at time.Time) {
+	m.mu.Lock()
+	m.arrivals[mark] = append(m.arrivals[mark], at)
+	m.mu.Unlock()
+}
+
+// observe records arrival - commit for every event (0 when the event
+// arrived before the client saw the write's response).
+func (m *commitMarks) observe(col *collector, series string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for mark, as := range m.arrivals {
+		c, ok := m.commit[mark]
+		if !ok {
+			continue
+		}
+		for _, a := range as {
+			col.obs(series, max(0, a.Sub(c)))
+		}
+	}
+}
+
+// markedPayload is payload with a write mark in bytes 9..12.
+func markedPayload(intended time.Time, marker byte, size int, mark uint32) []byte {
+	b := payload(intended, marker, max(size, 13))
+	binary.BigEndian.PutUint32(b[9:], mark)
+	return b
 }
 
 // parallel runs fn(i) for i in [0,n) on up to workers goroutines, returning
@@ -188,12 +241,21 @@ func (f *fabric) createSessions(ctx context.Context, n int) error {
 	f.sessions = make([]*sess, n)
 	return parallel(n, 16, func(i int) error {
 		ws := testkit.NewWireSession(tbx)
-		w, err := ws.Create(ctx, f.base)
-		if err != nil {
+		for attempt := 0; ; attempt++ {
+			w, err := ws.Create(ctx, f.base)
+			if err == nil {
+				f.sessions[i] = &sess{ws: ws, w: w}
+				return nil
+			}
+			// The global CPU admission bucket (shared with writes, e.g. a
+			// room seed just before) refuses with RESOURCE_EXHAUSTED; a
+			// connector backs off and retries the same identity.
+			if strings.Contains(err.Error(), "RESOURCE_EXHAUSTED") && attempt < maxRetries && ctx.Err() == nil {
+				backoff(attempt)
+				continue
+			}
 			return fmt.Errorf("create session: %w", err)
 		}
-		f.sessions[i] = &sess{ws: ws, w: w}
-		return nil
 	})
 }
 
@@ -271,6 +333,9 @@ func (f *fabric) consume(ctx context.Context, s *sess, evs []*commonv1.Event, se
 		marked++
 		if series != "" {
 			f.col.obs(series, now.Sub(time.Unix(0, int64(binary.BigEndian.Uint64(p)))))
+		}
+		if f.commits != nil && len(p) >= 13 {
+			f.commits.arrived(binary.BigEndian.Uint32(p[9:]), now)
 		}
 	}
 	if marked > 0 {

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/latenighthack/lockers/go/internal/store"
 )
@@ -394,21 +395,12 @@ func (t *tx) GetSnapshotPage(token []byte, index int, binding []byte, now store.
 
 // ---------- retention ----------
 
-type expiring struct {
-	at   int64
-	tbl  int
-	a, b []byte
-	kind string
-}
-
-const (
-	tblReceipt = iota
-	tblWork
-	tblOutcome
-	tblProof
-	tblSnapshot
-)
-
+// PruneExpired deletes up to limit expired rows, set-based: one bounded
+// DELETE per retention table (the expiry index picks the page, so the
+// statement count is independent of the page size), with the counters the
+// deleted rows held released in aggregate. Tables are visited in a fixed
+// order with a shared budget; a full page (n == limit) makes the expiry
+// drainer run again, so a backlog in one table never hides another's.
 func (t *tx) PruneExpired(now store.UnixMillis, limit int) (int, error) {
 	var n int
 	err := t.write(func() error {
@@ -416,94 +408,112 @@ func (t *tx) PruneExpired(now store.UnixMillis, limit int) (int, error) {
 		if limit < 1 || limit > 4096 {
 			return store.Invalid("prune limit")
 		}
-		var all []expiring
-		collect := func(tbl int, q string) error {
-			rows, err := t.query(q, int64(now), limit)
+		at := int64(now)
+		// Receipts: release each session's receipt count and the global one.
+		rows, err := t.mutRows(`DELETE FROM inbox_receipts WHERE (session_id, event_id) IN (
+			SELECT session_id, event_id FROM inbox_receipts WHERE expires_at <= ? ORDER BY expires_at LIMIT ?)
+			RETURNING session_id`, at, limit)
+		if err != nil {
+			return err
+		}
+		perSession := map[string]int64{}
+		var receipts int64
+		for rows.Next() {
+			var sid []byte
+			if err := rows.Scan(&sid); err != nil {
+				rows.Close()
+				return err
+			}
+			perSession[string(sid)]++
+			receipts++
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		if receipts > 0 {
+			if err := t.releaseReceipts(perSession); err != nil {
+				return err
+			}
+			if err := t.capAdd(famInboxReceipts, -receipts, 0); err != nil {
+				return err
+			}
+			n += int(receipts)
+		}
+		del := func(q string) (int64, error) {
+			if n >= limit {
+				return 0, nil
+			}
+			res, err := t.exec(q, at, limit-n)
 			if err != nil {
+				return 0, err
+			}
+			k, err := affected(res)
+			n += int(k)
+			return k, err
+		}
+		if _, err := del(`DELETE FROM work WHERE (kind, work_id) IN (
+			SELECT kind, work_id FROM work WHERE state = 3 AND completed_at + retain_for <= ?
+			ORDER BY completed_at + retain_for LIMIT ?)`); err != nil {
+			return err
+		}
+		if _, err := del(`DELETE FROM write_outcomes WHERE (room_id, op_id) IN (
+			SELECT room_id, op_id FROM write_outcomes WHERE expires_at <= ? ORDER BY expires_at LIMIT ?)`); err != nil {
+			return err
+		}
+		proofs, err := del(`DELETE FROM used_proofs WHERE identity IN (
+			SELECT identity FROM used_proofs WHERE expires_at <= ? ORDER BY expires_at LIMIT ?)`)
+		if err != nil {
+			return err
+		}
+		if err := t.capAdd(famProofs, -proofs, 0); err != nil {
+			return err
+		}
+		if n < limit {
+			// Pages first (they hang off the lease), then the same leases:
+			// both statements pick the earliest expired leases, and a lease
+			// created meanwhile is not expired, so they agree.
+			if _, err := t.exec(`DELETE FROM snapshot_pages WHERE token IN (
+				SELECT token FROM snapshot_leases WHERE expiry <= ? ORDER BY expiry, token LIMIT ?)`, at, limit-n); err != nil {
 				return err
 			}
-			defer rows.Close()
-			for rows.Next() {
-				e := expiring{tbl: tbl}
-				var err error
-				if tbl == tblWork {
-					err = rows.Scan(&e.at, &e.kind, &e.a)
-				} else {
-					err = rows.Scan(&e.at, &e.a, &e.b)
-				}
-				if err != nil {
-					return err
-				}
-				all = append(all, e)
-			}
-			return rows.Err()
-		}
-		for _, c := range []struct {
-			tbl int
-			q   string
-		}{
-			{tblReceipt, `SELECT expires_at, session_id, event_id FROM inbox_receipts WHERE expires_at <= ? ORDER BY expires_at LIMIT ?`},
-			{tblWork, `SELECT completed_at + retain_for, kind, work_id FROM work WHERE state = 3 AND completed_at + retain_for <= ? ORDER BY completed_at + retain_for LIMIT ?`},
-			{tblOutcome, `SELECT expires_at, room_id, op_id FROM write_outcomes WHERE expires_at <= ? ORDER BY expires_at LIMIT ?`},
-			{tblProof, `SELECT expires_at, identity, identity FROM used_proofs WHERE expires_at <= ? ORDER BY expires_at LIMIT ?`},
-			{tblSnapshot, `SELECT expiry, token, token FROM snapshot_leases WHERE expiry <= ? ORDER BY expiry LIMIT ?`},
-		} {
-			if err := collect(c.tbl, c.q); err != nil {
+			if _, err := del(`DELETE FROM snapshot_leases WHERE token IN (
+				SELECT token FROM snapshot_leases WHERE expiry <= ? ORDER BY expiry, token LIMIT ?)`); err != nil {
 				return err
 			}
-		}
-		slices.SortStableFunc(all, func(x, y expiring) int {
-			if x.at != y.at {
-				if x.at < y.at {
-					return -1
-				}
-				return 1
-			}
-			return x.tbl - y.tbl
-		})
-		if len(all) > limit {
-			all = all[:limit]
-		}
-		for _, e := range all {
-			var err error
-			switch e.tbl {
-			case tblReceipt:
-				var sid []byte
-				var found bool
-				r, err2 := t.mutRow(`DELETE FROM inbox_receipts WHERE session_id = ? AND event_id = ? RETURNING session_id`, e.a, e.b)
-				if err2 != nil {
-					return err2
-				}
-				if found, err = scanErr(r.Scan(&sid)); err == nil && found {
-					if _, err = t.exec(`UPDATE inbox_ledger SET receipts = receipts - 1 WHERE session_id = ?`, sid); err == nil {
-						err = t.capAdd(famInboxReceipts, -1, 0)
-					}
-				}
-			case tblWork:
-				_, err = t.exec(`DELETE FROM work WHERE kind = ? AND work_id = ? AND state = 3`, e.kind, e.a)
-			case tblOutcome:
-				_, err = t.exec(`DELETE FROM write_outcomes WHERE room_id = ? AND op_id = ?`, e.a, e.b)
-			case tblProof:
-				var res interface{ RowsAffected() (int64, error) }
-				if res, err = t.exec(`DELETE FROM used_proofs WHERE identity = ?`, e.a); err == nil {
-					var k int64
-					if k, err = res.RowsAffected(); err == nil {
-						err = t.capAdd(famProofs, -k, 0)
-					}
-				}
-			case tblSnapshot:
-				if _, err = t.exec(`DELETE FROM snapshot_pages WHERE token = ?`, e.a); err == nil {
-					_, err = t.exec(`DELETE FROM snapshot_leases WHERE token = ?`, e.a)
-				}
-			}
-			if err != nil {
-				return err
-			}
-			n++
 		}
 		return nil
 	})
 	return n, err
+}
+
+// releaseReceipts subtracts pruned receipts from their sessions' ledger rows
+// in bounded multi-row statements, in session order (the order
+// AcceptInboxBatch locks ledger rows in).
+func (t *tx) releaseReceipts(perSession map[string]int64) error {
+	sids := make([]string, 0, len(perSession))
+	for sid := range perSession {
+		sids = append(sids, sid)
+	}
+	slices.Sort(sids)
+	for start := 0; start < len(sids); start += chunk {
+		part := sids[start:min(start+chunk, len(sids))]
+		var b strings.Builder
+		args := make([]any, 0, 3*len(part))
+		b.WriteString(`UPDATE inbox_ledger SET receipts = receipts - CASE session_id`)
+		for _, sid := range part {
+			b.WriteString(` WHEN ` + t.d.typed("bytea") + ` THEN ` + t.d.typed("bigint"))
+			args = append(args, []byte(sid), perSession[sid])
+		}
+		b.WriteString(` ELSE 0 END WHERE session_id IN `)
+		b.WriteString(t.d.inList(len(part), "bytea"))
+		for _, sid := range part {
+			args = append(args, []byte(sid))
+		}
+		if _, err := t.exec(b.String(), args...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (t *tx) NextExpiry() (store.UnixMillis, bool, error) {

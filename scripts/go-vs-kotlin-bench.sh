@@ -14,12 +14,15 @@
 # Knobs (defaults in parentheses):
 #   BENCH_OUT          report path (docs/go/PERF.md; a temp file when BENCH_QUICK=1)
 #   BENCH_ONLY         "kotlin" or "go" to run one server (both); the report then has one column
-#   BENCH_WORKLOADS    comma list for the main run (fanout,catchup,batch,snapshot,idle)
+#   BENCH_WORKLOADS    comma list for the main run (fanout,catchup,batch,snapshot,getall,idle)
 #   BENCH_HEAVY        0 skips the saturation fan-out run (1)
 #   BENCH_LOAD_ARGS    extra flags for `lockersload run` (e.g. "--rate 150 --fanout 8"); see lockersload run -h
 #   BENCH_SKIP_BUILD   1 reuses existing server/run/build/install and go binaries in BENCH_BIN (0)
 #   BENCH_BIN          directory for built Go binaries (<work dir>/bin)
 #   BENCH_KEEP         1 keeps the work dir (logs, JSON, postgres data) (0)
+#   BENCH_GO_BEFORE    comma list of Go result JSONs from an earlier build (a kept work dir's go.json,go-heavy.json);
+#                      the report then has a "Go before and after" section
+#   BENCH_BEFORE_LABEL one line describing that earlier build (commit, machine state)
 #   PG_BIN             directory with initdb/postgres/pg_ctl/psql (PATH, else /opt/homebrew/bin)
 #   LOCKERS_FH_WORKSPACE, LOCKERS_MAVEN_REPO   explicit isolated Gradle inputs, as in scripts/claim-load.sh
 #
@@ -38,6 +41,8 @@ OUT_MD="${BENCH_OUT:-docs/go/PERF.md}"
 if [[ "$QUICK" == 1 && -z "${BENCH_OUT:-}" ]]; then OUT_MD="$WORK/PERF.quick.md"; fi
 mkdir -p "$BIN"
 
+load_avg() { if [[ "$(uname -s)" == Darwin ]]; then sysctl -n vm.loadavg | tr -d '{}' | xargs; else cut -d' ' -f1-3 /proc/loadavg; fi; }
+LOAD_START="$(load_avg)"
 PIDS=()
 PG_STARTED=0
 cleanup() {
@@ -142,7 +147,7 @@ stop_server() {
 }
 
 # ---------------------------------------------------------------- workloads
-MAIN_ARGS=(--workloads "${BENCH_WORKLOADS:-fanout,catchup,batch,snapshot,idle}")
+MAIN_ARGS=(--workloads "${BENCH_WORKLOADS:-fanout,catchup,batch,snapshot,getall,idle}")
 HEAVY_ARGS=(--workloads fanout --suffix heavy --rate 200 --fanout 10 --duration 10s --warmup 0)
 if [[ "$QUICK" == 1 ]]; then
   MAIN_ARGS+=(--warmup 1s --duration 4s --rate 50 --sessions 20 --rooms 10 --fanout 3
@@ -194,8 +199,11 @@ COMMIT="$(git rev-parse --short HEAD)$(git diff --quiet HEAD -- . 2>/dev/null ||
   echo "Go storage=Postgres via lockersd --storage postgres --scratch-db"
   echo "Quick mode=$([[ "$QUICK" == 1 ]] && echo yes || echo no)"
   echo "Driver flags=${MAIN_ARGS[*]} ${EXTRA[*]:-}"
+  echo "Load average (1/5/15 min) at start / end=$LOAD_START / $(load_avg) (other processes on the machine compete with the run)"
 } >"$WORK/meta.txt"
 
-"$BIN/lockersload" report --kotlin "$(pick kotlin)" --go "$(pick go)" --meta "$WORK/meta.txt" --out "$OUT_MD"
+BEFORE_ARGS=()
+if [[ -n "${BENCH_GO_BEFORE:-}" ]]; then BEFORE_ARGS=(--go-before "$BENCH_GO_BEFORE" --before-label "${BENCH_BEFORE_LABEL:-}"); fi
+"$BIN/lockersload" report --kotlin "$(pick kotlin)" --go "$(pick go)" --meta "$WORK/meta.txt" ${BEFORE_ARGS[@]+"${BEFORE_ARGS[@]}"} --out "$OUT_MD"
 echo; echo "wrote $OUT_MD"
 if [[ "$FAILED" == 1 ]]; then echo "WARNING: at least one workload failed; see the report and logs (BENCH_KEEP=1)" >&2; exit 1; fi
