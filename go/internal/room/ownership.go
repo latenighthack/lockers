@@ -12,7 +12,7 @@ import (
 
 // LocalPartition is the single partition a single-node host indexes room work
 // under (delivery and agent work). Delivery workers claim it.
-const LocalPartition = "local"
+const LocalPartition = "standalone" // = delivery.StandalonePartition
 
 // Placement is where writes to a (keyspace, room) shard are coordinated.
 type Placement struct {
@@ -44,7 +44,7 @@ var ErrClaimCapacity = errors.New("room: permanent room claim namespace exhauste
 type LocalOwnership struct{}
 
 func (LocalOwnership) Resolve(context.Context, int64, []byte) (Placement, error) {
-	return Placement{Local: true, Partition: LocalPartition}, nil
+	return Placement{Local: true, Partition: LocalPartition, Fence: store.Fence{Partition: LocalPartition}}, nil
 }
 func (LocalOwnership) Invalidate([]byte) {}
 

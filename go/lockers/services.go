@@ -15,27 +15,9 @@ import (
 	"github.com/latenighthack/lockers/go/internal/room"
 )
 
-type (
-	sessionService struct {
-		sessionv1.UnimplementedSessionServer
-	}
-	gatewayService struct {
-		sessionv1.UnimplementedSessionGatewayServer
-	}
-	pushService      struct{ pushv1.UnimplementedPushServer }
-	pushAdminService struct {
-		pushv1.UnimplementedPushAdminServer
-	}
-	pushGwService struct {
-		pushv1.UnimplementedPushGatewayServer
-	}
-	clusterService struct {
-		clusterv1.UnimplementedClusterServer
-	}
-	broadcastService struct {
-		broadcastv1.UnimplementedBroadcastAdminServer
-	}
-)
+type clusterService struct {
+	clusterv1.UnimplementedClusterServer
+}
 
 // newRoomService builds the Room service from the host configuration. It
 // serves Capabilities at once and every other RPC once Open binds the store.
@@ -51,19 +33,19 @@ func newRoomService(cfg Config) *room.Service {
 }
 
 // registerPublic mounts Kotlin's clientServices: Session, Room, Push.
-func registerPublic(s grpc.ServiceRegistrar, room *room.Service) {
-	sessionv1.RegisterSessionServer(s, sessionService{})
+func registerPublic(s grpc.ServiceRegistrar, room *room.Service, sessions *sessionLayer, pb *pushBridge) {
+	sessionv1.RegisterSessionServer(s, sessions.session)
 	roomv1.RegisterRoomServer(s, room)
-	pushv1.RegisterPushServer(s, pushService{})
+	pushv1.RegisterPushServer(s, pb)
 }
 
 // registerPrivileged mounts Kotlin's adminServices and peerServices.
-func registerPrivileged(s grpc.ServiceRegistrar, room *room.Service) {
-	pushv1.RegisterPushAdminServer(s, pushAdminService{})
-	broadcastv1.RegisterBroadcastAdminServer(s, broadcastService{})
+func registerPrivileged(s grpc.ServiceRegistrar, room *room.Service, sessions *sessionLayer, pb *pushBridge) {
+	pushv1.RegisterPushAdminServer(s, pb)
+	broadcastv1.RegisterBroadcastAdminServer(s, pb)
 	clusterv1.RegisterClusterServer(s, clusterService{})
-	sessionv1.RegisterSessionGatewayServer(s, gatewayService{})
-	pushv1.RegisterPushGatewayServer(s, pushGwService{})
+	sessionv1.RegisterSessionGatewayServer(s, sessions.gateway)
+	pushv1.RegisterPushGatewayServer(s, pb)
 	roomv1.RegisterRoomServer(s, room)
 }
 

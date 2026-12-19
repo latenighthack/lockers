@@ -1,6 +1,11 @@
 package lockers
 
-import "net/http"
+import (
+	"net/http"
+	"time"
+
+	"github.com/latenighthack/lockers/go/internal/push"
+)
 
 // StorageKind selects the storage backend.
 type StorageKind string
@@ -31,6 +36,9 @@ type Config struct {
 
 	Limits Limits
 
+	// Push configures vendor push delivery (see PushConfig).
+	Push PushConfig
+
 	// DisableDeliveryOutbox mirrors LOCKERS_DELIVERY_OUTBOX_ENABLED=false.
 	DisableDeliveryOutbox bool
 
@@ -55,4 +63,33 @@ type Config struct {
 
 	// MetricsHandler, when set, is served at /metrics on the public handler.
 	MetricsHandler http.Handler
+}
+
+// PushAPNSConfig and PushFCMConfig configure the real vendor providers.
+type (
+	PushAPNSConfig = push.APNSConfig
+	PushFCMConfig  = push.FCMConfig
+)
+
+// PushConfig mirrors the Kotlin APNS_*, FCM_CREDENTIALS_PATH and push dispatch
+// settings. With no real provider configured the dev sink serves every backend
+// (records attempts, sends nothing). Tokens and payloads are never logged.
+type PushConfig struct {
+	// APNS: APNS_TEAM_ID, APNS_KEY_ID, APNS_KEY_PATH (or KeyPEM), APNS_TOPIC.
+	APNS PushAPNSConfig
+	// FCM: FCM_CREDENTIALS_PATH (or CredentialsJSON).
+	FCM PushFCMConfig
+	// DisableSink turns off the dev sink: backends without a configured real
+	// provider are then unsupported (not advertised, not drained).
+	DisableSink bool
+	// Dispatch knobs; zero values take the Kotlin defaults (5 attempts,
+	// 1s..60s backoff, 32 sends per backend, 30s send timeout, 1024 pending
+	// pushes per session).
+	MaxAttempts               int
+	BaseDelay, MaxDelay       time.Duration
+	SendConcurrencyPerBackend int
+	SendTimeout               time.Duration
+	MaxPendingPerSession      int
+	// WorkerDisabled makes this node enqueue-only (PUSH_WORKER_ENABLED=false).
+	WorkerDisabled bool
 }
