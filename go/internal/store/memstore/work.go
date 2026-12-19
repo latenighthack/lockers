@@ -291,6 +291,22 @@ func (t *tx) ParkWork(c store.Claim, reason string, now store.UnixMillis) error 
 	})
 }
 
+func (t *tx) ReleaseWork(c store.Claim) error {
+	return t.write(func() error {
+		k, w, err := t.leased(c)
+		if err != nil {
+			return err
+		}
+		w.State = store.WorkPending
+		w.LeaseOwner, w.LeaseToken, w.LeaseUntil = "", "", 0
+		if w.Attempts > 0 {
+			w.Attempts--
+		}
+		t.st.work[k] = w
+		return nil
+	})
+}
+
 func (t *tx) AdvanceWork(c store.Claim, cursor []byte) error {
 	return t.write(func() error {
 		if len(cursor) > store.MaxIDBytes {
