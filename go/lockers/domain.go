@@ -71,7 +71,7 @@ func newSessionLayer(cfg Config, cl *clusterLayer) *sessionLayer {
 	l := &sessionLayer{store: &lazyStore{}, hub: session.NewHub(), cl: cl}
 	clock := cfg.Clock
 	l.acceptor = &gateway.Acceptor{Hub: l.hub, Metrics: cfg.Metrics}
-	scfg := session.Config{Store: l.store, Hub: l.hub, Clock: clock, Metrics: cfg.Metrics}
+	scfg := session.Config{Store: l.store, Hub: l.hub, Clock: clock, Metrics: cfg.Metrics, Limits: cfg.Limits.storeLimits()}
 	l.gateway = &gateway.Service{Store: l.store, Acceptor: l.acceptor, Clock: clock}
 	if cl != nil {
 		// Session opens are resolved on the session ring before the sequence

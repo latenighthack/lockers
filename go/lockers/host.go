@@ -88,6 +88,10 @@ func New(cfg Config) (*Host, error) {
 	if cfg.Limits.MaxLockerPayloadBytes <= 0 {
 		cfg.Limits.MaxLockerPayloadBytes = defaultMaxLockerPayloadBytes
 	}
+	if err := cfg.Limits.Validate(); err != nil {
+		return nil, err
+	}
+	cfg.Limits = cfg.Limits.withDefaults()
 	if cfg.Clock == nil {
 		cfg.Clock = SystemClock{}
 	}

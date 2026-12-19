@@ -29,6 +29,9 @@ func newRoomService(cfg Config, cl *clusterLayer) *room.Service {
 		Ownership:             roomOwnership(cl),
 		Forwarder:             roomForwarder(cl),
 		Metrics:               cfg.Metrics,
+		RoomWritesPerSecond:   int(cfg.Limits.RoomWritesPerSecond),
+		RoomWriteBurst:        int(cfg.Limits.RoomWriteBurst),
+		Limits:                cfg.Limits.roomLimits(),
 	}
 	if cl != nil {
 		rc.AgentWorkLease = cl.agentLease
