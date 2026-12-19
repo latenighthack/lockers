@@ -76,6 +76,19 @@ type Tx interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
+// SQLTx is implemented by every Tx the host passes to DB.InTx callbacks. The
+// transaction is the one Lockers domain operations run in, so extension SQL
+// and domain changes commit (or roll back) together.
+type SQLTx interface {
+	Tx
+	// AfterCommit runs f once the transaction has committed (never if it
+	// rolls back or is retried).
+	AfterCommit(f func())
+	// Dialect is the SQL dialect of the transaction (DialectSQLite for memory
+	// storage).
+	Dialect() Dialect
+}
+
 // Timer is a one-shot timer.
 type Timer interface{ Stop() bool }
 

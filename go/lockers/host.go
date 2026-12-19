@@ -13,6 +13,7 @@ import (
 
 	"github.com/latenighthack/lockers/go/internal/push"
 	"github.com/latenighthack/lockers/go/internal/store"
+	"github.com/latenighthack/lockers/go/internal/store/postgres"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -56,6 +57,9 @@ type Host struct {
 	session *sessionLayer
 	cancel  context.CancelFunc
 	started []Extension
+
+	listener *postgres.Listener
+	wakes    wakeFanout
 
 	pushBridge *pushBridge
 	pushSvc    *push.Service
@@ -204,22 +208,23 @@ func (h *Host) open(ctx context.Context) error {
 		return err
 	}
 	h.db = db
-	// Lockers' own schema has no migrations yet; later waves add them under "lockers".
-	if err := db.migrate(ctx, "lockers", dialect, h.cfg.Storage, nil, h.cfg.Clock); err != nil {
-		return err
-	}
+	// The Lockers domain schema is migrated by openDB (component "lockers").
 	for _, ext := range h.exts {
-		if err := db.migrate(ctx, ext.Name(), dialect, h.cfg.Storage, ext.Migrations(), h.cfg.Clock); err != nil {
+		if err := db.migrate(ctx, ext.Name(), h.cfg.Storage, ext.Migrations(), h.cfg.Clock); err != nil {
 			return err
 		}
 	}
 	runCtx, cancel := context.WithCancel(context.Background())
 	h.cancel = cancel
 	h.sched = newScheduler(runCtx, h.cfg.Clock)
+	st := db.store()
+	// Work committed by this process wakes its own workers after commit
+	// (coalesced); on Postgres the listener below carries other nodes' wakes.
+	st.SetOnCommit(h.wakes.wakePartitions)
 	// Push attaches to the domain store before delivery starts, so every
 	// offline delivery reaches the push policy; its broadcast fans out to live
 	// streams through the session layer's acceptor.
-	if err := h.session.open(runCtx, h.cfg, func(st store.Store) error {
+	if err := h.session.open(runCtx, st, h.cfg, func(st store.Store) error {
 		svc, err := h.attachPush(runCtx, st, h.session.acceptor)
 		if err != nil {
 			return fmt.Errorf("lockers: attach push: %w", err)
@@ -229,10 +234,17 @@ func (h *Host) open(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
+	h.wakes.add(h.session.worker.Sched())
+	if h.pushSvc != nil {
+		h.wakes.add(h.pushSvc)
+	}
 	// Room commits share the domain store and wake delivery after commit.
-	if st, err := h.session.store.get(); err == nil {
-		h.room.SetWake(h.session.wakeDelivery)
-		if err := h.room.Start(runCtx, st); err != nil {
+	h.room.SetWake(h.session.wakeDelivery)
+	if err := h.room.Start(runCtx, st); err != nil {
+		return err
+	}
+	if dialect == DialectPostgres {
+		if err := h.listen(ctx, runCtx); err != nil {
 			return err
 		}
 	}
@@ -244,6 +256,36 @@ func (h *Host) open(ctx context.Context) error {
 		h.started = append(h.started, ext)
 	}
 	return nil
+}
+
+// listen starts the Postgres wake listener and waits until it is subscribed;
+// its ready signal recovers every assigned partition, covering work
+// committed before the subscription.
+func (h *Host) listen(ctx, runCtx context.Context) error {
+	h.listener = postgres.NewListener(postgres.ListenerConfig{DSN: h.cfg.DSN, Sink: &h.wakes})
+	ready := h.listener.Start(runCtx)
+	select {
+	case <-ready:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("lockers: postgres wake listener: %w", ctx.Err())
+	}
+}
+
+// domainStore is the Lockers domain store (nil before Open).
+func (h *Host) domainStore() store.Store {
+	if h.db == nil {
+		return nil
+	}
+	return h.db.store()
+}
+
+// storeStats reports the domain store's SQL statement counter.
+func (h *Host) storeStats() store.Stats {
+	if h.db == nil {
+		return store.Stats{}
+	}
+	return h.db.store().Stats()
 }
 
 // Handler is the public ktbuf handler (Session, Room, Push, extension services,
@@ -291,6 +333,10 @@ func (h *Host) closeLocked(ctx context.Context) error {
 		h.pushSvc = nil
 	}
 	errs = append(errs, h.session.close())
+	if h.listener != nil {
+		h.listener.Stop()
+		h.listener = nil
+	}
 	if h.sched != nil {
 		h.sched.close()
 	}
