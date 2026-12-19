@@ -67,7 +67,7 @@ KOTLIN_RUN="$REPO/server/run/build/install/run/bin/run"
 if [[ "${BENCH_SKIP_BUILD:-0}" != 1 ]]; then
   if [[ "$ONLY" != go ]]; then
     echo "== building the Kotlin server (gradle :server:run:installDist) =="
-    ./gradlew -q :server:run:installDist "${GRADLE_ARGS[@]}"
+    ./gradlew -q :server:run:installDist ${GRADLE_ARGS[@]+"${GRADLE_ARGS[@]}"}
   fi
   if [[ "$ONLY" != kotlin ]]; then
     echo "== building lockersd =="
@@ -147,7 +147,7 @@ HEAVY_ARGS=(--workloads fanout --suffix heavy --rate 200 --fanout 10 --duration 
 if [[ "$QUICK" == 1 ]]; then
   MAIN_ARGS+=(--warmup 1s --duration 4s --rate 50 --sessions 20 --rooms 10 --fanout 3
     --catchup-sessions 4 --catchup-rooms 4 --catchup-events 100 --batches 12 --batch-rooms 10
-    --snap-lockers 300 --snap-count 2 --snap-conc 2 --idle-sessions 10 --idle-duration 5s)
+    --snap-lockers 300 --snap-count 2 --idle-sessions 10 --idle-duration 5s)
   HEAVY_ARGS+=(--duration 3s --rate 100 --fanout 5 --sessions 20 --rooms 10)
 fi
 # shellcheck disable=SC2206
@@ -160,7 +160,7 @@ run_server() { # label start_fn
   "$start_fn"
   echo "$label ready at $BASE_URL (pid $SERVER_PID)"
   "$BIN/lockersload" run --target "$BASE_URL" --label "$label" --pg-dsn "$PG_STATS_DSN" --pid "$SERVER_PID" \
-    "${MAIN_ARGS[@]}" "${EXTRA[@]}" --out "$WORK/$label.json" || FAILED=1
+    "${MAIN_ARGS[@]}" ${EXTRA[@]+"${EXTRA[@]}"} --out "$WORK/$label.json" || FAILED=1
   if [[ "${BENCH_HEAVY:-1}" == 1 ]]; then
     "$BIN/lockersload" run --target "$BASE_URL" --label "$label" --pg-dsn "$PG_STATS_DSN" --pid "$SERVER_PID" \
       "${HEAVY_ARGS[@]}" --out "$WORK/$label-heavy.json" || FAILED=1

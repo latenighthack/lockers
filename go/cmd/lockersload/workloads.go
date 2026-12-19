@@ -245,8 +245,11 @@ func (e *env) catchupWorkload(ctx context.Context) *Result {
 			col.add("writes_ok", 1)
 		}
 	})
+	settleStart := time.Now()
+	e.settle(ctx)
 	qr := &Result{Counters: map[string]int64{}}
 	queueSQL := m.end(ctx, qr)
+	r.Derived["queue_settle_seconds"] = time.Since(settleStart).Seconds()
 	r.SQLExtra = map[string]*SQLStats{"queue_phase": queueSQL}
 	r.Derived["queue_phase_seconds"] = qr.Seconds
 	r.Derived["queue_phase_cpu_seconds"] = qr.CPUSec
@@ -473,7 +476,7 @@ func (e *env) snapshotWorkload(ctx context.Context) []*Result {
 
 func (e *env) idleWorkload(ctx context.Context) *Result {
 	p := e.p
-	r := e.newResult("idle", map[string]any{"sessions": p.IdleSessions, "duration_s": p.IdleDuration.Seconds()})
+	r := e.newResult("idle", map[string]any{"sessions": p.IdleSessions, "window_s": p.IdleDuration.Seconds(), "windows": 2})
 	f := newFabric(e.base)
 	defer f.close()
 	if err := f.createSessions(ctx, p.IdleSessions); err != nil {
@@ -491,8 +494,42 @@ func (e *env) idleWorkload(ctx context.Context) *Result {
 	time.Sleep(p.IdleDuration)
 	r.SQL = m.end(ctx, r)
 	r.finish(newCollector())
+	// A second window: due-time work left by earlier phases (expiring proofs,
+	// receipts, leases) can fire inside the first one; polling would show in both.
+	r2 := &Result{Counters: map[string]int64{}}
+	m = e.begin(ctx)
+	time.Sleep(p.IdleDuration)
+	r.SQLExtra = map[string]*SQLStats{"second_window": m.end(ctx, r2)}
+	r.Derived["second_window_cpu_seconds"] = r2.CPUSec
 	r.Derived["sql_calls_per_s"] = float64(r.SQL.Calls) / r.Seconds
 	r.Derived["sql_calls_excl_tx_per_s"] = float64(r.SQL.CallsNoTx) / r.Seconds
 	r.Derived["server_cpu_percent"] = 100 * r.CPUSec / r.Seconds
 	return r
+}
+
+// settle waits until the server has finished the asynchronous work the writes
+// started (delivery into the offline inbox): total SQL calls stop moving for
+// 1.5 s (up to 90 s). Without --pg-dsn it just waits 3 s.
+func (e *env) settle(ctx context.Context) {
+	if e.pg == nil {
+		time.Sleep(3 * time.Second)
+		return
+	}
+	deadline := time.Now().Add(90 * time.Second)
+	last, stable := int64(-1), 0
+	for time.Now().Before(deadline) && ctx.Err() == nil {
+		s := e.pg.read(ctx)
+		if s.Unavailable != "" {
+			time.Sleep(3 * time.Second)
+			return
+		}
+		if s.Calls == last {
+			if stable++; stable >= 3 {
+				return
+			}
+		} else {
+			last, stable = s.Calls, 0
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
 }

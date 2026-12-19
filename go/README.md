@@ -14,3 +14,5 @@ make test       # go vet + go test -race
 ```
 
 Only `Room.Capabilities` is implemented; every other RPC returns UNIMPLEMENTED until later waves land.
+
+`cmd/lockersload` drives a Kotlin or Go server over the real wire protocol (fan-out, offline catch-up, 64-item batches, paged snapshots, idle) and renders `docs/go/PERF.md` via `scripts/go-vs-kotlin-bench.sh`. Parity status: `docs/go/PARITY.md`.

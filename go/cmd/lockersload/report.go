@@ -30,7 +30,7 @@ func lat(series, field string) metric {
 	}
 }
 func cnt(name string) metric {
-	return func(r *Result) (float64, bool) { v, ok := r.Counters[name]; return float64(v), ok }
+	return func(r *Result) (float64, bool) { return float64(r.Counters[name]), true }
 }
 func der(name string) metric {
 	return func(r *Result) (float64, bool) { v, ok := r.Derived[name]; return v, ok }
@@ -278,7 +278,7 @@ func reportCmd(args []string) int {
 		"The fan-out workload again with a higher write rate and more subscribers per room, to show what happens when the offered load exceeds what a server delivers. Delivery that has not arrived by the end of a 10 s drain (or stalls for 3 s) is counted as undelivered, and the latency percentiles then cover only the delivered events (the Delivered / expected row shows how many).",
 		append(fanRows, common...))
 	section("(b) Offline catch-up", "catchup",
-		"Every session is subscribed to every room, goes offline, the events are written (queue phase), then all sessions reconnect at once (`WatchSession` Open) and replay. Replay latency is Open sent → the last expected event received; the replay phase's SQL is the measured SQL, the queue phase's SQL is shown separately.",
+		"Every session is subscribed to every room, goes offline, the events are written and the server finishes delivering them into the offline inboxes (queue phase; the driver waits until SQL activity has been quiet for 1.5 s), then all sessions reconnect at once (`WatchSession` Open) and replay. Replay latency is Open sent → the last expected event received; the replay phase's SQL is the measured SQL, the queue phase's SQL is shown separately.",
 		append([]row{
 			{"Open reply p50", lat("open_reply", "p50"), " ms"}, {"Open reply p95", lat("open_reply", "p95"), " ms"}, {"Open reply p99", lat("open_reply", "p99"), " ms"},
 			{"Replay complete p50", lat("replay_complete", "p50"), " ms"}, {"Replay complete p95", lat("replay_complete", "p95"), " ms"}, {"Replay complete p99", lat("replay_complete", "p99"), " ms"},
@@ -287,7 +287,7 @@ func reportCmd(args []string) int {
 			{"Bytes per replayed event", der("replay_frame_bytes_per_event"), " B"},
 			{"Replay SQL calls (total)", sqlm("calls"), ""}, {"Replay SQL rows", sqlm("rows"), ""}, {"Replay SQL calls per event", der("sql_calls_per_replayed_event"), ""},
 			{"Queue-phase write p95", lat("write", "p95"), " ms"}, {"Queue-phase write p99", lat("write", "p99"), " ms"},
-			{"Queue-phase SQL calls", sqlExtra("queue_phase", "calls"), ""}, {"Queue-phase SQL rows", sqlExtra("queue_phase", "rows"), ""}, {"Queue-phase seconds", der("queue_phase_seconds"), " s"},
+			{"Queue-phase SQL calls", sqlExtra("queue_phase", "calls"), ""}, {"Queue-phase SQL rows", sqlExtra("queue_phase", "rows"), ""}, {"Queue-phase seconds (writes + delivery to inbox)", der("queue_phase_seconds"), " s"}, {"  of which waiting for delivery to settle", der("queue_settle_seconds"), " s"},
 		}, common...))
 	section("(c) Batch writes", "batch",
 		"Closed-loop writers each post a 64-item `PostLockerChanges` batch (new lockers, one room) and wait for the reply; subscribers receive and acknowledge every item event.",
@@ -316,9 +316,9 @@ func reportCmd(args []string) int {
 		}, common...))
 	}
 	section("(e) Idle quiescence", "idle",
-		"Sessions connected and subscribed, no traffic. A server that polls shows steady SQL calls and CPU; one driven by timers and wake-ups shows near zero.",
+		"Sessions connected and subscribed, no traffic, observed in two consecutive windows after the earlier workloads. A server that polls shows steady SQL calls and CPU in both windows; one driven by timers and wake-ups shows near zero, apart from due-time work left by the earlier workloads (expiring proofs, receipts, leases), which can fire once in the first window and is visible in the statements below.",
 		[]row{{"SQL calls (total)", sqlm("calls"), ""}, {"SQL calls per second", der("sql_calls_per_s"), ""}, {"SQL calls excl. BEGIN/COMMIT/SET/LISTEN per second", der("sql_calls_excl_tx_per_s"), ""},
-			{"Server CPU %", der("server_cpu_percent"), " %"}, {"Server CPU seconds", cpu, " s"}, {"Server RSS at end", rss, " MB"}, {"Window", seconds, " s"}})
+			{"Second window: SQL calls", sqlExtra("second_window", "calls"), ""}, {"Second window: SQL rows", sqlExtra("second_window", "rows"), ""}, {"Server CPU %", der("server_cpu_percent"), " %"}, {"Server CPU seconds", cpu, " s"}, {"Server RSS at end", rss, " MB"}, {"First window", seconds, " s"}})
 
 	sb.WriteString(caveats(meta))
 	if *out == "" {
@@ -343,13 +343,14 @@ func caveats(meta map[string]string) string {
 	var sb strings.Builder
 	sb.WriteString("## Caveats\n\n")
 	for _, c := range []string{
-		"**One machine, one run.** The driver, the server under test and Postgres share one laptop-class machine and compete for CPU. Absolute numbers are not production numbers; use the ratios and the SQL counts. Run-to-run variation of tail latency (p99, max) is large; treat differences under ~20% as noise and re-run before concluding.",
+		"**One machine, one run, no isolation.** The driver, the server under test and Postgres share one laptop-class machine and compete for CPU, and nothing stops other processes on the machine (builds, other test runs) from adding noise; the run recorded here was made on a shared development machine. Absolute numbers are not production numbers; use the ratios and the SQL counts. Run-to-run variation of tail latency (p99, max) is large; treat differences under ~20% as noise and re-run before concluding.",
 		"**JVM warm-up.** Kotlin runs in a fresh JVM. Fan-out and batch discard a warm-up phase (5 s / a fifth of the batches), but catch-up, snapshot and idle have no warm-up beyond what the earlier workloads (run in the order fan-out, catch-up, batch, snapshot, idle against one server process) already did. Go has no JIT, so its first-run numbers are closer to its steady state.",
 		"**Servers ran with default limits and Postgres durability off.** Both use their default resource limits (they match: 50 writes/s per room, 100 reads/s per room, 1 MiB locker cap, 64-item batches, 64-locker pages), so a workload that exceeds a limit shows up as `write retries`. Postgres ran with `fsync=off`, `synchronous_commit=off`, `full_page_writes=off`: commit latency is understated for both.",
 		"**SQL counts** come from `pg_stat_statements` deltas (reset immediately before each measured phase, summed over every non-maintenance database). They count statements executed, not network round trips; the Kotlin driver (pgjdbc, simple `BEGIN`/`COMMIT` statements) and the Go driver (pgx) frame transactions differently, so the headline comparison is `SQL calls excl. BEGIN/COMMIT/SET/LISTEN` and `SQL rows`. `rows` is rows returned or affected by the statements. A second, independent measure would be Postgres's `pg_stat_database` `xact_commit`, which is not collected here.",
 		"**Bytes on the wire** are protobuf message sizes as the client saw them (websocket event frames, unary request/response bodies). HTTP/websocket framing, TLS and compression are excluded; both servers were driven over plain HTTP on loopback. Events batched into one websocket frame share one frame header, so bytes per event depends on how each server batches live delivery.",
 		"**Client-observed latency** includes the driver's own scheduling and Go GC. Delivery latency compares the driver's clock with itself (intended send time embedded in the payload), so it does not depend on clock sync. Payloads are open (unsealed) lockers of the stated size with no signatures; signature verification costs are therefore not exercised by these workloads.",
 		"**CPU and RSS** are sampled with `ps` on the server process only (not Postgres), CPU as a delta over the measured phase. The JVM's RSS includes heap it has reserved but may not need.",
+		"**Throughput on batch and saturation runs is limiter-bound.** Both servers apply the same admission limiters (per-room write and read buckets and, apparently, a global CPU-unit bucket), and the driver retries `RESOURCE_EXHAUSTED` like a connector would, so items/s and writes/s agree by construction. Compare latency of the successful attempt, CPU, memory and SQL, and read the `write retries` row as the amount of back-pressure each run absorbed. Which bucket binds was not confirmed.",
 		"**Not covered:** multi-node cluster/claim mode (`scripts/claim-load.sh` covers the Kotlin side; the Go cluster has no comparable load run here), push provider throughput, agent-bearing writes, sealed/locked lockers, very large fan-out (>1024 subscribers per room is capped by both), and runs longer than a minute or two per workload.",
 	} {
 		sb.WriteString("- " + c + "\n")
