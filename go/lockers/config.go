@@ -61,6 +61,10 @@ type Config struct {
 	// LockerAgentRegistry.None). ExampleLockerAgent is the illustrative agent.
 	Agents AgentRegistry
 
+	// Cluster, when set, runs this host as a node of a cluster sharing one
+	// PostgreSQL database (see ClusterConfig and docs/go/CLUSTER.md).
+	Cluster *ClusterConfig
+
 	// MetricsHandler, when set, is served at /metrics on the public handler.
 	MetricsHandler http.Handler
 }
