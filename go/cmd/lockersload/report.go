@@ -221,7 +221,8 @@ func reportCmd(args []string) int {
 	}
 	sb.WriteString("| Workload / series | p50 Kotlin | p50 Go | p95 Kotlin | p95 Go | p99 Kotlin | p99 Go | SQL calls Kotlin | SQL calls Go |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|\n")
 	for _, h := range []head{{"fan-out write RPC", "fanout", "write"}, {"fan-out delivery (write → subscriber)", "fanout", "delivery"},
-		{"64-item batch write RPC", "batch", "batch_write"}, {"batch delivery", "batch", "delivery"},
+		{"64-item batch write RPC", "batch", "batch_write"}, {"batch delivery (intended start → subscriber)", "batch", "delivery"},
+		{"batch delivery after the write committed", "batch", "delivery_after_commit"},
 		{"catch-up: reconnect → all events replayed", "catchup", "replay_complete"},
 		{"snapshot page (SubscribeAndSnapshot)", "snapshot", "snapshot_page"}, {"snapshot, whole room", "snapshot", "snapshot_total"}} {
 		kr, gr := k(h.wl), g(h.wl)
@@ -290,10 +291,12 @@ func reportCmd(args []string) int {
 			{"Queue-phase SQL calls", sqlExtra("queue_phase", "calls"), ""}, {"Queue-phase SQL rows", sqlExtra("queue_phase", "rows"), ""}, {"Queue-phase seconds (writes + delivery to inbox)", der("queue_phase_seconds"), " s"}, {"  of which waiting for delivery to settle", der("queue_settle_seconds"), " s"},
 		}, common...))
 	section("(c) Batch writes", "batch",
-		"Closed-loop writers each post a 64-item `PostLockerChanges` batch (new lockers, one room) and wait for the reply; subscribers receive and acknowledge every item event.",
+		"Closed-loop writers each post a 64-item `PostLockerChanges` batch (new lockers, one room) and wait for the reply; subscribers receive and acknowledge every item event. Delivery is measured twice: from the batch's intended start (this includes the time the write spent being refused by the global CPU admission bucket and retried, see the caveat on limiter-bound runs) and from the moment the client received the write's OK (the delivery path alone).",
 		append([]row{
 			{"Batch RPC p50", lat("batch_write", "p50"), " ms"}, {"Batch RPC p95", lat("batch_write", "p95"), " ms"}, {"Batch RPC p99", lat("batch_write", "p99"), " ms"},
 			{"Delivery p50", lat("delivery", "p50"), " ms"}, {"Delivery p95", lat("delivery", "p95"), " ms"}, {"Delivery p99", lat("delivery", "p99"), " ms"},
+			{"Delivery after the write committed p50", lat("delivery_after_commit", "p50"), " ms"}, {"Delivery after the write committed p95", lat("delivery_after_commit", "p95"), " ms"},
+			{"Delivery after the write committed p99", lat("delivery_after_commit", "p99"), " ms"}, {"Delivery after the write committed max", lat("delivery_after_commit", "max"), " ms"},
 			{"Batches/s", der("batches_per_s"), ""}, {"Items/s", der("items_per_s"), ""}, {"Events delivered/s", der("events_delivered_per_s"), ""}, {"Delivered / expected events", der("delivery_ratio"), ""},
 			{"Batch RPC incl. rate-limit retries p95", lat("batch_total_with_retries", "p95"), " ms"}, {"Write errors", cnt("write_errors"), ""}, {"Write retries (rate limited)", cnt("write_retries"), ""},
 			{"Downstream bytes per fan-out event", der("fanout_event_frame_bytes_per_event"), " B"}, {"Unary bytes per batch (req+resp)", der("unary_bytes_per_write"), " B"},

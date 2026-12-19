@@ -218,67 +218,119 @@ func Distinct(ids []*commonv1.SessionId) []store.SessionID {
 // is INVALID. Rejections are reported in Outcome.Result with a nil error and
 // leave tx usable; a non-nil error is a storage failure.
 func (a *Acceptor) AcceptTx(ctx context.Context, tx store.Tx, now store.UnixMillis, sessions []store.SessionID, ev *commonv1.Event, encoded []byte) (*Outcome, error) {
-	out := &Outcome{Result: ResultOK, hub: a.Hub, metrics: a.metrics()}
-	if len(sessions) == 0 {
-		return out, nil
+	outs, err := a.AcceptManyTx(ctx, tx, now, []Delivery{{Event: ev, Encoded: encoded, Sessions: sessions}})
+	if err != nil {
+		return nil, err
 	}
-	if encoded == nil {
-		var err error
-		if encoded, err = Encode(ev); err != nil {
-			out.Result = ResultInvalid
-			return out, nil
+	return outs[0], nil
+}
+
+// Delivery is one event and its recipients for AcceptManyTx.
+type Delivery struct {
+	Event    *commonv1.Event
+	Encoded  []byte // Encode(Event); computed when nil
+	Sessions []store.SessionID
+}
+
+// AcceptManyTx is AcceptTx for several events in one inbox batch (one
+// AcceptInboxBatch call): the whole batch is accepted or rejected together,
+// so a rejection reports the same non-OK Result on every outcome. Outcomes
+// are in delivery order; run their AfterCommit in that order so each
+// session's live stream sees the events in the order given.
+func (a *Acceptor) AcceptManyTx(ctx context.Context, tx store.Tx, now store.UnixMillis, ds []Delivery) ([]*Outcome, error) {
+	outs := make([]*Outcome, len(ds))
+	type span struct{ from, to int }
+	spans := make([]span, len(ds))
+	var items []store.InboxItem
+	reject := func(r Result) []*Outcome {
+		for i := range outs {
+			outs[i] = &Outcome{Result: r, hub: a.Hub, metrics: a.metrics()}
 		}
+		return outs
 	}
-	room := store.RoomID(ev.GetRoomId().GetRawValue())
-	seq := store.RoomSeq(ev.GetRoomSequence())
-	eid := store.EventID(ev.GetEventId().GetRawValue())
-	items := make([]store.InboxItem, len(sessions))
-	for i, sid := range sessions {
-		items[i] = store.InboxItem{Session: sid, Event: eid, Room: room, Seq: seq, Payload: encoded}
+	for i, d := range ds {
+		outs[i] = &Outcome{Result: ResultOK, hub: a.Hub, metrics: a.metrics()}
+		if len(d.Sessions) == 0 {
+			spans[i] = span{len(items), len(items)}
+			continue
+		}
+		if d.Encoded == nil {
+			enc, err := Encode(d.Event)
+			if err != nil {
+				return reject(ResultInvalid), nil
+			}
+			ds[i].Encoded = enc
+		}
+		ev := d.Event
+		room := store.RoomID(ev.GetRoomId().GetRawValue())
+		seq := store.RoomSeq(ev.GetRoomSequence())
+		eid := store.EventID(ev.GetEventId().GetRawValue())
+		from := len(items)
+		for _, sid := range d.Sessions {
+			items = append(items, store.InboxItem{Session: sid, Event: eid, Room: room, Seq: seq, Payload: ds[i].Encoded})
+		}
+		spans[i] = span{from, len(items)}
+	}
+	if len(items) == 0 {
+		return outs, nil
 	}
 	res, err := tx.AcceptInboxBatch(items, now)
 	switch {
 	case err == nil:
 	case errors.Is(err, store.ErrUnknownSession):
-		out.Result = ResultUnknownSession
-		return out, nil
+		return reject(ResultUnknownSession), nil
 	case errors.Is(err, store.ErrIdentityReuse), errors.Is(err, store.ErrInvalid):
-		out.Result = ResultInvalid
-		return out, nil
+		return reject(ResultInvalid), nil
 	case errors.Is(err, store.ErrQuota):
-		out.Result = ResultResourceExhausted
-		return out, nil
+		return reject(ResultResourceExhausted), nil
 	default:
 		return nil, err
 	}
-	for _, i := range res.Accepted {
-		out.Inserted = append(out.Inserted, sessions[i])
-		out.Accepted = append(out.Accepted, sessions[i])
-	}
-	for _, i := range res.Duplicates {
-		out.dups = append(out.dups, sessions[i])
-		out.Accepted = append(out.Accepted, sessions[i])
-	}
-	out.entry = store.InboxEntry{Event: eid, Room: room, Seq: seq, Payload: encoded, AcceptedAt: now}
-	if h := a.push.Load(); h != nil && len(out.Inserted) > 0 && ev.GetNotification().GetPush() != nil {
-		var offline []store.SessionID
-		for _, sid := range out.Inserted {
-			if a.Hub == nil || !a.Hub.Live(sid) {
-				offline = append(offline, sid)
-			}
-		}
-		if len(offline) > 0 {
-			wake, err := h.p.OnOfflineDelivery(ctx, tx, push.OfflineDelivery{Sessions: offline, DeliveryID: DeliveryID(room, eid),
-				Push: ev.GetNotification().GetPush(), Cause: "room", Now: now})
-			if err != nil {
-				a.metrics().Inc("lockers.session.push.enqueue.failures")
-				a.logger().Warn("push enqueue failed after durable inbox acceptance", "error", err)
-			}
-			out.wake = wake
+	owner := make([]int, len(items))
+	for i, sp := range spans {
+		for j := sp.from; j < sp.to; j++ {
+			owner[j] = i
 		}
 	}
-	a.metrics().Observe("lockers.session.inbox.saves", float64(len(out.Inserted)))
-	return out, nil
+	for _, j := range res.Accepted {
+		o := outs[owner[j]]
+		o.Inserted = append(o.Inserted, items[j].Session)
+		o.Accepted = append(o.Accepted, items[j].Session)
+	}
+	for _, j := range res.Duplicates {
+		o := outs[owner[j]]
+		o.dups = append(o.dups, items[j].Session)
+		o.Accepted = append(o.Accepted, items[j].Session)
+	}
+	h := a.push.Load()
+	for i, d := range ds {
+		out, ev := outs[i], d.Event
+		if spans[i].from == spans[i].to {
+			continue
+		}
+		room := store.RoomID(ev.GetRoomId().GetRawValue())
+		eid := store.EventID(ev.GetEventId().GetRawValue())
+		out.entry = store.InboxEntry{Event: eid, Room: room, Seq: store.RoomSeq(ev.GetRoomSequence()), Payload: d.Encoded, AcceptedAt: now}
+		if h != nil && len(out.Inserted) > 0 && ev.GetNotification().GetPush() != nil {
+			var offline []store.SessionID
+			for _, sid := range out.Inserted {
+				if a.Hub == nil || !a.Hub.Live(sid) {
+					offline = append(offline, sid)
+				}
+			}
+			if len(offline) > 0 {
+				wake, err := h.p.OnOfflineDelivery(ctx, tx, push.OfflineDelivery{Sessions: offline, DeliveryID: DeliveryID(room, eid),
+					Push: ev.GetNotification().GetPush(), Cause: "room", Now: now})
+				if err != nil {
+					a.metrics().Inc("lockers.session.push.enqueue.failures")
+					a.logger().Warn("push enqueue failed after durable inbox acceptance", "error", err)
+				}
+				out.wake = wake
+			}
+		}
+		a.metrics().Observe("lockers.session.inbox.saves", float64(len(out.Inserted)))
+	}
+	return outs, nil
 }
 
 func (a *Acceptor) metrics() session.Metrics {

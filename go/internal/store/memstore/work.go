@@ -267,6 +267,30 @@ func (t *tx) CompleteWork(c store.Claim, now store.UnixMillis) error {
 	})
 }
 
+func (t *tx) CompleteWorks(cs []store.Claim, now store.UnixMillis) error {
+	return t.write(func() error {
+		if len(cs) > store.MaxBatchItems {
+			return store.Invalid("complete batch too large")
+		}
+		seen := map[string]bool{}
+		for _, c := range cs {
+			k := workKey(c.Item.Kind, c.Item.ID)
+			if seen[k] {
+				return store.Invalid("duplicate claim in complete batch")
+			}
+			seen[k] = true
+		}
+		for _, c := range cs {
+			k, w, err := t.leased(c)
+			if err != nil {
+				return err
+			}
+			t.settle(k, w, now)
+		}
+		return nil
+	})
+}
+
 func (t *tx) RetryWork(c store.Claim, at store.UnixMillis, reason string) error {
 	return t.write(func() error {
 		if at < 0 || len(reason) > 1024 {

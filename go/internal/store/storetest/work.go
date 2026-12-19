@@ -71,6 +71,38 @@ var workTests = []test{
 		x.events(room, 3, "e4", "e5")
 		sameStrings(t, "consecutive prefix", ids(x.claim(req)), "e3", "e4", "e5")
 	}},
+	{"complete a run of claims at once", func(t *testing.T, open Opener) {
+		x := newH(t, open)
+		other := store.RoomID("room-2")
+		x.events(room, 0, "e1", "e2", "e3", "e4")
+		x.events(other, 0, "o1", "o2")
+		req := claimReq("p", 0)
+		req.PerLane = 3
+		c := x.claim(req)
+		sameStrings(t, "prefixes of both lanes", ids(c), "e1", "e2", "e3", "o1", "o2")
+		// One stale token: nothing is settled.
+		stale := append([]store.Claim{}, c...)
+		stale[1].Token = "stale"
+		wantErr(t, x.tx(func(tx store.Tx) error { return tx.CompleteWorks(stale, 1) }), store.ErrLeaseLost)
+		wantErr(t, x.tx(func(tx store.Tx) error { return tx.CompleteWorks([]store.Claim{c[0], c[0]}, 1) }), store.ErrInvalid)
+		equal(t, "still leased", x.work(store.KindDelivery, []byte("e2")).State, store.WorkLeased)
+		x.must(func(tx store.Tx) error { return tx.CompleteWorks(c, 2) })
+		for _, id := range []string{"e1", "e2", "e3", "o1", "o2"} {
+			if x.work(store.KindDelivery, []byte(id)) != nil {
+				t.Fatalf("%s not settled", id)
+			}
+		}
+		next := x.claim(claimReq("p", 3))
+		sameStrings(t, "the lane head moved past the run", ids(next), "e4")
+		wantErr(t, x.tx(func(tx store.Tx) error { return tx.CompleteWorks(c[:1], 4) }), store.ErrLeaseLost)
+		x.must(func(tx store.Tx) error { return tx.CompleteWorks(nil, 4) })
+		x.must(func(tx store.Tx) error { return tx.CompleteWorks(next, 4) })
+		x.view(func(tx store.ReadTx) error {
+			_, ok, err := tx.NextDue("p", []string{store.KindDelivery})
+			equal(t, "drained", ok, false)
+			return err
+		})
+	}},
 	{"in-flight follower blocks the rest of its lane", func(t *testing.T, open Opener) {
 		x := newH(t, open)
 		x.events(room, 0, "e1", "e2", "e3")

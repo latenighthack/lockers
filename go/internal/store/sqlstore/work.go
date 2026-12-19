@@ -565,6 +565,145 @@ func (t *tx) CompleteWork(c store.Claim, now store.UnixMillis) error {
 	})
 }
 
+// CompleteWorks settles a set of claims with a bounded number of
+// statements: lanes locked once each (in key order), the rows read and
+// checked per chunk, deleted (or kept as done) per chunk, and each lane's
+// counter and head updated once.
+func (t *tx) CompleteWorks(cs []store.Claim, now store.UnixMillis) error {
+	return t.write(func() error {
+		if len(cs) > store.MaxBatchItems {
+			return store.Invalid("complete batch too large")
+		}
+		if len(cs) == 0 {
+			return nil
+		}
+		type laneID struct {
+			kind string
+			key  string
+		}
+		lanes := map[laneID]int64{}
+		byKind := map[string][]store.Claim{}
+		var kinds []string
+		seen := map[string]bool{}
+		for _, c := range cs {
+			if c.Token == "" {
+				return store.ErrLeaseLost
+			}
+			id := c.Item.Kind + "\x00" + string(c.Item.ID)
+			if seen[id] {
+				return store.Invalid("duplicate claim in complete batch")
+			}
+			seen[id] = true
+			lanes[laneID{c.Item.Kind, string(laneKeyOf(c.Item.Lane, c.Item.ID))}]++
+			if byKind[c.Item.Kind] == nil {
+				kinds = append(kinds, c.Item.Kind)
+			}
+			byKind[c.Item.Kind] = append(byKind[c.Item.Kind], c)
+		}
+		order := make([]laneID, 0, len(lanes))
+		for l := range lanes {
+			order = append(order, l)
+		}
+		slices.SortFunc(order, func(a, b laneID) int {
+			if a.kind != b.kind {
+				if a.kind < b.kind {
+					return -1
+				}
+				return 1
+			}
+			return bytes.Compare([]byte(a.key), []byte(b.key))
+		})
+		if t.d.Postgres {
+			for _, l := range order {
+				if _, err := t.lockLane(l.kind, []byte(l.key), false); err != nil {
+					return err
+				}
+			}
+		}
+		var expiry store.UnixMillis
+		for _, kind := range kinds {
+			claims := byKind[kind]
+			for start := 0; start < len(claims); start += chunk {
+				part := claims[start:min(start+chunk, len(claims))]
+				args := make([]any, 0, len(part)+1)
+				args = append(args, kind)
+				for _, c := range part {
+					args = append(args, []byte(c.Item.ID))
+				}
+				rows, err := t.query(`SELECT work_id, state, lease_token, retain_for, lane_key FROM work WHERE kind = ? AND work_id IN `+
+					t.d.inList(len(part), "bytea"), args...)
+				if err != nil {
+					return err
+				}
+				type held struct {
+					state     int64
+					token     string
+					retainFor int64
+					laneKey   []byte
+				}
+				got := map[string]held{}
+				for rows.Next() {
+					var id []byte
+					var h held
+					if err := rows.Scan(&id, &h.state, &h.token, &h.retainFor, &h.laneKey); err != nil {
+						rows.Close()
+						return err
+					}
+					got[string(id)] = h
+				}
+				if err := rows.Close(); err != nil {
+					return err
+				}
+				var drop, keep []any
+				for _, c := range part {
+					h, ok := got[string(c.Item.ID)]
+					if !ok || h.state != stLeased || h.token != c.Token || !bytes.Equal(h.laneKey, laneKeyOf(c.Item.Lane, c.Item.ID)) {
+						return store.ErrLeaseLost
+					}
+					if h.retainFor <= 0 {
+						drop = append(drop, []byte(c.Item.ID))
+					} else {
+						keep = append(keep, []byte(c.Item.ID))
+						if at := now + store.UnixMillis(h.retainFor); expiry == 0 || at < expiry {
+							expiry = at
+						}
+					}
+				}
+				if len(drop) > 0 {
+					if _, err := t.exec(`DELETE FROM work WHERE kind = ? AND work_id IN `+t.d.inList(len(drop), "bytea"),
+						append([]any{kind}, drop...)...); err != nil {
+						return err
+					}
+				}
+				if len(keep) > 0 {
+					if _, err := t.exec(`UPDATE work SET state = 3, completed_at = ?, lease_owner = '', lease_token = '', lease_until = 0,
+						payload = NULL, cursor_pos = NULL, ready_at = NULL WHERE kind = ? AND work_id IN `+t.d.inList(len(keep), "bytea"),
+						append([]any{int64(now), kind}, keep...)...); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		if expiry != 0 {
+			t.expiring(expiry)
+		}
+		for _, l := range order {
+			if _, err := t.bumpLane(l.kind, []byte(l.key), -lanes[l]); err != nil {
+				return err
+			}
+		}
+		if err := t.capAdd(famWork, -int64(len(cs)), 0); err != nil {
+			return err
+		}
+		for _, l := range order {
+			if err := t.recomputeHead(l.kind, []byte(l.key)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 func (t *tx) RetryWork(c store.Claim, at store.UnixMillis, reason string) error {
 	return t.write(func() error {
 		if at < 0 || len(reason) > 1024 {

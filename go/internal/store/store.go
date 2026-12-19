@@ -209,6 +209,12 @@ type Tx interface {
 	ClaimDue(req ClaimRequest) ([]Claim, error)
 	RenewWork(c Claim, now UnixMillis, leaseFor int64) error
 	CompleteWork(c Claim, now UnixMillis) error
+	// CompleteWorks settles up to MaxBatchItems claims at once, all or
+	// nothing: every claim must still hold its lease (ErrLeaseLost
+	// otherwise, and nothing is settled). Each lane changes once, so a
+	// worker that delivered a run of one lane settles it in a bounded
+	// number of statements.
+	CompleteWorks(cs []Claim, now UnixMillis) error
 	RetryWork(c Claim, at UnixMillis, reason string) error
 	ParkWork(c Claim, reason string, now UnixMillis) error
 	// ReleaseWork hands back a claim that was never started (a lane follower

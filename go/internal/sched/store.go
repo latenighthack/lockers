@@ -72,6 +72,14 @@ type WorkDrainer struct {
 	PerLane  int           // default 1
 	MaxBytes int64
 	Handle   WorkHandler
+	// HandleBatch (optional) handles a run of one lane's claims at once. It
+	// processes a prefix of claims in order and settles that prefix itself
+	// (completed, e.g. with store.Tx.CompleteWorks), and returns its length.
+	// Every claim after the prefix is untouched: the drainer runs the next
+	// one through Handle (the general path: paging, retries, parking) and
+	// then offers the rest to HandleBatch again. Returning 0 is always
+	// allowed and means "use Handle".
+	HandleBatch func(ctx context.Context, claims []store.Claim) int
 
 	// InFlight > 0 enables asynchronous lanes (see the type doc).
 	InFlight int
@@ -294,7 +302,9 @@ func laneGroups(claims []store.Claim) [][]store.Claim {
 // first item that does not settle, handing the rest back unstarted.
 func (d *WorkDrainer) runLane(ctx context.Context, claims []store.Claim) error {
 	renewed := d.Clock.Now()
-	for i, c := range claims {
+	batch := d.HandleBatch != nil
+	for i := 0; i < len(claims); i++ {
+		c := claims[i]
 		if ctx.Err() != nil {
 			d.release(ctx, claims[i:])
 			return nil
@@ -307,6 +317,24 @@ func (d *WorkDrainer) runLane(ctx context.Context, claims []store.Claim) error {
 				return nil
 			}
 			renewed = d.Clock.Now()
+		}
+		if batch && len(claims)-i > 1 {
+			n := d.HandleBatch(ctx, claims[i:])
+			for _, s := range claims[i : i+n] {
+				d.observeClaim(s)
+				d.observeSettle(s, Complete)
+			}
+			if i += n; i == len(claims) {
+				return nil
+			}
+			c = claims[i]
+			if n > 0 && i > 0 && d.Clock.Now().Sub(renewed) >= d.lease()/3 {
+				if err := d.renew(ctx, claims[i:]); err != nil {
+					d.release(ctx, claims[i:])
+					return nil
+				}
+				renewed = d.Clock.Now()
+			}
 		}
 		d.observeClaim(c)
 		out := d.Handle(ctx, c)

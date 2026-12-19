@@ -25,7 +25,7 @@ import (
 const part = delivery.StandalonePartition
 
 type env struct {
-	st     *memstore.Store
+	st     store.Store
 	clock  *sched.FakeClock
 	hub    *session.Hub
 	acc    *gateway.Acceptor
