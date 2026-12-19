@@ -119,6 +119,16 @@ expiring rows exist. Writers that create an expiring row call
 `Schedule(sched.ExpiryPartition, expiresAt)`, which can only move the timer earlier and does not
 query. This replaces Kotlin's daily cleanup slot.
 
+Host wiring (`go/lockers/expiry.go`): the host runs one `sched.Worker` for `ExpiryPartition`
+(`ExpiryDrainer`, 1-minute granularity). `Assign` at startup drains once and arms from
+`NextExpiry`. The SQL store reports the earliest expiry written by each committed transaction
+(used proofs, write outcomes, inbox receipts, snapshot leases, settled work kept for dedup such
+as completed push work and discarded parked work) through `SetOnExpiry`, which calls
+`Schedule` after commit. Parked work is never age-pruned (as in Kotlin). Proof admission does
+not let expired, unpruned proofs fill the global quota: on a quota miss it prunes one bounded
+page of expired proofs inside the admission op and re-checks. Covered by
+`TestExpiryPrunesAtDueTimeThenSilence` (sqlite, postgres).
+
 ## Public API (`lockers.WorkScheduler`)
 
 The signatures and semantics are unchanged. Each subscribed partition is a worker partition

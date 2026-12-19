@@ -3,6 +3,7 @@ module github.com/latenighthack/lockers/go
 go 1.26.0
 
 require (
+	github.com/coder/websocket v1.8.15
 	github.com/golang/protobuf v1.5.4
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/latenighthack/ktbuf/go v0.0.0-20261214030919-25b66e625e18
@@ -16,7 +17,6 @@ require (
 
 require (
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
-	github.com/coder/websocket v1.8.15 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect

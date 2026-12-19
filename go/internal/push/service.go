@@ -72,7 +72,7 @@ func New(st store.Store, cfg Config) (*Service, error) {
 		b2 := b
 		s.drainers[b] = &sched.WorkDrainer{Store: st, Clock: cfg.Clock, Kinds: pushKinds, Owner: cfg.WorkerID,
 			LeaseFor: leaseDuration, PerLane: 1,
-			Handle: func(ctx context.Context, c store.Claim) sched.Outcome { return s.handle(ctx, b2, c) }}
+			Handle: func(ctx context.Context, c store.Claim) sched.Outcome { return s.handle(ctx, b2, c) }, Metrics: cfg.Metrics}
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	return s, nil
@@ -105,6 +105,7 @@ func (s *Service) Start(ctx context.Context) error {
 	s.worker = sched.New(sched.Config{
 		Clock: s.cfg.Clock, Drainer: s, Budget: 1, AutoAssign: true,
 		Concurrency: len(s.providers) * s.cfg.SendConcurrencyPerBackend,
+		OnWake:      sched.WakeCounter(s.cfg.Metrics, "push"),
 	})
 	s.worker.Start(ctx)
 	var parts []string

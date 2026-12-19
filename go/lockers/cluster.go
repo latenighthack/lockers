@@ -110,7 +110,7 @@ func newClusterLayer(cfg Config) (*clusterLayer, error) {
 
 // open builds the node, directory and peer pool over the opened store.
 func (l *clusterLayer) open(ctx context.Context, st *sqlstore.Store, dsn string) error {
-	ctl, err := cluster.OpenPGControl(ctx, st.Writer(), dsn)
+	ctl, err := cluster.OpenPGControl(ctx, st, dsn)
 	if err != nil {
 		return err
 	}

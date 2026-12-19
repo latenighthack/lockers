@@ -45,6 +45,11 @@ Setting `--node-id` and `--peers` turns cluster mode on. Environment fallbacks a
 There are two independent rings, `room` and `session`. Each ring has a versioned shard map
 (`MapSpec`: version, default shard count, per-keyspace counts, vnodes, drained nodes, and
 `ks/shard → node` overrides). The maps live in `lockers_cluster_maps(ring, version, spec)`.
+That table is a versioned migration of its own component, `lockers_cluster`, in
+`go/internal/cluster/migrations/`. It is applied with `sqlstore.Migrate` and recorded in
+`lockers_migrations`. It is kept apart from the domain schema because it exists only on
+PostgreSQL clusters, and keeping it separate means its version numbers never collide with
+domain migrations.
 
 - Publishing a map is a compare-and-swap on `version+1` under an advisory transaction lock, plus
   `pg_notify('lockers_cluster')` in the same transaction.
@@ -238,5 +243,7 @@ Redis tests skip when neither `redis-server` nor `valkey-server` is on PATH.
 - **Push workers:** push workers are not partitioned by ownership.
 - **Agent wake race:** an agent wake can race a reassignment (`AutoAssign`). Work leases bound
   this.
+- **Expiry partition:** every node runs the retention-expiry partition. Pruning is idempotent,
+  so this is redundant work, not a correctness issue.
 - **Polling:** quiesce polls in-flight counts, but only during a handoff.
 - **Redis staleness setting:** `RedisMaxStaleness` is not exposed as a `lockersd` flag.

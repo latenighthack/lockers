@@ -36,7 +36,10 @@ func main() {
 	workLease := flag.Duration("work-lease", 0, "cluster: delivery work lease; bounds redelivery of a dead node's in-flight events after takeover (default 30s)")
 	roomShards := flag.Int("room-shards", 0, "cluster: room shards when seeding the first shard map (default 64)")
 	sessionShards := flag.Int("session-shards", 0, "cluster: session shards when seeding the first shard map (default 64)")
+	metricsListen := flag.String("metrics-listen", "", "Prometheus /metrics listen address (disabled when empty)")
 	flag.Parse()
+	installTestHooks()
+	metricsAddr = *metricsListen
 
 	var cl *lockers.ClusterConfig
 	if *peers != "" || *nodeID != "" {
@@ -69,10 +72,16 @@ func run(listen, privListen string, storage lockers.StorageKind, dsn string, scr
 		defer os.RemoveAll(dir)
 		dsn = filepath.Join(dir, "lockers.db")
 	}
-	host, err := lockers.New(lockers.Config{
+	cfg := lockers.Config{
 		Storage: storage, DSN: dsn, ListenAddr: listen, PrivilegedListenAddr: privListen,
 		AdminToken: adminToken, PeerToken: peerToken, Cluster: cl,
-	})
+	}
+	stopMetrics, err := serveMetrics(metricsAddr, &cfg)
+	if err != nil {
+		return err
+	}
+	defer stopMetrics()
+	host, err := lockers.New(cfg)
 	if err != nil {
 		return err
 	}

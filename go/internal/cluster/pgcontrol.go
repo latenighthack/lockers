@@ -3,24 +3,33 @@ package cluster
 import (
 	"context"
 	"database/sql"
+	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/latenighthack/lockers/go/internal/store/postgres"
+	"github.com/latenighthack/lockers/go/internal/store/sqlstore"
 )
 
 // ControlChannel is the NOTIFY channel of cluster changes (map publishes,
 // joins, leaves and partition releases). Payloads are empty.
 const ControlChannel = "lockers_cluster"
 
-const controlDDL = `CREATE TABLE IF NOT EXISTS lockers_cluster_maps (
-	ring       TEXT   NOT NULL,
-	version    BIGINT NOT NULL CHECK (version >= 1),
-	spec       TEXT   NOT NULL,
-	PRIMARY KEY (ring, version)
-)`
+// MigrationComponent is the cluster schema's namespace in the host's
+// lockers_migrations table. It is versioned apart from the domain schema
+// because it exists only on PostgreSQL clusters.
+const MigrationComponent = "lockers_cluster"
+
+//go:embed migrations/*.sql
+var migrationFiles embed.FS
+
+// Migrations returns the cluster schema migrations (PostgreSQL).
+func Migrations() ([]sqlstore.Migration, error) {
+	return sqlstore.LoadMigrations(migrationFiles, "migrations")
+}
 
 // PGControl stores shard map versions in PostgreSQL and carries change
 // notifications over LISTEN/NOTIFY on ControlChannel. Publishing inserts the
@@ -38,12 +47,17 @@ type PGControl struct {
 
 type pgSub struct{ sink ControlSink }
 
-// OpenPGControl creates the control table (idempotent) on db. dsn is used for
-// the dedicated LISTEN connection.
-func OpenPGControl(ctx context.Context, db *sql.DB, dsn string) (*PGControl, error) {
-	if _, err := db.ExecContext(ctx, controlDDL); err != nil {
-		return nil, fmt.Errorf("cluster: create control table: %w", err)
+// OpenPGControl applies the cluster schema migrations on st and uses its
+// writer pool; dsn is used for the dedicated LISTEN connection.
+func OpenPGControl(ctx context.Context, st *sqlstore.Store, dsn string) (*PGControl, error) {
+	ms, err := Migrations()
+	if err != nil {
+		return nil, err
 	}
+	if err := sqlstore.Migrate(ctx, st.Writer(), st.Dialect(), MigrationComponent, ms, time.Now); err != nil {
+		return nil, fmt.Errorf("cluster: schema: %w", err)
+	}
+	db := st.Writer()
 	return &PGControl{db: db, dsn: dsn, sinks: map[*pgSub]struct{}{}}, nil
 }
 

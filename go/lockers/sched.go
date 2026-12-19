@@ -30,9 +30,27 @@ type schedClock struct{ c Clock }
 func (a schedClock) Now() time.Time                                  { return a.c.Now() }
 func (a schedClock) AfterFunc(d time.Duration, f func()) sched.Timer { return a.c.AfterFunc(d, f) }
 
-func newScheduler(ctx context.Context, clock Clock) *scheduler {
+// absoluteClock is implemented by clocks that arm timers at an absolute time
+// (lockerstest.FakeClock), which keeps fake-time tests free of arming races.
+type absoluteClock interface {
+	AfterFuncAt(due time.Time, f func()) Timer
+}
+
+// AfterFuncAt arms at due on clocks that support it, else relative to Now.
+func (a schedClock) AfterFuncAt(due time.Time, f func()) sched.Timer {
+	if ac, ok := a.c.(absoluteClock); ok {
+		return ac.AfterFuncAt(due, f)
+	}
+	if d := due.Sub(a.c.Now()); d > 0 {
+		return a.c.AfterFunc(d, f)
+	}
+	return a.c.AfterFunc(0, f)
+}
+
+func newScheduler(ctx context.Context, clock Clock, metrics Metrics) *scheduler {
 	s := &scheduler{clock: clock, subs: map[string]map[int]func(context.Context){}, due: map[string]time.Time{}}
-	s.w = sched.New(sched.Config{Clock: schedClock{clock}, Drainer: s, AutoAssign: true, Concurrency: 64, Budget: 1})
+	s.w = sched.New(sched.Config{Clock: schedClock{clock}, Drainer: s, AutoAssign: true, Concurrency: 64, Budget: 1,
+		OnWake: sched.WakeCounter(metrics, "host")})
 	s.w.Start(ctx)
 	return s
 }
