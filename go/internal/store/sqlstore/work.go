@@ -573,6 +573,24 @@ func (t *tx) RetryWork(c store.Claim, at store.UnixMillis, reason string) error 
 	})
 }
 
+// ReleaseWork returns an unstarted claim to pending: lease cleared, the
+// claim's attempt refunded, not_before, cursor and ord kept.
+func (t *tx) ReleaseWork(c store.Claim) error {
+	return t.write(func() error {
+		w, err := t.leasedLocked(c)
+		if err != nil {
+			return err
+		}
+		if _, err := t.exec(`UPDATE work SET state = 1, lease_owner = '', lease_token = '', lease_until = 0,
+			attempts = CASE WHEN attempts > 0 THEN attempts - 1 ELSE 0 END
+			WHERE kind = ? AND work_id = ?`, w.Kind, []byte(w.ID)); err != nil {
+			return err
+		}
+		t.wake(w.Partition)
+		return t.recomputeHead(w.Kind, w.laneKey)
+	})
+}
+
 func (t *tx) ParkWork(c store.Claim, reason string, now store.UnixMillis) error {
 	return t.write(func() error {
 		if reason == "" || len(reason) > 1024 {
