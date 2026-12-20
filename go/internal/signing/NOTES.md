@@ -4,7 +4,8 @@ Port of the Kotlin reference at `b7c2f389`: `api` `LockerSigning` / `SessionSign
 `RoomKeying`, and from `server`: `LockVerifier`, `SessionProofVerifier` (the
 `Authorized*Server` wrappers), `ProtocolValidation`, `CpuAdmission.keyShape` /
 `signatureShape`, and the WatchSession Open challenge check. Dependency versions that
-matter: ktcrypto **0.0.9** (not 0.0.4) and ktbuf **1.1.12**.
+matter: ktcrypto **0.0.9** (not 0.0.4) and ktbuf **1.1.12**. Lockers 0.1.23 moved to
+ktcrypto **0.1.1**, whose `verify` rejects signatures that are not exactly 64 bytes (item 2).
 
 ## Fixtures
 
@@ -116,10 +117,11 @@ requests. The rules:
    signature over the raw 32-byte `next_key_material`. All other preimages start with a
    length-prefixed domain, so they cannot collide with it. Still, the session key signs
    bare server-chosen bytes.
-2. **ktcrypto `verify` is lax.** It splits the signature at `len/2`. A trailing odd byte
-   is ignored, zero-padded halves are accepted, and high-S signatures are accepted, so
-   signatures are malleable. With the 64-byte shape checks in place, only high-S is
-   reachable. Nothing keys on signature bytes, so this is harmless today.
+2. **ktcrypto `verify` accepts high-S signatures.** Up to 0.0.9 it also split any length
+   at `len/2` (a trailing odd byte ignored, zero-padded halves accepted). Since 0.0.10 it
+   requires exactly 64 bytes, and `VerifyP256` and `signing-v1-cases.json` follow that. The
+   64-byte shape checks at every call site already made the length laxness unreachable, so
+   only high-S malleability remains. Nothing keys on signature bytes, so this is harmless.
 3. **`LockVerifier.verifySig` accepts more key encodings.** Stored keys are decoded with
    BouncyCastle `decodePoint`, which also accepts uncompressed (`04`) and hybrid
    (`06`/`07`) points. Only legacy rows that skipped `ProtocolValidation.publicKey` could

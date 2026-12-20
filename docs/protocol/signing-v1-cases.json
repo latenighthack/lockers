@@ -2814,14 +2814,14 @@
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
       "message": "6c6f636b6572732f676f2f766572696679",
       "signature": "e474d254d3bf2ba75ef514ea7ec93e05b3b61a84adc643f57c40d1df60a18c4816501ab4977c8417e1eca3005e64f9f4827bc95fe0e4d06cc6af299f556211b45a",
-      "ok": true
+      "ok": false
     },
     {
       "name": "66 bytes zero-padded halves",
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
       "message": "6c6f636b6572732f676f2f766572696679",
       "signature": "00e474d254d3bf2ba75ef514ea7ec93e05b3b61a84adc643f57c40d1df60a18c480016501ab4977c8417e1eca3005e64f9f4827bc95fe0e4d06cc6af299f556211b4",
-      "ok": true
+      "ok": false
     },
     {
       "name": "r zero",
