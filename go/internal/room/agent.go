@@ -505,6 +505,15 @@ func (a *agentWorker) start(ctx context.Context) {
 
 func (a *agentWorker) stop() { a.w.Stop() }
 
+// AgentSched exposes the agent worker (nil when no agent is installed or the
+// service is stopped) for stats and quiescence barriers.
+func (s *Service) AgentSched() *sched.Worker {
+	if a := s.currentWorker(); a != nil {
+		return a.w
+	}
+	return nil
+}
+
 func (s *Service) currentWorker() *agentWorker {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
