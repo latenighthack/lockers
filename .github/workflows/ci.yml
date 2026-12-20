@@ -9,6 +9,8 @@ on:
 
 jobs:
   build:
+    # Release tags skip the test jobs: a tag is cut only from a main commit that already passed them.
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     services:
       # Real Postgres for the claim-ownership SQL tests (ON CONFLICT/WHERE semantics are the
@@ -60,6 +62,8 @@ jobs:
 
   go:
     # The embeddable Go server (go/): generated-code drift, vet and race tests.
+    # Release tags skip the test jobs: a tag is cut only from a main commit that already passed them.
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -95,6 +99,8 @@ jobs:
 
   go-connector:
     # The Kotlin connector suite against the Go server (lockersd, sqlite storage).
+    # Release tags skip the test jobs: a tag is cut only from a main commit that already passed them.
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -134,6 +140,8 @@ jobs:
             connector/build/test-results/jvmTest
 
   monitoring:
+    # Release tags skip the test jobs: a tag is cut only from a main commit that already passed them.
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -169,7 +177,8 @@ jobs:
     # variable CENTRAL_SNAPSHOTS_ENABLED=true. Releases need no snapshot permission.
     # v* tag     -> release <version> (auto-promoted on the Central Portal)
     needs: [build, monitoring, go, go-connector]
-    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && vars.CENTRAL_SNAPSHOTS_ENABLED == 'true'))
+    # always() lets a tag publish even though the test jobs it needs were skipped; any real failure still blocks it.
+    if: ${{ always() && !failure() && !cancelled() && github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && vars.CENTRAL_SNAPSHOTS_ENABLED == 'true')) }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
