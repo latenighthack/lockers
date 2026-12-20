@@ -1,6 +1,6 @@
 # Open decisions before any release
 
-Status: releases on hold, everything local-only (user, 2026-12-20). Sources: the Lockers coordinator, the slowpostd coordinator, the Social agent. Last checked against the repos on 2026-12-20. Nothing has been pushed since the hold began.
+Status: releases on hold, everything local-only (user, 2026-12-20). The user decided nearly every item on 2026-12-20, relayed by the slowpostd coordinator; those decisions are marked on each item. Sources: the Lockers coordinator, the slowpostd coordinator, the Social agent. Last checked against the repos on 2026-12-20. Nothing has been pushed since the hold began.
 
 Full House is out of scope (user, 2026-12-20): no agent fixes or builds fh. Consumers publish local builds to Maven Local through a Gradle init script, with versions that name the commit. That makes #5, #22 and S-m moot for Slowpost; they still apply to Fullhouse itself.
 
@@ -12,43 +12,43 @@ Full House is out of scope (user, 2026-12-20): no agent fixes or builds fh. Cons
 
 ## ktcrypto
 
-1. **X-Wing draft pin.** X-Wing is pinned to draft-connolly-cfrg-xwing-kem-11. Accept the risk that the format changes before the RFC, or gate it as experimental?
-2. **Apple and desktop support.** On Apple, X-Wing needs iOS/macOS 26 at runtime (CryptoKit), and it is unavailable on Linux and Windows. Is that acceptable, and what is Slowpost's minimum iOS version?
-3. **JS dependency.** Accept @noble/post-quantum 0.7.1 (pinned) as the vetted JS dependency?
+1. **X-Wing draft pin.** X-Wing is pinned to draft-connolly-cfrg-xwing-kem-11. Accept the risk that the format changes before the RFC, or gate it as experimental? → **DECIDED (user, 2026-12-20):** accept the draft-11 pin. Letters are versioned, so a change in the final RFC becomes letter v2.
+2. **Apple and desktop support.** On Apple, X-Wing needs iOS/macOS 26 at runtime (CryptoKit), and it is unavailable on Linux and Windows. Is that acceptable, and what is Slowpost's minimum iOS version? → **DECIDED (user, 2026-12-20):** Slowpost's minimum is iOS/macOS 26. Linux and Windows are out of scope for mail.
+3. **JS dependency.** Accept @noble/post-quantum 0.7.1 (pinned) as the vetted JS dependency? → **DECIDED (user, 2026-12-20):** accept @noble/post-quantum 0.7.1, pinned.
 4. **Android migration.** Android moved to bcprov-jdk18on 1.79, so rollgames/cardboard/client (on jdk15on) must migrate before adopting 0.2.x.
-5. **Fullhouse pins.** Fullhouse fh builds of Lockers and Social strictly pin an fh ktcrypto (0.0.9-fh.*). Republishing them against a released ktcrypto is needed.
-6. **Post-quantum signatures.** The policy is undecided. Sender signatures are P-256 only.
-7. **Exact signature length.** ktcrypto ≥ 0.0.10 rejects signatures that are not exactly 64 bytes. The Go verifier now matches, and `signing-v1-cases.json` was regenerated (local release/0.1.23). Neither server's behaviour changes, because both already rejected other lengths up front. Confirm this.
-8. **Which version Lockers requires.** Should Lockers require ktcrypto 0.1.1 (local release/0.1.23 does, non-strict) or 0.2.0?
+5. **Fullhouse pins.** Fullhouse fh builds of Lockers and Social strictly pin an fh ktcrypto (0.0.9-fh.*). Republishing them against a released ktcrypto is needed. → **DECIDED (user, 2026-12-20):** moot (no Full House).
+6. **Post-quantum signatures.** The policy is undecided. Sender signatures are P-256 only. → **DECIDED (user, 2026-12-20):** P-256 for v1. Revisit ML-DSA later through the letter version.
+7. **Exact signature length.** ktcrypto ≥ 0.0.10 rejects signatures that are not exactly 64 bytes. The Go verifier now matches, and `signing-v1-cases.json` was regenerated (local release/0.1.23). Neither server's behaviour changes, because both already rejected other lengths up front. Confirm this. → **DECIDED (user, 2026-12-20):** confirmed: signatures must be exactly 64 bytes. The Go check reached main with the 0.1.23 merge (1cf83f6).
+8. **Which version Lockers requires.** Should Lockers require ktcrypto 0.1.1 (local release/0.1.23 does, non-strict) or 0.2.0? → **DECIDED (user, 2026-12-20):** Lockers moves to ktcrypto 0.2.0. In progress on feat/dep-align.
 
 ## ktbuf
 
-9. **Stream flow control.** Ship Kotlin 1.4.0 with flow control, where streams block instead of failing with RESOURCE_EXHAUSTED when a buffer fills? Every consumer would see the change. Browsers still fail past a 32 MiB buffer. The Go tag `go/v1.4.0` already has this behaviour, so the Kotlin 1.4.0 should match it rather than needing 1.4.1 for Go.
-10. **Slowpost client alignment.** The Slowpost client is on Kotlin ktbuf 1.2.0, ktcrypto 0.2.0 and ktstore 0.2.8. Lockers' Kotlin side is on ktbuf 1.1.12 and ktcrypto 0.1.1 (release/0.1.23). Kotlin ktbuf 1.4.0 is unreleased (#9). Which ktbuf and ktcrypto versions does everything align to for the release? See also #8 and #42.
-11. **`string.uri` in protoc-gen-kt.** protoc-gen-kt has no `string.uri` rule, so AssetRef.url only has max_len. Add `uri` support, which would need a protoc-gen-kt release?
+9. **Stream flow control.** Ship Kotlin 1.4.0 with flow control, where streams block instead of failing with RESOURCE_EXHAUSTED when a buffer fills? Every consumer would see the change. Browsers still fail past a 32 MiB buffer. The Go tag `go/v1.4.0` already has this behaviour, so the Kotlin 1.4.0 should match it rather than needing 1.4.1 for Go. → **DECIDED (user, 2026-12-20):** ship Kotlin ktbuf 1.4.0 with flow control, to match go/v1.4.0.
+10. **Slowpost client alignment.** The Slowpost client is on Kotlin ktbuf 1.2.0, ktcrypto 0.2.0 and ktstore 0.2.8. Lockers' Kotlin side is on ktbuf 1.1.12 and ktcrypto 0.1.1 (release/0.1.23). Kotlin ktbuf 1.4.0 is unreleased (#9). Which ktbuf and ktcrypto versions does everything align to for the release? See also #8 and #42. → **DECIDED (user, 2026-12-20):** everyone aligns on ktbuf 1.4.0 and ktcrypto 0.2.0. Lockers is in progress on feat/dep-align; it builds against a local, unpublished 1.4.0 until Central has it.
+11. **`string.uri` in protoc-gen-kt.** protoc-gen-kt has no `string.uri` rule, so AssetRef.url only has max_len. Add `uri` support, which would need a protoc-gen-kt release? → **DECIDED (user, 2026-12-20):** no `string.uri`. The client checks that a photo URL is on the configured content origin.
 
 ## lockers
 
-12. **Signing quirks ported from Kotlin.** Keep them for parity, or fix them in both servers? They are:
+12. **Signing quirks ported from Kotlin.** Keep them for parity, or fix them in both servers? They are: → **DECIDED (user, 2026-12-20):** fix all three in the Go server only: reject high-S, always verify on unlock, and add a versioned domain prefix to the WatchSession challenge. The connector is updated to match and must keep working against the Kotlin server. In progress on feat/go-signing-fixes.
     - high-S signatures are accepted, so signatures are malleable;
     - unlocking a missing or already-unlocked scope skips the signature check;
     - the WatchSession open challenge signs raw bytes with no domain prefix.
 
     See `go/internal/signing/NOTES.md`.
-13. **Owner-only access.** *Partly decided (S-j): Social with private data is Go-only, so the Kotlin server doesn't need owner-only for Social. The Kotlin port is not needed for Social.* Owner-only access, with owner attestations, is Go-only, and the Kotlin server ignores the fields. Keep it Go-only, or port it to Kotlin?
+13. **Owner-only access.** *Partly decided (S-j): Social with private data is Go-only, so the Kotlin server doesn't need owner-only for Social. The Kotlin port is not needed for Social.* Owner-only access, with owner attestations, is Go-only, and the Kotlin server ignores the fields. Keep it Go-only, or port it to Kotlin? → **DECIDED (user, 2026-12-20):** Go-only and documented. No Kotlin port.
     - Room reads are not session-gated by default: knowing the room id grants read access.
     - Private data relies on owner-only keyspaces plus client encryption.
     - The slowpostd coordinator raised that this depends on Social's keyspace-number policy, where keyspace 40 is only allowed in the account room. *Accepted by S-n.*
-14. **In-flight window.** The WatchSession window (24 frames, 1024 events, 16 MiB unacked) exists only in the Go server. Port it to Kotlin?
-15. **Recipient resolution.** Go resolves recipients when delivery runs, so an unsubscribe while an event is queued is honoured. Kotlin resolves them at commit. Accept this as a Go-only divergence?
-16. **Injectable clock and account-switch API.** The connector's `clock` parameter (release/0.1.23) and the account-switch API (`clearForAccountSwitch`, `pendingWrites`/`awaitWritesSettled`, the server-destroying `clearLocalState`, from S-l; feat/connector-account-clear at 78de327) are local only. Ship both in 0.1.23?
-17. **Binary compatibility.** The 0.1.22 JVM signatures were restored as hidden overloads. Only one internal `ShardedRoomServiceRpc` constructor is missing. Accept?
-18. **Extension wakes across processes.** Without cluster mode, extension wakes don't NOTIFY across processes on Postgres. Should Lockers send NOTIFY for `HostDeps.Wake` in non-cluster Postgres mode, or keep "multiple processes require cluster"?
-19. **Public idle API.** There is no public idle/quiesce API. Expose the internal `Host.waitIdle` barrier (currently test-only) as `lockerstest` or `Host` API for extension tests?
-20. **Go module tags.** Tag the Go module as `go/vX.Y.Z` in step with the Kotlin version (for example `go/v0.1.23`)?
-21. **Kotlin server change in 0.1.23.** The Kotlin server changes in 0.1.23 (due-time timers, NOTIFY wakes, daily cleanup, plus the retry-skip fix). Release it as-is?
-22. **Fullhouse ktcrypto runtime gap.** Fullhouse compiles against ktcrypto 0.0.9 but would run on 0.1.1. Bump Fullhouse's catalog together with the Lockers release? *(Moot for Slowpost: Full House is out of scope.)*
-42. **One Lockers line for the release.** The Lockers work sits on two local lines:
+14. **In-flight window.** The WatchSession window (24 frames, 1024 events, 16 MiB unacked) exists only in the Go server. Port it to Kotlin? → **DECIDED (user, 2026-12-20):** Go-only and documented. No Kotlin port.
+15. **Recipient resolution.** Go resolves recipients when delivery runs, so an unsubscribe while an event is queued is honoured. Kotlin resolves them at commit. Accept this as a Go-only divergence? → **DECIDED (user, 2026-12-20):** Go-only and documented. No Kotlin port.
+16. **Injectable clock and account-switch API.** The connector's `clock` parameter (release/0.1.23) and the account-switch API (`clearForAccountSwitch`, `pendingWrites`/`awaitWritesSettled`, the server-destroying `clearLocalState`, from S-l; feat/connector-account-clear at 78de327) are local only. Ship both in 0.1.23? → **DECIDED (user, 2026-12-20):** 0.1.23 ships the clock parameter and the S-l account-switch API. Merged into main (1cf83f6).
+17. **Binary compatibility.** The 0.1.22 JVM signatures were restored as hidden overloads. Only one internal `ShardedRoomServiceRpc` constructor is missing. Accept? → **DECIDED (user, 2026-12-20):** accepted as is.
+18. **Extension wakes across processes.** Without cluster mode, extension wakes don't NOTIFY across processes on Postgres. Should Lockers send NOTIFY for `HostDeps.Wake` in non-cluster Postgres mode, or keep "multiple processes require cluster"? → **DECIDED (user, 2026-12-20):** keep "multiple processes on Postgres require cluster mode".
+19. **Public idle API.** There is no public idle/quiesce API. Expose the internal `Host.waitIdle` barrier (currently test-only) as `lockerstest` or `Host` API for extension tests? → **DECIDED (user, 2026-12-20):** expose `waitIdle` as a test-only `lockerstest` API. In progress on feat/go-signing-fixes.
+20. **Go module tags.** Tag the Go module as `go/vX.Y.Z` in step with the Kotlin version (for example `go/v0.1.23`)? → **DECIDED (user, 2026-12-20):** tag `go/vX.Y.Z` in step with Kotlin (`go/v0.1.23`, Social `go/v0.1.0`) once the hold lifts.
+21. **Kotlin server change in 0.1.23.** The Kotlin server changes in 0.1.23 (due-time timers, NOTIFY wakes, daily cleanup, plus the retry-skip fix). Release it as-is? → **DECIDED (user, 2026-12-20):** release the Kotlin server changes as they are.
+22. **Fullhouse ktcrypto runtime gap.** Fullhouse compiles against ktcrypto 0.0.9 but would run on 0.1.1. Bump Fullhouse's catalog together with the Lockers release? *(Moot for Slowpost: Full House is out of scope.)* → **DECIDED (user, 2026-12-20):** moot (no Full House).
+42. **One Lockers line for the release.** The Lockers work sits on two local lines: → **DECIDED (user, 2026-12-20):** merged locally into main as 1cf83f6. kitkit main is the single Lockers line.
     - kitkit `main` (af8397d+) holds the Go server and these docs. The Slowpost server builds from it through a `replace ../../kitkit/go`.
     - `feat/connector-account-clear` (78de327) holds release/0.1.23 plus the S-l connector work. The Slowpost and Social clients use it.
 
@@ -59,7 +59,7 @@ Full House is out of scope (user, 2026-12-20): no agent fixes or builds fh. Cons
 23. *See S-a (decided). go/social is local only, at b148ce4, with no remote branch.* **No Go release.** Social Go has no release tag, and go/social isn't on main.
 24. *See S-b (decided).* **login-v2 questions.** The open questions in social/docs/go/login-v2.md need explicit decisions.
 25. ~~**ContactsManager.isLoaded.**~~ Resolved in social go/social afe4fef: it is true once the server confirms the account-room subscription, and it resets on stop and on account change.
-26. **Device testing.** The login-v2 passkey and secret-storage adapters, and the new IosGoogleSignInClient, have not been run on real devices or browsers.
+26. **Device testing.** The login-v2 passkey and secret-storage adapters, and the new IosGoogleSignInClient, have not been run on real devices or browsers. → **DECIDED (user, 2026-12-20):** stays open, as a pre-release task.
 27. *Answered and implemented by S-i (per-upload pseudonym owner, a5a3f6f).* **Remote-content downloads.** Downloads are unauthenticated: the id is the capability. Slowpost's photo and avatar media classes and their production configuration are undefined.
 28. ~~**Signature label 8.**~~ **DECIDED:** frozen (label 8 = Slowpost letter).
 29. **Social's own list (S-a … S-o).** Implementation state is on go/social (b148ce4):
@@ -92,81 +92,44 @@ Full House is out of scope (user, 2026-12-20): no agent fixes or builds fh. Cons
 
 ## slowpost
 
-30. **Removal after the cutoff.** A sender's removal after the cutoff isn't enforced; only clients filter it (ADR-016, against PDL-015).
-31. **Release window.** ARCHITECTURE.md's release-window question: what may change after collection.
-32. **Region or timezone change.** *Largely done* (slowpost main, RegionChangeLargeTest): an address moves with the zone, the old address retires only after its last day has published, and there is never more than one delivery per local day. **Still open:** rotating an address without a move.
-33. **Daily pack.** The daily pack (PDL-024) isn't built.
-34. **Mailbox limits.** 4096 letters and 32 MiB per mailbox per day, and 256 KiB per letter. These need product sign-off against PDL-021.
+30. **Removal after the cutoff.** A sender's removal after the cutoff isn't enforced; only clients filter it (ADR-016, against PDL-015). → **DECIDED (user, 2026-12-20):** already decided at planning: client-side filtering only.
+31. **Release window.** ARCHITECTURE.md's release-window question: what may change after collection. → **DECIDED (user, 2026-12-20):** nothing may change after the cutoff. Sealed editions are final.
+32. **Region or timezone change.** *Largely done* (slowpost main, RegionChangeLargeTest): an address moves with the zone, the old address retires only after its last day has published, and there is never more than one delivery per local day. **Still open:** rotating an address without a move. → **DECIDED (user, 2026-12-20):** rotating an address without a move is deferred until after v1.
+33. **Daily pack.** The daily pack (PDL-024) isn't built. → **DECIDED (user, 2026-12-20):** deferred until after v1.
+34. **Mailbox limits.** 4096 letters and 32 MiB per mailbox per day, and 256 KiB per letter. These need product sign-off against PDL-021. → **DECIDED (user, 2026-12-20):** limits accepted for v1.
 35. ~~**Client store schemas.**~~ **DECIDED (user, 2026-12-20):** the client database is unreleased. Definitions change in place, with no migrations until the first release, and the app resets an unreadable database in every build for now. At the first release Slowpost adopts ktstore's migration plugin; 44c6d06 shows how.
-36. **Config convention.** The convention is now YAML plus environment overrides. Confirm.
-37. **Docker build context.** It needs the sibling kitkit, social and ktbuf checkouts until they are tagged.
-38. **Production infrastructure.** Not yet provisioned:
+36. **Config convention.** The convention is now YAML plus environment overrides. Confirm. → **DECIDED (user, 2026-12-20):** YAML plus environment overrides is confirmed.
+37. **Docker build context.** It needs the sibling kitkit, social and ktbuf checkouts until they are tagged. → **DECIDED (user, 2026-12-20):** resolves when the modules are tagged.
+38. **Production infrastructure.** Not yet provisioned: → **DECIDED (user, 2026-12-20):** CDN and S3 access logs are off by default, with aggregate metrics only and short-lived logs enabled for incidents. Provisioning is still a pre-release task.
     - CloudFront plus the release-gate function;
     - the S3 ListBucket grant for the origin access control;
     - publication signing keys and their rotation;
     - the login identifier HMAC key.
-39. **Mailbox keys.** There is no key rotation or forward secrecy yet; mailbox keys are long-lived.
-40. **UX.**
+39. **Mailbox keys.** There is no key rotation or forward secrecy yet; mailbox keys are long-lived. → **DECIDED (user, 2026-12-20):** deferred until after v1.
+40. **UX.** → **DECIDED (user, 2026-12-20):** bound the photo retry; Slowpost is building it now. The claimed-invite message is deferred UI.
     - An already-claimed invite shows "invalid or expired". This is UI and is deferred.
     - Failed photo downloads still retry with no limit.
 41. ~~**Integration branch.**~~ **RESOLVED:** slowpostd/mail is merged into slowpost local main (d928f2b, 34 ahead of origin, never pushed). The user wants all work on main.
 43. **Mail archive (record).** A full history on any device comes from a per-day archive in owner-only keyspace 40 (ADR-016, 6e3be68), and the catch-up cap is gone. No decision needed.
-44. **Keyspace 41.** Slowpost uses keyspace 40 (owner-only, redacted in the dump, sealed with the account's protect key) and 41 (the friend-reply rendezvous, sealed to the recipient's mailbox key, not owner-only, not redacted). Should 41 be listed in Social's keyspaces doc?
+44. **Keyspace 41.** Slowpost uses keyspace 40 (owner-only, redacted in the dump, sealed with the account's protect key) and 41 (the friend-reply rendezvous, sealed to the recipient's mailbox key, not owner-only, not redacted). Should 41 be listed in Social's keyspaces doc? → **DECIDED (user, 2026-12-20):** list keyspace 41 in Social's keyspaces doc. The Social agent is doing this.
 45. **Delivery path (record).** Opening mail and catching up make zero API, Social or Lockers calls, which per-path request counts assert. Address upkeep runs separately (MailUpkeep, every 15 minutes). No decision needed.
-46. ~~**Social profiles-loaded bug.**~~ `MyProfilesManagerImpl` reported profiles loaded before they arrived. **Fixed in Social** (bf2efb8, merged 3d934f9 on go/social). Slowpost's workaround that depends on Social keyspace 2 can now be removed.
-47. **Sign-out discards unsent letters.** A confirmed sign-out discards unsent outbox letters (Social's `discardPendingChanges`). This needs product sign-off.
+46. ~~**Social profiles-loaded bug.**~~ `MyProfilesManagerImpl` reported profiles loaded before they arrived. **Fixed in Social** (bf2efb8, merged 3d934f9 on go/social). Slowpost's workaround that depends on Social keyspace 2 can now be removed. → **DECIDED (user, 2026-12-20):** resolved. Slowpost removed the workaround (fffd75a).
+47. **Sign-out discards unsent letters.** A confirmed sign-out discards unsent outbox letters (Social's `discardPendingChanges`). This needs product sign-off. → **DECIDED (user, 2026-12-20):** keep: a confirmed sign-out discards unsent letters.
 48. **Backups (record).** Backups run at launch and every 15 minutes.
-49. **Push at release.** Slowpost has no push token, so the account-switch push-rotation hook is empty. Push for the release isn't built.
-50. **Recovery code in Slowpost.** Social has the recovery code (S-b), but Slowpost's client hasn't adopted it, because that needs UI. Per S-b it is required before real private mail.
+49. **Push at release.** Slowpost has no push token, so the account-switch push-rotation hook is empty. Push for the release isn't built. → **DECIDED (user, 2026-12-20):** build push for v1, at release.
+50. **Recovery code in Slowpost.** Social has the recovery code (S-b), but Slowpost's client hasn't adopted it, because that needs UI. Per S-b it is required before real private mail. → **DECIDED (user, 2026-12-20):** adopt the recovery-code logic now, with screens later.
 
-## Still open (as of 2026-12-20)
-
-Items whose only remaining relevance is Fullhouse are marked *(fh)*. Full House is out of scope for now.
+## Still open (as of 2026-12-20, after the user's decisions)
 
 **ktcrypto**
-1. X-Wing draft-11 pin: accept the format risk, or gate it as experimental?
-2. X-Wing needs iOS/macOS 26 and isn't available on Linux or Windows. Acceptable? What is Slowpost's minimum iOS version?
-3. Accept @noble/post-quantum 0.7.1 as the JS dependency?
-4. cardboard/client must move from bcprov-jdk15on to jdk18on before adopting 0.2.x.
-5. Republish the fh Lockers and Social builds against a released ktcrypto. *(fh)*
-6. Post-quantum signature policy (senders sign with P-256 only today).
-7. Confirm the exactly-64-byte signature rule.
-8. Should Lockers require ktcrypto 0.1.1 or 0.2.0?
-
-**ktbuf**
-9. Ship Kotlin 1.4.0 with stream flow control, to match go/v1.4.0?
-10. One ktbuf and ktcrypto version for Slowpost and Lockers (Slowpost: ktbuf 1.2.0 and ktcrypto 0.2.0; Lockers: ktbuf 1.1.12 and ktcrypto 0.1.1).
-11. Add `string.uri` to protoc-gen-kt, which would need a generator release?
-
-**lockers**
-12. Signing quirks (high-S, unchecked unlock of a missing scope, no domain prefix on the WatchSession challenge): keep them for parity, or fix them in both servers?
-13. Owner-only access outside Social: keep it Go-only, or port it to Kotlin?
-14. Port the WatchSession in-flight window to Kotlin?
-15. Accept that Go resolving recipients at delivery time is a Go-only divergence?
-16. Ship the connector `clock` parameter and the S-l account-switch API in 0.1.23?
-17. Accept the one missing internal `ShardedRoomServiceRpc` constructor in the binary-compatibility check?
-18. NOTIFY extension wakes across processes in non-cluster Postgres, or require cluster mode for multiple processes?
-19. Expose `Host.waitIdle` as a public test or Host API?
-20. Tag the Go module as `go/vX.Y.Z`, in step with the Kotlin version?
-21. Release the 0.1.23 Kotlin server changes as they are?
-22. Bump Fullhouse's ktcrypto alongside Lockers. *(fh)*
-42. Merge feat/connector-account-clear into kitkit main now, so there is one Lockers line?
+4. cardboard/client must move from bcprov-jdk15on to jdk18on before adopting 0.2.x. This is outside Slowpost's scope and left open for rollgames.
 
 **social**
-26. Run the login-v2 passkey, secret-storage and iOS Google sign-in adapters on real devices and browsers.
+26. Run the login-v2 passkey, secret-storage and iOS Google sign-in adapters on real devices and browsers. This is a pre-release task.
 
-**slowpost**
-30. Enforce a sender's removal after the cutoff on the server (ADR-016 against PDL-015)?
-31. Release window: what may change after collection?
-32. Rotating an address without a move.
-33. The daily pack (PDL-024) isn't built.
-34. Product sign-off on the mailbox limits (4096 letters and 32 MiB per day, 256 KiB per letter).
-36. Confirm the config convention: YAML plus environment overrides.
-37. The Docker build context needs sibling checkouts until the libraries are tagged.
-38. Production infrastructure: CloudFront and the release gate, the S3 grant, publication signing keys, the login HMAC key, CDN/signed URLs, and access-log retention.
-39. Mailbox key rotation and forward secrecy.
-40. Bound the retries for failed photo downloads. The claimed-invite message is deferred UI.
-44. List keyspace 41 (open, the friend-reply rendezvous) in Social's keyspaces doc?
-47. Product sign-off: a confirmed sign-out discards unsent letters.
-49. Push for the release isn't built (no push token yet).
-50. Adopt the recovery code in Slowpost's client (UI); it is required before real private mail.
+**Decided but not yet done (local work in progress)**
+- #8/#10: Lockers on ktcrypto 0.2.0 and ktbuf 1.4.0 (feat/dep-align). Kotlin ktbuf 1.4.0 must reach Central before Lockers can release.
+- #12/#19: Go signing fixes, the connector negotiation and `lockerstest` waitIdle (feat/go-signing-fixes).
+- #40: bounded photo retry (Slowpost). #44: keyspace 41 in Social's docs (Social). #49: push at release (Slowpost). #50: recovery-code logic in Slowpost.
+- #38: production infrastructure provisioning.
+- Releases and tags (#9, #20, S-a, #37): waiting for the hold to lift.
