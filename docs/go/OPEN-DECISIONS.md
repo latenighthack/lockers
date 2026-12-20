@@ -19,17 +19,17 @@ Full House is out of scope (user, 2026-12-20): no agent fixes or builds fh. Cons
 5. **Fullhouse pins.** Fullhouse fh builds of Lockers and Social strictly pin an fh ktcrypto (0.0.9-fh.*). Republishing them against a released ktcrypto is needed. → **DECIDED (user, 2026-12-20):** moot (no Full House).
 6. **Post-quantum signatures.** The policy is undecided. Sender signatures are P-256 only. → **DECIDED (user, 2026-12-20):** P-256 for v1. Revisit ML-DSA later through the letter version.
 7. **Exact signature length.** ktcrypto ≥ 0.0.10 rejects signatures that are not exactly 64 bytes. The Go verifier now matches, and `signing-v1-cases.json` was regenerated (local release/0.1.23). Neither server's behaviour changes, because both already rejected other lengths up front. Confirm this. → **DECIDED (user, 2026-12-20):** confirmed: signatures must be exactly 64 bytes. The Go check reached main with the 0.1.23 merge (1cf83f6).
-8. **Which version Lockers requires.** Should Lockers require ktcrypto 0.1.1 (local release/0.1.23 does, non-strict) or 0.2.0? → **DECIDED (user, 2026-12-20):** Lockers moves to ktcrypto 0.2.0. In progress on feat/dep-align.
+8. **Which version Lockers requires.** Should Lockers require ktcrypto 0.1.1 (local release/0.1.23 does, non-strict) or 0.2.0? → **DECIDED (user, 2026-12-20):** Lockers moves to ktcrypto 0.2.0. Done (f4b6944).
 
 ## ktbuf
 
 9. **Stream flow control.** Ship Kotlin 1.4.0 with flow control, where streams block instead of failing with RESOURCE_EXHAUSTED when a buffer fills? Every consumer would see the change. Browsers still fail past a 32 MiB buffer. The Go tag `go/v1.4.0` already has this behaviour, so the Kotlin 1.4.0 should match it rather than needing 1.4.1 for Go. → **DECIDED (user, 2026-12-20):** ship Kotlin ktbuf 1.4.0 with flow control, to match go/v1.4.0.
-10. **Slowpost client alignment.** The Slowpost client is on Kotlin ktbuf 1.2.0, ktcrypto 0.2.0 and ktstore 0.2.8. Lockers' Kotlin side is on ktbuf 1.1.12 and ktcrypto 0.1.1 (release/0.1.23). Kotlin ktbuf 1.4.0 is unreleased (#9). Which ktbuf and ktcrypto versions does everything align to for the release? See also #8 and #42. → **DECIDED (user, 2026-12-20):** everyone aligns on ktbuf 1.4.0 and ktcrypto 0.2.0. Lockers is in progress on feat/dep-align; it builds against a local, unpublished 1.4.0 until Central has it.
+10. **Slowpost client alignment.** The Slowpost client is on Kotlin ktbuf 1.2.0, ktcrypto 0.2.0 and ktstore 0.2.8. Lockers' Kotlin side is on ktbuf 1.1.12 and ktcrypto 0.1.1 (release/0.1.23). Kotlin ktbuf 1.4.0 is unreleased (#9). Which ktbuf and ktcrypto versions does everything align to for the release? See also #8 and #42. → **DECIDED (user, 2026-12-20):** everyone aligns on ktbuf 1.4.0 and ktcrypto 0.2.0. Lockers is done (f4b6944); it builds against a local, unpublished 1.4.0 until Central has it.
 11. **`string.uri` in protoc-gen-kt.** protoc-gen-kt has no `string.uri` rule, so AssetRef.url only has max_len. Add `uri` support, which would need a protoc-gen-kt release? → **DECIDED (user, 2026-12-20):** no `string.uri`. The client checks that a photo URL is on the configured content origin.
 
 ## lockers
 
-12. **Signing quirks ported from Kotlin.** Keep them for parity, or fix them in both servers? They are: → **DECIDED (user, 2026-12-20):** fix all three in the Go server only: reject high-S, always verify on unlock, and add a versioned domain prefix to the WatchSession challenge. The connector is updated to match and must keep working against the Kotlin server. In progress on feat/go-signing-fixes.
+12. **Signing quirks ported from Kotlin.** Keep them for parity, or fix them in both servers? They are: → **DECIDED (user, 2026-12-20):** fix all three in the Go server only: reject high-S, always verify on unlock, and add a versioned domain prefix to the WatchSession challenge. The connector is updated to match and must keep working against the Kotlin server. Done (749abc9): the connector signs low-S and negotiates the challenge version, and nothing broke against the Kotlin server.
     - high-S signatures are accepted, so signatures are malleable;
     - unlocking a missing or already-unlocked scope skips the signature check;
     - the WatchSession open challenge signs raw bytes with no domain prefix.
@@ -44,7 +44,7 @@ Full House is out of scope (user, 2026-12-20): no agent fixes or builds fh. Cons
 16. **Injectable clock and account-switch API.** The connector's `clock` parameter (release/0.1.23) and the account-switch API (`clearForAccountSwitch`, `pendingWrites`/`awaitWritesSettled`, the server-destroying `clearLocalState`, from S-l; feat/connector-account-clear at 78de327) are local only. Ship both in 0.1.23? → **DECIDED (user, 2026-12-20):** 0.1.23 ships the clock parameter and the S-l account-switch API. Merged into main (1cf83f6).
 17. **Binary compatibility.** The 0.1.22 JVM signatures were restored as hidden overloads. Only one internal `ShardedRoomServiceRpc` constructor is missing. Accept? → **DECIDED (user, 2026-12-20):** accepted as is.
 18. **Extension wakes across processes.** Without cluster mode, extension wakes don't NOTIFY across processes on Postgres. Should Lockers send NOTIFY for `HostDeps.Wake` in non-cluster Postgres mode, or keep "multiple processes require cluster"? → **DECIDED (user, 2026-12-20):** keep "multiple processes on Postgres require cluster mode".
-19. **Public idle API.** There is no public idle/quiesce API. Expose the internal `Host.waitIdle` barrier (currently test-only) as `lockerstest` or `Host` API for extension tests? → **DECIDED (user, 2026-12-20):** expose `waitIdle` as a test-only `lockerstest` API. In progress on feat/go-signing-fixes.
+19. **Public idle API.** There is no public idle/quiesce API. Expose the internal `Host.waitIdle` barrier (currently test-only) as `lockerstest` or `Host` API for extension tests? → **DECIDED (user, 2026-12-20):** expose `waitIdle` as a test-only `lockerstest` API. Done (749abc9): `lockerstest.WaitIdle`.
 20. **Go module tags.** Tag the Go module as `go/vX.Y.Z` in step with the Kotlin version (for example `go/v0.1.23`)? → **DECIDED (user, 2026-12-20):** tag `go/vX.Y.Z` in step with Kotlin (`go/v0.1.23`, Social `go/v0.1.0`) once the hold lifts.
 21. **Kotlin server change in 0.1.23.** The Kotlin server changes in 0.1.23 (due-time timers, NOTIFY wakes, daily cleanup, plus the retry-skip fix). Release it as-is? → **DECIDED (user, 2026-12-20):** release the Kotlin server changes as they are.
 22. **Fullhouse ktcrypto runtime gap.** Fullhouse compiles against ktcrypto 0.0.9 but would run on 0.1.1. Bump Fullhouse's catalog together with the Lockers release? *(Moot for Slowpost: Full House is out of scope.)* → **DECIDED (user, 2026-12-20):** moot (no Full House).
@@ -128,8 +128,8 @@ Full House is out of scope (user, 2026-12-20): no agent fixes or builds fh. Cons
 26. Run the login-v2 passkey, secret-storage and iOS Google sign-in adapters on real devices and browsers. This is a pre-release task.
 
 **Decided but not yet done (local work in progress)**
-- #8/#10: Lockers on ktcrypto 0.2.0 and ktbuf 1.4.0 (feat/dep-align). Kotlin ktbuf 1.4.0 must reach Central before Lockers can release.
-- #12/#19: Go signing fixes, the connector negotiation and `lockerstest` waitIdle (feat/go-signing-fixes).
+- ~~#8/#10~~ **Done:** merged into main at f4b6944. Kotlin ktbuf 1.4.0 must reach Central before Lockers can release; until then it builds from a Maven Local publish of the v1.4.0 tag.
+- ~~#12/#19~~ **Done:** merged into main at 749abc9. The connector signs low-S and asks for the challenge version (`CapabilitiesResponse.watch_challenge_version`). Nothing broke against the Kotlin server. `lockerstest.WaitIdle` was added.
 - #40: bounded photo retry (Slowpost). #44: keyspace 41 in Social's docs (Social). #49: push at release (Slowpost). #50: recovery-code logic in Slowpost.
 - #38: production infrastructure provisioning.
 - Releases and tags (#9, #20, S-a, #37): waiting for the hold to lift.
