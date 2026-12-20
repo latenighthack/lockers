@@ -68,6 +68,12 @@ Status: releases on hold, everything local-only (user, 2026-12-20). Sources: the
     - **S-g. Rooms Join parity** (custodial, excluded from Slowpost). Go ports three Kotlin behaviours: an expired code returns EXPIRED where Kotlin production returns INVALID_CODE, a retry spends a use, and expired codes aren't deleted. Keep them, or fix them in both servers?
     - **S-h. Security: protoc-gen-kt `toString()` prints private and content keys.** The fix is on protoc-gen-kt `security/redact-bytes-tostring` (47252c3; 5326163 is pinned). Shipping it needs a generator release and a Fullhouse `protocGenKt` pin bump. **This is a security fix to prioritise when the hold lifts.**
     - **S-i. Remote content in production.** It needs an owner hook binding finalize and extend to the uploader, the production content classes, CDN or signed-URL delivery, and the S3 bucket policy. Merged with #27.
+      - **Privacy trade-off** (found in slowpostd's production-storage run): with the owner hook set, every content row names the uploading account, which conflicts with ADR-016's "nothing links two people". Options:
+        - (a) Owner-bound uploads: finalize and extend are bound to the uploader, and each row links the asset to an account.
+        - (b) Anonymous, capability-only uploads (today): anyone holding the upload capability can finalize or extend it.
+        - (c) A per-upload pseudonymous owner, for example a hash of a client-held secret. Finalize stays bound to whoever made the reservation, without naming the account. This needs a small Social change.
+      - **Permanent URLs:** photo URLs are fixed inside signed letters, so a retired CDN hostname must keep serving.
+      - **Access logs:** CDN and S3 access logs can link the uploader's IP to the recipients' IPs. Decide log retention and redaction.
     - **S-j. Locker bodies and the Kotlin server.** Locker bodies are plaintext plus a signature; AES-GCM sealed mode is deferred. Account-room secrets rely on their own encryption plus owner-only access, which only the Go server enforces. The Kotlin server serves them to anyone. Is the Kotlin server still a supported deployment target for Social? Ties to #13.
     - **S-k. Avatars for v1.** The app does resizing and EXIF orientation, room avatars stay legacy plaintext URLs, and there is no avatar watch use case. Accept for v1?
     - **S-l. Connector account switch.** The connector has no cache-clear API for switching accounts; Social stops and recreates the client. Add one?
