@@ -1,5 +1,6 @@
 package com.latenighthack.lockers.connector
 
+import kotlinx.datetime.Clock
 import com.latenighthack.lockers.observability.*
 
 import com.latenighthack.ktbuf.net.RpcClient
@@ -139,6 +140,25 @@ class LockersClient private constructor(
          * and access; ordinary locker/watch/broadcast APIs never expose those keys. The latest key per
          * scope is retained until an authoritative newer epoch proves it obsolete.
          */
+        /** The 0.1.22 signature, kept for binary compatibility. */
+        @Deprecated("Binary compatibility", level = DeprecationLevel.HIDDEN)
+        @Suppress("LongParameterList")
+        suspend fun create(
+            rpcClient: RpcClient,
+            database: Database,
+            keyValueStore: KeyValueStore,
+            keySource: AuthenticationKeySource,
+            appVersion: Version,
+            lockKeySource: LockKeySource? = null,
+            codecs: NotificationCodecs = NotificationCodecs.identity(),
+            telemetry: LockersTelemetry = LockersTelemetry.NONE,
+            coroutineContext: kotlin.coroutines.CoroutineContext = kotlin.coroutines.EmptyCoroutineContext,
+            broadcastCodecs: BroadcastCodecs = BroadcastCodecs.identity(),
+            retentionPolicy: ConnectorRetentionPolicy = ConnectorRetentionPolicy(),
+            observer: SyncObserver = SyncObserver.NONE,
+        ): LockersClient = create(rpcClient, database, keyValueStore, keySource, appVersion, lockKeySource, codecs,
+            telemetry, coroutineContext, broadcastCodecs, retentionPolicy, observer, readAuthority = null)
+
         // Optional observation complements the existing client configuration.
         @Suppress("LongParameterList")
         suspend fun create(
@@ -156,9 +176,14 @@ class LockersClient private constructor(
             observer: SyncObserver = SyncObserver.NONE,
             /** Optional owner-read hook for owner-only access policies (Go server); null changes nothing. */
             readAuthority: RoomReadAuthority? = null,
+            /**
+             * Wall clock for session proof `issued_at_ms` and acknowledgement ages. Servers accept proofs
+             * only near their own clock, so tests against a server with a fake clock inject the same one.
+             */
+            clock: Clock = Clock.System,
         ): LockersClient {
             database.open()
-            val sessionStore = SessionStoreImpl(keyValueStore, database, retentionPolicy)
+            val sessionStore = SessionStoreImpl(keyValueStore, database, retentionPolicy, clock)
             val subscriptionStore = SubscriptionStoreImpl(database, retentionPolicy)
             val lockerStore = LockerStoreImpl(database, retentionPolicy)
             val pushRegistrationStore = PushRegistrationStoreImpl(database)
@@ -172,7 +197,7 @@ class LockersClient private constructor(
             val clientJob = SupervisorJob(parentContext[Job])
             val ownedContext = parentContext + clientJob
             val stream = Stream(rpcClient, keySource, sessionStore, subscriptionStore, appVersion, telemetry,
-                ownedContext, observer = observer, readAuthority = readAuthority)
+                ownedContext, observer = observer, readAuthority = readAuthority, clock = clock)
             val lockerClient = LockerClient(rpcClient, stream, lockerStore, lockKeySource, codecs, telemetry =
                 telemetry, coroutineContext = ownedContext, broadcastCodecs = broadcastCodecs, observer = observer)
             val pushRegistrations = PushRegistrationController(rpcClient, pushRegistrationStore, stream.sessionId,

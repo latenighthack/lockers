@@ -64,7 +64,7 @@
     <ID>LongMethod:Stream.kt$SubscriptionController$suspend fun startWatchingSubscriptions()</ID>
     <ID>LongParameterList:LockerClient.kt$LockerSourceCommittedException$( val version: Long, val agentPending: Boolean, message: String = "Source committed at version $version; agent ${if (agentPending) "pending" else "failed"}", cause: Throwable? = null, roomId: RoomId? = null, writeRequestId: ByteArray = byteArrayOf(), sourceVersions: List&lt;WriteSourceVersion&gt; = emptyList(), val agentIndeterminate: Boolean = false, )</ID>
     <ID>LongParameterList:OwnedTestFixture.kt$( rpcClient: RpcClient, database: Database, keyValueStore: KeyValueStore, keySource: AuthenticationKeySource, appVersion: Version, lockKeySource: LockKeySource? = null, codecs: NotificationCodecs = NotificationCodecs.identity(), telemetry: LockersTelemetry = LockersTelemetry.NONE, coroutineContext: CoroutineContext = Dispatchers.Default, broadcastCodecs: BroadcastCodecs = BroadcastCodecs.identity(), retentionPolicy: ConnectorRetentionPolicy = ConnectorRetentionPolicy(), readAuthority: RoomReadAuthority? = null, )</ID>
-    <ID>LongParameterList:OwnedTestFixture.kt$( rpcClient: RpcClient, keySource: AuthenticationKeySource, sessionStore: SessionStore, subscriptionStore: SubscriptionStore, appVersion: Version, telemetry: LockersTelemetry = LockersTelemetry.NONE, coroutineContext: CoroutineContext = Dispatchers.Default, heartbeatIntervalMillis: Long = Stream.PING_TIMEOUT, heartbeatTimeoutMillis: Long = 2 * Stream.PING_TIMEOUT, )</ID>
+    <ID>LongParameterList:OwnedTestFixture.kt$( rpcClient: RpcClient, keySource: AuthenticationKeySource, sessionStore: SessionStore, subscriptionStore: SubscriptionStore, appVersion: Version, telemetry: LockersTelemetry = LockersTelemetry.NONE, coroutineContext: CoroutineContext = Dispatchers.Default, heartbeatIntervalMillis: Long = Stream.PING_TIMEOUT, heartbeatTimeoutMillis: Long = 2 * Stream.PING_TIMEOUT, clock: kotlinx.datetime.Clock = kotlinx.datetime.Clock.System, )</ID>
     <ID>LongParameterList:PushRegistration.kt$PushRegistrationController$( rpcClient: RpcClient, private val store: PushRegistrationStore, private val sessionIdSource: StateFlow&lt;SessionId?&gt;, private val telemetry: LockersTelemetry = LockersTelemetry.NONE, coroutineContext: kotlin.coroutines.CoroutineContext = Dispatchers.Default, private val connectionSource: StateFlow&lt;StreamConnectionState&gt;? = null, private val signRequest: (suspend (String, SessionId, ByteArray) -&gt; SessionProof)? = null, )</ID>
     <ID>LongParameterList:RoutingRpcClient.kt$RoutingRpcClient$( private val seed: RpcClient, private val clientFactory: (address: String) -&gt; RpcClient, private val normalizeAddress: (String) -&gt; String = ::defaultNormalizeAddress, private val disposeClient: suspend (RpcClient) -&gt; Unit = { if (it is HttpRpcClient) it.closeAndJoin() }, private val maxClients: Int = 64, private val maxRoutes: Int = 2_048, private val ownsSeed: Boolean = false, )</ID>
     <ID>LongParameterList:Stream.kt$SubscriptionController$( private val rpcClient: RpcClient, private val subscriptionStore: SubscriptionStore, @Suppress("UNUSED_PARAMETER") sessionStore: SessionStore, sessionIdSource: Flow&lt;SessionId?&gt;, private val log: KmLog = logging(), private val telemetry: LockersTelemetry = LockersTelemetry.NONE, coroutineContext: kotlin.coroutines.CoroutineContext = Dispatchers.Default, private val connectionSource: StateFlow&lt;StreamConnectionState&gt;? = null, private val signRequest: (suspend (String, SessionId, ByteArray) -&gt; SessionProof)? = null, supportsRevisions: (suspend () -&gt; Boolean)? = null, )</ID>
@@ -794,7 +794,6 @@
     <ID>MaxLineLength:RoutingRpcClientTests.kt$RoutingRpcClientTests$if</ID>
     <ID>MaxLineLength:SessionBurstTests.kt$SessionBurstTests$private</ID>
     <ID>MaxLineLength:SessionBurstTests.kt$SessionBurstTests$return</ID>
-    <ID>MaxLineLength:SessionBurstTests.kt$SessionBurstTests$writerTyped.updateLocker(room, LockerId(Random.nextBytes(32), keyspace)) { it.copy { title = "burst-$n" } }</ID>
     <ID>MaxLineLength:SessionBurstTests.kt$SessionBurstTests.CountingRpcClient$override suspend</ID>
     <ID>MaxLineLength:SessionBurstTests.kt$SessionBurstTests.SlowAcceptDelegate$private</ID>
     <ID>MaxLineLength:StorageAdoptionTest.kt$StorageAdoptionTest$"acks" to StoreRow(hex("0a0101120102a00607"), listOf(BoundStoreKey.SerializedKey("roomIdRawValuebyteArrayIdentity", hex("01")), BoundStoreKey.SerializedKey("eventIdRawValuebyteArrayIdentity", hex("02"))))</ID>
@@ -809,9 +808,7 @@
     <ID>MaxLineLength:Stream.kt$SessionStore$suspend</ID>
     <ID>MaxLineLength:Stream.kt$SessionStore$suspend fun hasReceived(ack: StoredAck): Boolean</ID>
     <ID>MaxLineLength:Stream.kt$SessionStore$suspend fun pruneEventsThrough(cursor: Long): Unit</ID>
-    <ID>MaxLineLength:Stream.kt$SessionStoreImpl$ackAges.put(AckConfirmationAge(ack.roomIdRawValue, ack.eventIdRawValue, com.latenighthack.lockers.connector.internal.longBytes(Clock.System.now().toEpochMilliseconds())))</ID>
     <ID>MaxLineLength:Stream.kt$SessionStoreImpl$ackAges.remove(AckConfirmationAgeDefinitionV1.identity.eq(listOf(BoundStoreKey.SerializedKey(AckConfirmationAgeDefinitionV1.room.name.value, age.room), BoundStoreKey.SerializedKey(AckConfirmationAgeDefinitionV1.event.name.value, age.event))))</ID>
-    <ID>MaxLineLength:Stream.kt$SessionStoreImpl$class</ID>
     <ID>MaxLineLength:Stream.kt$SessionStoreImpl$if</ID>
     <ID>MaxLineLength:Stream.kt$SessionStoreImpl$override suspend fun getNextSequenceBytes(): ByteArray?</ID>
     <ID>MaxLineLength:Stream.kt$SessionStoreImpl$override suspend fun getSessionId(): SessionId?</ID>
@@ -824,7 +821,6 @@
     <ID>MaxLineLength:Stream.kt$SessionStoreImpl$val acks = page.records.map { if (it is StoredAck) StoredAck.fromByteArray(it.toByteArray()) else SessionStoreImplDefinitionV2.decode(it as ByteArray) }</ID>
     <ID>MaxLineLength:Stream.kt$SessionStoreImpl$val age = if (row is AckConfirmationAge) row else AckConfirmationAgeDefinitionV1.decode(row as ByteArray)</ID>
     <ID>MaxLineLength:Stream.kt$SessionStoreImpl$val identity = roomIdEventIdKey.eq(listOf(BoundStoreKey.SerializedKey(roomIdKey.name.value, age.room), BoundStoreKey.SerializedKey(eventIdKey.name.value, age.event)))</ID>
-    <ID>MaxLineLength:Stream.kt$SessionStoreImpl$val observedAt = com.latenighthack.lockers.connector.internal.longBytes(Clock.System.now().toEpochMilliseconds())</ID>
     <ID>MaxLineLength:Stream.kt$SessionStoreImpl$val original = get(roomIdEventIdKey.eq(listOf(BoundStoreKey.SerializedKey(roomIdKey.name.value, ack.roomIdRawValue), BoundStoreKey.SerializedKey(eventIdKey.name.value, ack.eventIdRawValue))))</ID>
     <ID>MaxLineLength:Stream.kt$Stream$check(sessionService.destroySession(unsigned.copy(proof = proof)).result.isOk()) { "Session revocation rejected" }</ID>
     <ID>MaxLineLength:Stream.kt$Stream$if (connectionState.value is StreamConnectionState.Connected) transition(StreamConnectionState.Retrying("Transport closed"))</ID>
@@ -974,7 +970,6 @@
     <ID>TooManyFunctions:Stream.kt$Stream</ID>
     <ID>TooManyFunctions:Stream.kt$SubscriptionController</ID>
     <ID>UnusedPrivateMember:RoutingRpcClientTests.kt$RoutingRpcClientTests$private fun postRequest(roomId: RoomId, lockerId: LockerId)</ID>
-    <ID>UnusedPrivateProperty:Stream.kt$Stream$private val appVersion: Version</ID>
     <ID>UnusedPrivateProperty:StreamTests.kt$StreamTests$val postResponse = roomRpc.postLockerChange(PostLockerChangeRequest { roomId = testRoomId lockerId = testLockerId parentVersion = 0 locker { open { encodedPayload = byteArrayOf() } } notification { push { title = "This is..." body = "...a test" } payload { rawValue = byteArrayOf(1, 2, 3) } } })</ID>
     <ID>UseCheckOrError:LockerClient.kt$LockerClient$throw IllegalStateException("Ratchet recovery needs current owner")</ID>
     <ID>UseCheckOrError:LockerClient.kt$LockerClient$throw IllegalStateException("Unresolved ratchet receipt: ${response.result}")</ID>

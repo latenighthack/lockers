@@ -16,6 +16,7 @@ import com.latenighthack.ktcrypto.SHA256
 import com.latenighthack.ktcrypto.digest
 import com.latenighthack.lockers.common.SessionSigning
 import kotlinx.datetime.Clock
+import com.latenighthack.lockers.connector.internal.longBytes
 import com.latenighthack.lockers.session.v1.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.selects.select
@@ -64,7 +65,19 @@ fun byteArrayIdentity(bytes: ByteArray): ByteArray {
     return bytes
 }
 
-class SessionStoreImpl(private val keyValueStore: KeyValueStore, private val database: Database, private val retentionPolicy: ConnectorRetentionPolicy = ConnectorRetentionPolicy()) : Store<StoredAck>(database, SessionStoreImplDefinitionV2), SessionStore {
+class SessionStoreImpl(
+    private val keyValueStore: KeyValueStore,
+    private val database: Database,
+    private val retentionPolicy: ConnectorRetentionPolicy = ConnectorRetentionPolicy(),
+    /** Wall clock for acknowledgement confirmation ages. */
+    private val clock: Clock = Clock.System,
+) : Store<StoredAck>(database, SessionStoreImplDefinitionV2), SessionStore {
+    /** The 0.1.22 constructor, kept for binary compatibility. */
+    @Deprecated("Binary compatibility", level = DeprecationLevel.HIDDEN)
+    constructor(keyValueStore: KeyValueStore, database: Database,
+        retentionPolicy: ConnectorRetentionPolicy = ConnectorRetentionPolicy()) :
+        this(keyValueStore, database, retentionPolicy, Clock.System)
+
     private val eventJournal = ConnectorEventJournal(database, retentionPolicy)
     private val ackAges = AckConfirmationAges(database)
     override suspend fun pruneEventsThrough(cursor: Long) = eventJournal.pruneThrough(cursor)
@@ -137,14 +150,15 @@ class SessionStoreImpl(private val keyValueStore: KeyValueStore, private val dat
             val original = get(roomIdEventIdKey.eq(listOf(BoundStoreKey.SerializedKey(roomIdKey.name.value, ack.roomIdRawValue), BoundStoreKey.SerializedKey(eventIdKey.name.value, ack.eventIdRawValue))))
             if (original != null && !original.confirmed) {
                 save(original.copy(confirmed = true))
-                ackAges.put(AckConfirmationAge(ack.roomIdRawValue, ack.eventIdRawValue, com.latenighthack.lockers.connector.internal.longBytes(Clock.System.now().toEpochMilliseconds())))
+                val confirmedAt = longBytes(clock.now().toEpochMilliseconds())
+                ackAges.put(AckConfirmationAge(ack.roomIdRawValue, ack.eventIdRawValue, confirmedAt))
             }
         }
     }
     override suspend fun pruneConfirmedAcksBefore(cutoffMillis: Long) {
         require(cutoffMillis >= 0); prepare(); ackAges.prepare()
         // Unknown legacy confirmation ages begin a conservative retention clock when first maintained.
-        val observedAt = com.latenighthack.lockers.connector.internal.longBytes(Clock.System.now().toEpochMilliseconds())
+        val observedAt = longBytes(clock.now().toEpochMilliseconds())
         var continuation: LocalContinuation? = null
         do {
             val page = database.transaction("connector-accept") {
@@ -635,7 +649,25 @@ class Stream(
     private val observer: SyncObserver = SyncObserver.NONE,
     /** Optional owner-read hook (owner-only access policies); null leaves every request unchanged. */
     readAuthority: RoomReadAuthority? = null,
+    /** Wall clock for session proof `issued_at_ms`; inject one that matches a test server's clock. */
+    private val clock: Clock = Clock.System,
 ) {
+    /** The 0.1.22 constructor, kept for binary compatibility. */
+    @Deprecated("Binary compatibility", level = DeprecationLevel.HIDDEN)
+    constructor(
+        rpcClient: RpcClient,
+        keySource: AuthenticationKeySource,
+        sessionStore: SessionStore,
+        subscriptionStore: SubscriptionStore,
+        appVersion: Version,
+        telemetry: LockersTelemetry = LockersTelemetry.NONE,
+        coroutineContext: kotlin.coroutines.CoroutineContext = Dispatchers.Default,
+        heartbeatIntervalMillis: Long = PING_TIMEOUT,
+        heartbeatTimeoutMillis: Long = 2 * PING_TIMEOUT,
+        observer: SyncObserver = SyncObserver.NONE,
+    ) : this(rpcClient, keySource, sessionStore, subscriptionStore, appVersion, telemetry, coroutineContext,
+        heartbeatIntervalMillis, heartbeatTimeoutMillis, observer, null, Clock.System)
+
     init { require(heartbeatIntervalMillis > 0 && heartbeatTimeoutMillis > heartbeatIntervalMillis) }
     private val log: KmLog = logging()
     companion object {
@@ -737,13 +769,18 @@ class Stream(
     val sessionId: StateFlow<SessionId?>
         get() = sessionIdSource
 
+    /** The 0.1.22 signature, kept for binary compatibility. */
+    @Deprecated("Binary compatibility", level = DeprecationLevel.HIDDEN)
+    suspend fun signSessionRequest(operation: String, session: SessionId, unsignedRequest: ByteArray): SessionProof =
+        signSessionRequest(operation, session, unsignedRequest, Random.nextBytes(32))
+
     /** Sign an unsigned unary request for the currently connected session incarnation. */
     suspend fun signSessionRequest(operation: String, session: SessionId, unsignedRequest: ByteArray,
                                    nonce: ByteArray = Random.nextBytes(32)): SessionProof {
         currentCoroutineContext().ensureActive()
         if (sessionId.value?.canonical() != session.canonical()) throw RetryableStreamException("Session changed before unary proof")
         val key = keySource.getSessionKeyPair()
-        val issued = Clock.System.now().toEpochMilliseconds()
+        val issued = clock.now().toEpochMilliseconds()
         val context = SessionSigning.context(operation, session, SHA256.digest(unsignedRequest), issued, nonce)
         val signature = key.privateKey.sign(context)
         if (sessionId.value?.canonical() != session.canonical()) throw RetryableStreamException("Session changed while signing unary proof")
@@ -765,7 +802,7 @@ class Stream(
         val unsigned = DestroySessionRequest(sessionId = session)
         val key = keySource.getSessionKeyPair()
         val nonce = Random.nextBytes(32)
-        val issued = Clock.System.now().toEpochMilliseconds()
+        val issued = clock.now().toEpochMilliseconds()
         val context = SessionSigning.context(SessionSigning.DESTROY, session, SHA256.digest(unsigned.toByteArray()), issued, nonce)
         val proof = SessionProof(issuedAtMs = issued, nonce = nonce, signature = Signature(
             publicKey = Secp256R1Key.PublicKey(key.publicKey.encode()), signature = key.privateKey.sign(context), signingVersion = 2))
