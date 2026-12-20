@@ -34,15 +34,17 @@ kotlin {
     sourceSets {
         val commonMain by getting {
             dependencies {
-                implementation(projects.api)
+                // Exposed: public connector signatures use types from these modules (api models and
+                // P256Signatures, RpcClient, Database/KeyValueStore, key sources, Clock, Flow).
+                api(projects.api)
                 api(projects.observabilityApi)
                 implementation(libs.kotlin.stdlib)
-                implementation(libs.ktbuf.library)
-                implementation(libs.ktbuf.rpc)
-                implementation(libs.ktstore.library)
-                implementation(libs.ktcrypto.library)
-                implementation(libs.kotlinx.datetime)
-                implementation(libs.coroutines.core)
+                api(libs.ktbuf.library)
+                api(libs.ktbuf.rpc)
+                api(libs.ktstore.library)
+                api(libs.ktcrypto.library)
+                api(libs.kotlinx.datetime)
+                api(libs.coroutines.core)
                 api(libs.kmLogger)
             }
         }
