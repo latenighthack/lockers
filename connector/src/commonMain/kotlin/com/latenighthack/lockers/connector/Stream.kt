@@ -668,11 +668,16 @@ class Stream(
     private val routing = rpcClient as? RoutingRpcClient
     /** Attaches owner attestations to reads and subscribes when a [RoomReadAuthority] is configured. */
     internal val readAttestor: OwnerReadAttestor? = readAuthority?.let { authority ->
-        OwnerReadAttestor(authority, { sessionIdSource.value }, { awaitSessionId() }) { operation, session, unsigned, nonce ->
+        OwnerReadAttestor(authority, { sessionIdSource.value }, { awaitSessionId() }) {
+                operation, session, unsigned, nonce ->
             signSessionRequest(operation, session, unsigned, nonce)
         }
     }
-    private val subscriptionController = SubscriptionController(rpcClient, subscriptionStore, sessionStore, sessionIdSource, telemetry = telemetry, coroutineContext = streamScope.coroutineContext, connectionSource = connectionState, signRequest = { op, session, unsigned -> signSessionRequest(op, session, unsigned) }).also { it.readAttestor = readAttestor }
+    private val subscriptionController = SubscriptionController(rpcClient, subscriptionStore, sessionStore,
+        sessionIdSource, telemetry = telemetry, coroutineContext = streamScope.coroutineContext,
+        connectionSource = connectionState,
+        signRequest = { op, session, unsigned -> signSessionRequest(op, session, unsigned) },
+    ).also { it.readAttestor = readAttestor }
     private val outgoingAcks = MutableSharedFlow<List<StoredAck>>()
 
     internal var hydrateSubscription: (suspend (RoomId, SessionId, Long) -> Unit)?

@@ -1,6 +1,6 @@
-<?xml version='1.0' encoding='UTF-8'?>
+<?xml version="1.0" ?>
 <SmellBaseline>
-  <ManuallySuppressedIssues />
+  <ManuallySuppressedIssues></ManuallySuppressedIssues>
   <CurrentIssues>
     <ID>ComplexCondition:LockerClient.kt$LockerClient$current.publicKey?.rawValue?.contentEquals(ownedPublicKey) != true || original.publicKey?.rawValue?.contentEquals(ownedPublicKey) != true || (observed?.locked == true &amp;&amp; observed.publicKey?.rawValue?.contentEquals(ownedPublicKey) != true)</ID>
     <ID>ComplexCondition:LockerClient.kt$LockerClient$expectation.sourceUncertaintyAcknowledged &amp;&amp; state.scope?.canonical() == scope &amp;&amp; state.lockVersion &gt;= original.lockVersion + 1 &amp;&amp; (!state.locked || state.publicKey?.rawValue?.contentEquals(proposed) != true)</ID>
@@ -21,12 +21,14 @@
     <ID>CyclomaticComplexMethod:Stream.kt$Stream$private suspend fun connectInternal()</ID>
     <ID>CyclomaticComplexMethod:Stream.kt$SubscriptionController$suspend fun startWatchingSubscriptions()</ID>
     <ID>EmptyElseBlock:LockerClient.kt$LockerClient$if (!caps.deleteReceipts) legacyAmbiguity = true</ID>
+    <ID>EmptyElseBlock:SessionBurstTests.kt$SessionBurstTests.SlowAcceptDelegate$if (lockKey == "connector-accept") delay(perEventDelayMillis)</ID>
     <ID>EmptyFunctionBlock:FastpathClientTests.kt$FastpathClientTests.&lt;no name provided&gt;${}</ID>
     <ID>EmptyFunctionBlock:LargePayloadTests.kt$LargePayloadTests.&lt;no name provided&gt;${}</ID>
     <ID>EmptyFunctionBlock:LockerClientTests.kt$LockerClientTests.&lt;no name provided&gt;${}</ID>
     <ID>EmptyFunctionBlock:LockerSyncCoordinatorTest.kt$SharedReadTelemetryTest.&lt;no name provided&gt;.&lt;no name provided&gt;${}</ID>
     <ID>EmptyFunctionBlock:NotificationCodecTests.kt$NotificationCodecTests.&lt;no name provided&gt;${}</ID>
     <ID>EmptyFunctionBlock:OwnedTestFixtureTests.kt$OwnedTestFixtureTests.&lt;no name provided&gt;${}</ID>
+    <ID>EmptyFunctionBlock:OwnerOnlyAccessTests.kt$OwnerOnlyAccessTests.&lt;no name provided&gt;${}</ID>
     <ID>EmptyFunctionBlock:PushRegistrationTests.kt$PushRegistrationTests.&lt;no name provided&gt;${}</ID>
     <ID>EmptyFunctionBlock:ReviewBatchCreationTests.kt$ReviewBatchCreationTests.&lt;no name provided&gt;${}</ID>
     <ID>EmptyFunctionBlock:ReviewConnectorTests.kt$&lt;no name provided&gt;${}</ID>
@@ -44,6 +46,7 @@
     <ID>EmptyFunctionBlock:ReviewTerminalProtocolTests.kt$ReviewTerminalProtocolTests.&lt;no name provided&gt;${}</ID>
     <ID>EmptyFunctionBlock:ReviewTerminalProtocolTests.kt$ReviewTerminalProtocolTests.&lt;no name provided&gt;.&lt;no name provided&gt;${}</ID>
     <ID>EmptyFunctionBlock:RoutingRpcClientTests.kt$RoutingRpcClientTests.&lt;no name provided&gt;${}</ID>
+    <ID>EmptyFunctionBlock:SessionBurstTests.kt$SessionBurstTests.&lt;no name provided&gt;${}</ID>
     <ID>EmptyFunctionBlock:StreamTests.kt$StreamTests.&lt;no name provided&gt;${ }</ID>
     <ID>EmptyFunctionBlock:StreamTests.kt$StreamTests.FixedKeySource${}</ID>
     <ID>InstanceOfCheckForException:PushRegistration.kt$PushRegistrationController$failure is CancellationException</ID>
@@ -59,17 +62,11 @@
     <ID>LongMethod:ReviewExpiredRatchetTests.kt$ReviewExpiredRatchetTests$@Test(timeout = 20_000) fun `a different source write reaching the exact expected key epoch remains source unknown`()</ID>
     <ID>LongMethod:Stream.kt$Stream$private suspend fun connectInternal()</ID>
     <ID>LongMethod:Stream.kt$SubscriptionController$suspend fun startWatchingSubscriptions()</ID>
-    <ID>LongParameterList:LockerClient.kt$LockerClient$( keyPair: Secp256r1KeyPair, roomId: RoomId, lockerId: LockerId, parentVersion: Long, contentHash: ByteArray, lockVersion: Long = 0, notification: Notification? = null, v2: Boolean = false, )</ID>
-    <ID>LongParameterList:LockerClient.kt$LockerClient$( oldKey: Secp256r1KeyPair, newKey: Secp256r1KeyPair, roomId: RoomId, lockerId: LockerId, parentVersion: Long, lockVersion: Long = 0, v2: Boolean = false, )</ID>
-    <ID>LongParameterList:LockerClient.kt$LockerClient$( rpcClient: RpcClient, private val stream: Stream, private val lockerStore: LockerStore, private val lockKeySource: LockKeySource? = null, codecs: NotificationCodecs = NotificationCodecs.identity(), internal val log: KmLog = logging(), private val telemetry: LockersTelemetry = LockersTelemetry.NONE, coroutineContext: kotlin.coroutines.CoroutineContext = Dispatchers.Default, private val broadcastCodecs: BroadcastCodecs = BroadcastCodecs.identity(), )</ID>
-    <ID>LongParameterList:LockerClient.kt$LockerClient$( signingKey: Secp256r1KeyPair?, roomId: RoomId, lockerId: LockerId, parentVersion: Long, plaintext: ByteArray, lockVersion: Long = 0, notification: Notification? = null, v2: Boolean = false, )</ID>
     <ID>LongParameterList:LockerClient.kt$LockerSourceCommittedException$( val version: Long, val agentPending: Boolean, message: String = "Source committed at version $version; agent ${if (agentPending) "pending" else "failed"}", cause: Throwable? = null, roomId: RoomId? = null, writeRequestId: ByteArray = byteArrayOf(), sourceVersions: List&lt;WriteSourceVersion&gt; = emptyList(), val agentIndeterminate: Boolean = false, )</ID>
-    <ID>LongParameterList:LockersClient.kt$LockersClient.Companion$( rpcClient: RpcClient, database: Database, keyValueStore: KeyValueStore, keySource: AuthenticationKeySource, appVersion: Version, lockKeySource: LockKeySource? = null, codecs: NotificationCodecs = NotificationCodecs.identity(), telemetry: LockersTelemetry = LockersTelemetry.NONE, coroutineContext: kotlin.coroutines.CoroutineContext = kotlin.coroutines.EmptyCoroutineContext, broadcastCodecs: BroadcastCodecs = BroadcastCodecs.identity(), retentionPolicy: ConnectorRetentionPolicy = ConnectorRetentionPolicy(), )</ID>
-    <ID>LongParameterList:OwnedTestFixture.kt$( rpcClient: RpcClient, database: Database, keyValueStore: KeyValueStore, keySource: AuthenticationKeySource, appVersion: Version, lockKeySource: LockKeySource? = null, codecs: NotificationCodecs = NotificationCodecs.identity(), telemetry: LockersTelemetry = LockersTelemetry.NONE, coroutineContext: CoroutineContext = Dispatchers.Default, broadcastCodecs: BroadcastCodecs = BroadcastCodecs.identity(), retentionPolicy: ConnectorRetentionPolicy = ConnectorRetentionPolicy(), )</ID>
+    <ID>LongParameterList:OwnedTestFixture.kt$( rpcClient: RpcClient, database: Database, keyValueStore: KeyValueStore, keySource: AuthenticationKeySource, appVersion: Version, lockKeySource: LockKeySource? = null, codecs: NotificationCodecs = NotificationCodecs.identity(), telemetry: LockersTelemetry = LockersTelemetry.NONE, coroutineContext: CoroutineContext = Dispatchers.Default, broadcastCodecs: BroadcastCodecs = BroadcastCodecs.identity(), retentionPolicy: ConnectorRetentionPolicy = ConnectorRetentionPolicy(), readAuthority: RoomReadAuthority? = null, )</ID>
     <ID>LongParameterList:OwnedTestFixture.kt$( rpcClient: RpcClient, keySource: AuthenticationKeySource, sessionStore: SessionStore, subscriptionStore: SubscriptionStore, appVersion: Version, telemetry: LockersTelemetry = LockersTelemetry.NONE, coroutineContext: CoroutineContext = Dispatchers.Default, heartbeatIntervalMillis: Long = Stream.PING_TIMEOUT, heartbeatTimeoutMillis: Long = 2 * Stream.PING_TIMEOUT, )</ID>
     <ID>LongParameterList:PushRegistration.kt$PushRegistrationController$( rpcClient: RpcClient, private val store: PushRegistrationStore, private val sessionIdSource: StateFlow&lt;SessionId?&gt;, private val telemetry: LockersTelemetry = LockersTelemetry.NONE, coroutineContext: kotlin.coroutines.CoroutineContext = Dispatchers.Default, private val connectionSource: StateFlow&lt;StreamConnectionState&gt;? = null, private val signRequest: (suspend (String, SessionId, ByteArray) -&gt; SessionProof)? = null, )</ID>
     <ID>LongParameterList:RoutingRpcClient.kt$RoutingRpcClient$( private val seed: RpcClient, private val clientFactory: (address: String) -&gt; RpcClient, private val normalizeAddress: (String) -&gt; String = ::defaultNormalizeAddress, private val disposeClient: suspend (RpcClient) -&gt; Unit = { if (it is HttpRpcClient) it.closeAndJoin() }, private val maxClients: Int = 64, private val maxRoutes: Int = 2_048, private val ownsSeed: Boolean = false, )</ID>
-    <ID>LongParameterList:Stream.kt$Stream$( private val rpcClient: RpcClient, private val keySource: AuthenticationKeySource, private val sessionStore: SessionStore, private val subscriptionStore: SubscriptionStore, private val appVersion: Version, private val telemetry: LockersTelemetry = LockersTelemetry.NONE, coroutineContext: kotlin.coroutines.CoroutineContext = Dispatchers.Default, private val heartbeatIntervalMillis: Long = PING_TIMEOUT, private val heartbeatTimeoutMillis: Long = 2 * PING_TIMEOUT, )</ID>
     <ID>LongParameterList:Stream.kt$SubscriptionController$( private val rpcClient: RpcClient, private val subscriptionStore: SubscriptionStore, @Suppress("UNUSED_PARAMETER") sessionStore: SessionStore, sessionIdSource: Flow&lt;SessionId?&gt;, private val log: KmLog = logging(), private val telemetry: LockersTelemetry = LockersTelemetry.NONE, coroutineContext: kotlin.coroutines.CoroutineContext = Dispatchers.Default, private val connectionSource: StateFlow&lt;StreamConnectionState&gt;? = null, private val signRequest: (suspend (String, SessionId, ByteArray) -&gt; SessionProof)? = null, supportsRevisions: (suspend () -&gt; Boolean)? = null, )</ID>
     <ID>LoopWithTooManyJumpStatements:PushRegistration.kt$PushRegistrationController$for</ID>
     <ID>LoopWithTooManyJumpStatements:Stream.kt$SubscriptionController$for</ID>
@@ -181,10 +178,16 @@
     <ID>MaxLineLength:ConnectorRetention.kt$ConnectorRetentionPolicy$data</ID>
     <ID>MaxLineLength:ConnectorStorage.kt$ConnectorStorage$for</ID>
     <ID>MaxLineLength:ConnectorStorage.kt$ConnectorStorage$rebuildStore</ID>
+    <ID>MaxLineLength:ExternalServer.kt$ExternalServerProcess.Companion$if (!listening.isDone &amp;&amp; line.startsWith("LISTENING ")) listening.complete(line.removePrefix("LISTENING ").trim())</ID>
+    <ID>MaxLineLength:ExternalServer.kt$ExternalServerProcess.Companion$val</ID>
+    <ID>MaxLineLength:ExternalServer.kt$ExternalServerProcess.Companion$val extra = TestServerMode.value("LOCKERS_GO_ARGS")?.trim()?.split(Regex("\\s+"))?.filter { it.isNotEmpty() } ?: emptyList()</ID>
+    <ID>MaxLineLength:ExternalServer.kt$ExternalServerProcess.Companion$val logDir = File(TestServerMode.value("LOCKERS_GO_LOG_DIR") ?: "build/lockersd-logs").absoluteFile.also { it.mkdirs() }</ID>
+    <ID>MaxLineLength:ExternalServer.kt$ExternalServerProcess.Companion$}</ID>
     <ID>MaxLineLength:FastpathClientTests.kt$FastpathClientTests$@Test</ID>
     <ID>MaxLineLength:FastpathClientTests.kt$FastpathClientTests$return</ID>
     <ID>MaxLineLength:FastpathClientTests.kt$FastpathClientTests.&lt;no name provided&gt;$override suspend</ID>
     <ID>MaxLineLength:FastpathClientTests.kt$FastpathClientTests.&lt;no name provided&gt;$}</ID>
+    <ID>MaxLineLength:InlineMoveClientTests.kt$InlineMoveClientTests$}</ID>
     <ID>MaxLineLength:JournalRetention.kt$JournalRetentionDefinitionV1$object</ID>
     <ID>MaxLineLength:JournalRetention.kt$JournalRetentionDefinitionV1${ decodeFrames(it).let { fields -&gt; require(fields.size == 2); JournalRetention(bytesLong(fields[0]), bytesLong(fields[1])) } }</ID>
     <ID>MaxLineLength:JournalRetention.kt$JournalRetentionStore$internal</ID>
@@ -339,8 +342,6 @@
     <ID>MaxLineLength:LockerStoreDefinitionsV1.kt$LockerStoreImplDefinitionV1$val roomIdLockerIdLockerKeyspaceKey = compositeIndex(IndexName("composite_roomIdRawValuebyteArrayIdentity_lockerIdRawValuebyteArrayIdentity_lockerKeyspace"), roomIdKey, lockerIdKey, lockerKeyspaceKey).also { primaryKey(it) }</ID>
     <ID>MaxLineLength:LockerStoreDefinitionsV1.kt$LockerStoreImplDefinitionV1$val roomIdLockerKeyspaceKey = compositeIndex(IndexName("composite_roomIdRawValuebyteArrayIdentity_lockerKeyspace"), roomIdKey, lockerKeyspaceKey)</ID>
     <ID>MaxLineLength:LockerSyncCoordinator.kt$LockerSyncCoordinator$finally { withContext(NonCancellable) { mutex.withLock { mutationUsers--; if (--entry.users == 0 &amp;&amp; mutations[key] === entry) mutations.remove(key) } } }</ID>
-    <ID>MaxLineLength:LockerSyncCoordinator.kt$LockerSyncCoordinator$internal</ID>
-    <ID>MaxLineLength:LockerSyncCoordinator.kt$LockerSyncCoordinator$reads[key]</ID>
     <ID>MaxLineLength:LockerSyncCoordinator.kt$LockerSyncCoordinator$suspend fun &lt;T&gt; network(interactive: Boolean = true, operation: suspend () -&gt; T): T</ID>
     <ID>MaxLineLength:LockerSyncCoordinator.kt$PriorityNetworkGate$val next = if (writes.isNotEmpty()) writes.removeFirst() else if (reads.isNotEmpty()) reads.removeFirst() else null</ID>
     <ID>MaxLineLength:LockerSyncCoordinatorTest.kt$LockerSyncCoordinatorTest$(0 until 20).map { async { coordinator.mutate("locker") { val read = version; yield(); version = read + 1 } } }.awaitAll()</ID>
@@ -353,9 +354,6 @@
     <ID>MaxLineLength:LockersClient.kt$LockersClient$suspend</ID>
     <ID>MaxLineLength:LockersClient.kt$LockersClient$val pushRegistrationStates: StateFlow&lt;Map&lt;PushBackendType, PushRegistrationStatus&gt;&gt; get() = pushRegistrations.registrations</ID>
     <ID>MaxLineLength:LockersClient.kt$LockersClient$val subscriptionFailures: StateFlow&lt;Map&lt;com.latenighthack.lockers.common.v1.RoomId, Throwable&gt;&gt; get() = stream.subscriptionFailures</ID>
-    <ID>MaxLineLength:LockersClient.kt$LockersClient.Companion$val lockerClient = LockerClient(rpcClient, stream, lockerStore, lockKeySource, codecs, telemetry = telemetry, coroutineContext = ownedContext, broadcastCodecs = broadcastCodecs)</ID>
-    <ID>MaxLineLength:LockersClient.kt$LockersClient.Companion$val pushRegistrations = PushRegistrationController(rpcClient, pushRegistrationStore, stream.sessionId, telemetry, ownedContext, stream.connection, stream::signSessionRequest)</ID>
-    <ID>MaxLineLength:LockersClient.kt$LockersClient.Companion$val stream = Stream(rpcClient, keySource, sessionStore, subscriptionStore, appVersion, telemetry, ownedContext)</ID>
     <ID>MaxLineLength:NotificationCodec.kt$NotificationCodecs$suspend</ID>
     <ID>MaxLineLength:NotificationCodecTests.kt$NotificationCodecTests$fun</ID>
     <ID>MaxLineLength:NotificationCodecTests.kt$NotificationCodecTests$typed.updateLocker(roomId, randomLockerId(KEYSPACE), { payload { rawValue = byteArrayOf(0x00, 0x63) } }) { it.copy { } }</ID>
@@ -365,6 +363,7 @@
     <ID>MaxLineLength:NotificationCodecTests.kt$NotificationCodecTests$typedOther.updateLocker(roomId, randomLockerId(OTHER_KEYSPACE), { payload { rawValue = byteArrayOf(0x10) } }) { it.copy { } }</ID>
     <ID>MaxLineLength:NotificationCodecTests.kt$NotificationCodecTests$val typedOther = client.typed(OTHER_KEYSPACE, ExampleLocker::toByteArray, ExampleLocker.Companion::fromByteArray)</ID>
     <ID>MaxLineLength:OwnedTestFixture.kt$)</ID>
+    <ID>MaxLineLength:OwnedTestFixture.kt$/** `TestServer.port` is read-only outside ktbuf; in go mode the (never started) object only carries the port for `serverUrl`. */</ID>
     <ID>MaxLineLength:OwnedTestFixture.kt$FixtureResources$suspend fun close(action: suspend () -&gt; Unit)</ID>
     <ID>MaxLineLength:OwnedTestFixture.kt$FixtureResources$val resources = mutex.withLock { (cleanup.asReversed().toList() to databases.toList()).also { cleanup.clear(); databases.clear() } }</ID>
     <ID>MaxLineLength:OwnedTestFixture.kt$broadcastCodecs: BroadcastCodecs = BroadcastCodecs.identity()</ID>
@@ -372,8 +371,26 @@
     <ID>MaxLineLength:OwnedTestFixture.kt$coroutineContext</ID>
     <ID>MaxLineLength:OwnedTestFixture.kt$internal</ID>
     <ID>MaxLineLength:OwnedTestFixtureTests.kt$OwnedTestFixtureTests$captured</ID>
-    <ID>MaxLineLength:OwnedTestFixtureTests.kt$OwnedTestFixtureTests$runBlocking { assertFailsWith&lt;IllegalStateException&gt; { transport!!.unaryCall(RpcMethodSpecifier("test", "Test", "Call"), emptyMap(), byteArrayOf()) } }</ID>
     <ID>MaxLineLength:OwnedTestFixtureTests.kt$OwnedTestFixtureTests$val</ID>
+    <ID>MaxLineLength:OwnerOnlyAccessTests.kt$OwnerOnlyAccessTests$held.lockers.changes.first { it.roomId == room &amp;&amp; it.lockerId.keyspace?.value == 3L &amp;&amp; it.payload.decodeToString() == live }</ID>
+    <ID>MaxLineLength:OwnerOnlyAccessTests.kt$OwnerOnlyAccessTests$other.lockers.changes.first { u -&gt; u.roomId == room &amp;&amp; (u.lockerId.keyspace?.value ?: 0L).also { if (it == 2L) otherSeen += u.payload.decodeToString() } == 1L &amp;&amp; u.payload.decodeToString() == "public-2" }</ID>
+    <ID>MaxLineLength:OwnerOnlyAccessTests.kt$OwnerOnlyAccessTests$owner.lockers.changes.first { it.roomId == room &amp;&amp; it.lockerId.keyspace?.value == 2L &amp;&amp; it.payload.decodeToString() == "secret-2" }</ID>
+    <ID>MaxLineLength:OwnerOnlyAccessTests.kt$OwnerOnlyAccessTests$private fun IdentifiedLocker.text()</ID>
+    <ID>MaxLineLength:OwnerOnlyAccessTests.kt$OwnerOnlyAccessTests$runOwnedTestWithServer</ID>
+    <ID>MaxLineLength:OwnerOnlyAccessTests.kt$OwnerOnlyAccessTests$val liveId = LockerId(Random.nextBytes(16), LockerKeyspace { value = 3L }) // owner-only, kept out of keyspace 2 reads</ID>
+    <ID>MaxLineLength:OwnerOnlyAccessTests.kt$OwnerOnlyAccessTests.SessionGate$override suspend</ID>
+    <ID>MaxLineLength:OwnerReadAttestorTest.kt$OwnerReadAttestorTest$SessionProof(issuedAtMs = 1, nonce = nonce, signature = Signature(signature = byteArrayOf(1), signingVersion = 2))</ID>
+    <ID>MaxLineLength:OwnerReadAttestorTest.kt$OwnerReadAttestorTest$assertFailsWith&lt;StreamClosedException&gt; { attestor.getLocker(GetLockerRequest(room, secret)) { error("must not send") } }</ID>
+    <ID>MaxLineLength:OwnerReadAttestorTest.kt$OwnerReadAttestorTest$private fun denial()</ID>
+    <ID>MaxLineLength:OwnerReadAttestorTest.kt$OwnerReadAttestorTest$val a = async(start = CoroutineStart.UNDISPATCHED) { f.attestor.getAllLockers(GetAllLockersRequest(roomId = room)) { all += it; GetAllLockersResponse() } }</ID>
+    <ID>MaxLineLength:OwnerReadAttestorTest.kt$OwnerReadAttestorTest$val attestor = OwnerReadAttestor(Authority(), { null }, { throw StreamClosedException() }) { _, _, _, _ -&gt; error("unreachable") }</ID>
+    <ID>MaxLineLength:OwnerReadAttestorTest.kt$OwnerReadAttestorTest$val authority = RoomReadAuthority { _, _, preimage -&gt; Signature(signature = preimage.copyOf(4), signingVersion = 2) }</ID>
+    <ID>MaxLineLength:OwnerReadAttestorTest.kt$OwnerReadAttestorTest$val b = async(start = CoroutineStart.UNDISPATCHED) { f.attestor.getLockers(GetLockersRequest(room, listOf(secret))) { bulk += it; GetLockersResponse() } }</ID>
+    <ID>MaxLineLength:OwnerReadAttestorTest.kt$OwnerReadAttestorTest$val read = async(start = CoroutineStart.UNDISPATCHED) { f.attestor.getLocker(GetLockerRequest(room, open)) { sent += it; GetLockerResponse() } }</ID>
+    <ID>MaxLineLength:OwnerReadAttestorTest.kt$OwnerReadAttestorTest$val read = async(start = CoroutineStart.UNDISPATCHED) { f.attestor.getLocker(GetLockerRequest(room, secret)) { sent += it; GetLockerResponse() } }</ID>
+    <ID>MaxLineLength:OwnerReadAttestorTest.kt$OwnerReadAttestorTest$withTimeout(1_000) { f.attestor.getLocker(GetLockerRequest(room, secret)) { sent += it; GetLockerResponse() } }</ID>
+    <ID>MaxLineLength:OwnerReadAttestorTest.kt$OwnerReadAttestorTest.Fixture$SessionProof(issuedAtMs = 1, nonce = nonce, signature = Signature(signature = byteArrayOf(1), signingVersion = 2))</ID>
+    <ID>MaxLineLength:OwnerReadAttestorTest.kt$OwnerReadAttestorTest.Fixture$val</ID>
     <ID>MaxLineLength:PortableContractTest.kt$PortableContractTest$val context = NotificationContext(RoomId(byteArrayOf(1)), LockerId(byteArrayOf(2), space), space, "title", "body")</ID>
     <ID>MaxLineLength:ProtocolRetry.kt$RpcResponseException(failure.path.take(2_048), failure.verb.take(64), failure.code, failure.errorMessage.take(2_048))</ID>
     <ID>MaxLineLength:ProtocolRetry.kt$if</ID>
@@ -419,6 +436,7 @@
     <ID>MaxLineLength:PushRegistration.kt$PushRegistrationStoreImpl$override suspend fun saveRegistration(registration: StoredPushRegistration)</ID>
     <ID>MaxLineLength:PushRegistrationDefinitionsV1.kt$PushRegistrationStoreImplDefinitionV1$StoreName("push_registrations")</ID>
     <ID>MaxLineLength:PushRegistrationDefinitionsV1.kt$PushRegistrationStoreImplDefinitionV1$val backendKey = bytesIndex(IndexName("backendintToBytes"), StoredPushRegistration::backendKeyStorage, "intToBytes-v1").also { primaryKey(it) }</ID>
+    <ID>MaxLineLength:PushRegistrationTests.kt$PushRegistrationTests$runTestWithServer</ID>
     <ID>MaxLineLength:RatchetArchive.kt$ArchiveMigrationProgress</ID>
     <ID>MaxLineLength:RatchetArchive.kt$ArchiveProgress$private</ID>
     <ID>MaxLineLength:RatchetArchive.kt$ArchivedRatchet$keyspace = pending.request.lockerId!!.canonical().keyspace</ID>
@@ -774,6 +792,11 @@
     <ID>MaxLineLength:RoutingRpcClient.kt$require(trimmed.isNotEmpty() &amp;&amp; (normalized.startsWith("http://") || normalized.startsWith("https://"))) { "Unsupported routing address" }</ID>
     <ID>MaxLineLength:RoutingRpcClientTests.kt$RoutingRpcClientTests$clientFactory = { address -&gt; owners.getOrPut(address) { FakeNode(address, ownerHits) { _, _ -&gt; okBytes } } }</ID>
     <ID>MaxLineLength:RoutingRpcClientTests.kt$RoutingRpcClientTests$if</ID>
+    <ID>MaxLineLength:SessionBurstTests.kt$SessionBurstTests$private</ID>
+    <ID>MaxLineLength:SessionBurstTests.kt$SessionBurstTests$return</ID>
+    <ID>MaxLineLength:SessionBurstTests.kt$SessionBurstTests$writerTyped.updateLocker(room, LockerId(Random.nextBytes(32), keyspace)) { it.copy { title = "burst-$n" } }</ID>
+    <ID>MaxLineLength:SessionBurstTests.kt$SessionBurstTests.CountingRpcClient$override suspend</ID>
+    <ID>MaxLineLength:SessionBurstTests.kt$SessionBurstTests.SlowAcceptDelegate$private</ID>
     <ID>MaxLineLength:StorageAdoptionTest.kt$StorageAdoptionTest$"acks" to StoreRow(hex("0a0101120102a00607"), listOf(BoundStoreKey.SerializedKey("roomIdRawValuebyteArrayIdentity", hex("01")), BoundStoreKey.SerializedKey("eventIdRawValuebyteArrayIdentity", hex("02"))))</ID>
     <ID>MaxLineLength:StorageAdoptionTest.kt$StorageAdoptionTest$"lockers" to StoreRow(hex("0a01011201021803220104a00607"), listOf(BoundStoreKey.SerializedKey("roomIdRawValuebyteArrayIdentity", hex("01")), BoundStoreKey.SerializedKey("lockerIdRawValuebyteArrayIdentity", hex("02")), BoundStoreKey.LongKey("lockerKeyspace", 3L)))</ID>
     <ID>MaxLineLength:StorageAdoptionTest.kt$StorageAdoptionTest$"push_registrations" to StoreRow(hex("08011201041801a00607"), listOf(BoundStoreKey.SerializedKey("backendintToBytes", hex("00000001"))))</ID>
@@ -813,7 +836,6 @@
     <ID>MaxLineLength:Stream.kt$Stream$is WatchSessionResponse.Open.Result.NAMESPACE_EXHAUSTED -&gt; failFatally(StreamFatalError.NamespaceExhausted)</ID>
     <ID>MaxLineLength:Stream.kt$Stream$is WatchSessionResponse.Open.Result.RESOURCE_EXHAUSTED -&gt; throw RetryableStreamException("session capacity exhausted")</ID>
     <ID>MaxLineLength:Stream.kt$Stream$private val sessionIdSource = MappedStateFlow(connectionState) { (it as? StreamConnectionState.Connected)?.sessionId?.canonical() }</ID>
-    <ID>MaxLineLength:Stream.kt$Stream$private val subscriptionController = SubscriptionController(rpcClient, subscriptionStore, sessionStore, sessionIdSource, telemetry = telemetry, coroutineContext = streamScope.coroutineContext, connectionSource = connectionState, signRequest = ::signSessionRequest)</ID>
     <ID>MaxLineLength:Stream.kt$Stream$publicKey = Secp256R1Key.PublicKey(key.publicKey.encode())</ID>
     <ID>MaxLineLength:Stream.kt$Stream$sessionStore.getSessionId()?.let { Pair(it.canonical(), false) } ?: Pair(SessionId(Random.nextBytes(32)), true)</ID>
     <ID>MaxLineLength:Stream.kt$Stream$telemetry.safeEvent(TelemetryEvent(TelemetryOperation.CONNECTOR_OPEN, TelemetryOutcome.OK, tracing?.traceId, tracing?.spanId))</ID>
@@ -930,6 +952,7 @@
     <ID>TooGenericExceptionCaught:LockerClient.kt$LockerClient$e: Exception</ID>
     <ID>TooGenericExceptionCaught:LockerClient.kt$LockerClient$failure: Exception</ID>
     <ID>TooGenericExceptionCaught:LockersClient.kt$LockersClient.Companion$failure: Throwable</ID>
+    <ID>TooGenericExceptionCaught:OwnerReadAttestor.kt$OwnerReadAttestor$failure: Exception</ID>
     <ID>TooGenericExceptionCaught:PushRegistration.kt$PushRegistrationController$error: Exception</ID>
     <ID>TooGenericExceptionCaught:PushRegistration.kt$PushRegistrationController$failure: Throwable</ID>
     <ID>TooGenericExceptionCaught:RoutingRpcClient.kt$RoutingRpcClient$error: Throwable</ID>
@@ -955,6 +978,8 @@
     <ID>UnusedPrivateProperty:StreamTests.kt$StreamTests$val postResponse = roomRpc.postLockerChange(PostLockerChangeRequest { roomId = testRoomId lockerId = testLockerId parentVersion = 0 locker { open { encodedPayload = byteArrayOf() } } notification { push { title = "This is..." body = "...a test" } payload { rawValue = byteArrayOf(1, 2, 3) } } })</ID>
     <ID>UseCheckOrError:LockerClient.kt$LockerClient$throw IllegalStateException("Ratchet recovery needs current owner")</ID>
     <ID>UseCheckOrError:LockerClient.kt$LockerClient$throw IllegalStateException("Unresolved ratchet receipt: ${response.result}")</ID>
+    <ID>UseCheckOrError:OwnerReadAttestorTest.kt$OwnerReadAttestorTest$throw IllegalStateException("Session changed while signing unary proof")</ID>
+    <ID>UseCheckOrError:OwnerReadAttestorTest.kt$OwnerReadAttestorTest.Fixture$throw IllegalStateException("Session changed before unary proof")</ID>
     <ID>UseCheckOrError:ReviewConnectorTests.kt$ReviewConnectorTests.&lt;no name provided&gt;$throw IllegalStateException("app terminated before key adoption")</ID>
     <ID>UseCheckOrError:ReviewConnectorTests.kt$ReviewConnectorTests.&lt;no name provided&gt;$throw IllegalStateException("transport ended")</ID>
     <ID>UseCheckOrError:ReviewConnectorTests.kt$ReviewConnectorTests.&lt;no name provided&gt;.&lt;no name provided&gt;$throw IllegalStateException("transport ended")</ID>
@@ -964,6 +989,7 @@
     <ID>VariableNaming:NotificationCodecTests.kt$NotificationCodecTests$private val KEYSPACE = LockerKeyspace { value = 1L }</ID>
     <ID>VariableNaming:NotificationCodecTests.kt$NotificationCodecTests$private val OTHER_KEYSPACE = LockerKeyspace { value = 30L }</ID>
     <ID>VariableNaming:PushRegistrationTests.kt$PushRegistrationTests$private val KEYSPACE = LockerKeyspace { value = 1L }</ID>
+    <ID>VariableNaming:SessionBurstTests.kt$SessionBurstTests$// The burst is one writer hammering one room; lift the write and CPU admission limits that // would otherwise reject the writer long before the subscriber's session is stressed. private val BURST_SERVER_ARGS = listOf("--room-writes-per-sec=0", "--cpu-units-per-sec=1000000", "--cpu-burst=1000000")</ID>
     <ID>WildcardImport:ArchiveMigrationContract.kt$import com.latenighthack.ktcrypto.*</ID>
     <ID>WildcardImport:ArchiveMigrationContract.kt$import com.latenighthack.ktstore.*</ID>
     <ID>WildcardImport:ArchiveMigrationContract.kt$import com.latenighthack.lockers.common.v1.*</ID>
@@ -1044,6 +1070,14 @@
     <ID>WildcardImport:OwnedTestFixtureTests.kt$import com.latenighthack.lockers.server.*</ID>
     <ID>WildcardImport:OwnedTestFixtureTests.kt$import kotlin.test.*</ID>
     <ID>WildcardImport:OwnedTestFixtureTests.kt$import kotlinx.coroutines.*</ID>
+    <ID>WildcardImport:OwnerOnlyAccessTests.kt$import com.latenighthack.ktbuf.net.*</ID>
+    <ID>WildcardImport:OwnerOnlyAccessTests.kt$import com.latenighthack.ktcrypto.*</ID>
+    <ID>WildcardImport:OwnerOnlyAccessTests.kt$import com.latenighthack.ktstore.*</ID>
+    <ID>WildcardImport:OwnerOnlyAccessTests.kt$import com.latenighthack.lockers.common.v1.*</ID>
+    <ID>WildcardImport:OwnerOnlyAccessTests.kt$import com.latenighthack.lockers.connector.*</ID>
+    <ID>WildcardImport:OwnerOnlyAccessTests.kt$import com.latenighthack.lockers.server.*</ID>
+    <ID>WildcardImport:OwnerOnlyAccessTests.kt$import kotlin.test.*</ID>
+    <ID>WildcardImport:OwnerOnlyAccessTests.kt$import kotlinx.coroutines.*</ID>
     <ID>WildcardImport:PersistentMutationContract.kt$import com.latenighthack.ktcrypto.*</ID>
     <ID>WildcardImport:PersistentMutationContract.kt$import com.latenighthack.ktstore.*</ID>
     <ID>WildcardImport:PersistentMutationContract.kt$import com.latenighthack.lockers.common.v1.*</ID>
@@ -1314,6 +1348,15 @@
     <ID>WildcardImport:RoutingRpcClient.kt$import com.latenighthack.ktbuf.net.*</ID>
     <ID>WildcardImport:RoutingRpcClient.kt$import kotlinx.coroutines.*</ID>
     <ID>WildcardImport:RoutingRpcClient.kt$import kotlinx.coroutines.flow.*</ID>
+    <ID>WildcardImport:SessionBurstTests.kt$import com.latenighthack.ktcrypto.*</ID>
+    <ID>WildcardImport:SessionBurstTests.kt$import com.latenighthack.lockers.common.v1.*</ID>
+    <ID>WildcardImport:SessionBurstTests.kt$import com.latenighthack.lockers.connector.*</ID>
+    <ID>WildcardImport:SessionBurstTests.kt$import com.latenighthack.lockers.example.v1.*</ID>
+    <ID>WildcardImport:SessionBurstTests.kt$import com.latenighthack.lockers.server.*</ID>
+    <ID>WildcardImport:SessionBurstTests.kt$import io.ktor.server.application.*</ID>
+    <ID>WildcardImport:SessionBurstTests.kt$import kotlin.test.*</ID>
+    <ID>WildcardImport:SessionBurstTests.kt$import kotlinx.coroutines.*</ID>
+    <ID>WildcardImport:SessionBurstTests.kt$import kotlinx.coroutines.flow.*</ID>
     <ID>WildcardImport:ShardedRoomServiceRpc.kt$import com.latenighthack.lockers.room.v1.*</ID>
     <ID>WildcardImport:StorageAdoptionTest.kt$import com.latenighthack.ktstore.*</ID>
     <ID>WildcardImport:StorageAdoptionTest.kt$import kotlin.test.*</ID>

@@ -175,7 +175,10 @@ class LockersClient private constructor(
                 ownedContext, observer = observer, readAuthority = readAuthority)
             val lockerClient = LockerClient(rpcClient, stream, lockerStore, lockKeySource, codecs, telemetry =
                 telemetry, coroutineContext = ownedContext, broadcastCodecs = broadcastCodecs, observer = observer)
-            val pushRegistrations = PushRegistrationController(rpcClient, pushRegistrationStore, stream.sessionId, telemetry, ownedContext, stream.connection) { op, session, unsigned -> stream.signSessionRequest(op, session, unsigned) }
+            val pushRegistrations = PushRegistrationController(rpcClient, pushRegistrationStore, stream.sessionId,
+                telemetry, ownedContext, stream.connection) { op, session, unsigned ->
+                stream.signSessionRequest(op, session, unsigned)
+            }
             try {
                 lockerClient.start()
                 stream.start()
