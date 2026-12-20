@@ -115,13 +115,33 @@ class SessionBurstTests {
             assertEquals(1, opensBefore)
 
             // Fan out as fast as the writer can go while the subscriber persists at ~10 ms per event.
-            for (n in 0 until total) {
-                try {
-                    writerTyped.updateLocker(room, LockerId(Random.nextBytes(32), keyspace)) { it.copy { title = "burst-$n" } }
-                } catch (failure: Exception) { throw AssertionError("write $n failed", failure) }
+            // runTest's own 60 s budget bounds the whole test, so the burst gets a shorter one that
+            // reports how far it got.
+            val started = System.nanoTime()
+            val written = AtomicInteger()
+            var writesDoneMs = -1L
+            fun progress() = "written=${written.get()} seen=${seen.size} watchOpens=${slowRpc.watchOpens.get()} " +
+                "writesDoneMs=$writesDoneMs elapsedMs=${(System.nanoTime() - started) / 1_000_000}"
+            try {
+                withContext(Dispatchers.Default) {
+                    withTimeout(50_000) {
+                        for (n in 0 until total) {
+                            try {
+                                writerTyped.updateLocker(room, LockerId(Random.nextBytes(32), keyspace)) {
+                                    it.copy { title = "burst-$n" }
+                                }
+                            } catch (failure: Exception) {
+                                throw AssertionError("write $n failed: ${progress()}", failure)
+                            }
+                            written.incrementAndGet()
+                        }
+                        writesDoneMs = (System.nanoTime() - started) / 1_000_000
+                        all.await()
+                    }
+                }
+            } catch (timeout: TimeoutCancellationException) {
+                throw AssertionError("burst did not finish in 50 s: ${progress()}", timeout)
             }
-            // runTest's own 60 s budget bounds the whole test, so this wait has to finish well inside it.
-            withContext(Dispatchers.Default) { withTimeout(40_000) { all.await() } }
             collector.cancel()
 
             assertEquals(total, seen.size, "every event must arrive")
