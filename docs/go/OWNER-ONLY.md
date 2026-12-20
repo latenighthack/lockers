@@ -45,6 +45,36 @@ When it returns a signature, the connector:
 
 With the default (`null`) hook, requests are byte-for-byte unchanged.
 
+### Reads before the session opens
+
+An attestation is bound to a session, so an attested read needs one. After an app restart the client
+can be ready (cached data, accepted calls) while it is still offline. With a hook configured,
+GetLocker, GetLockers and GetAllLockers whose scope the hook says needs proof wait for the session to
+open and are then attested. Before this fix they went out unattested and the server denied them.
+
+```kotlin
+object SocialReadAuthority : RoomReadAuthority {
+    override suspend fun attest(room: RoomId, keyspace: LockerKeyspace?, preimage: ByteArray) = /* sign */
+    // Open keyspaces never wait for a session. The default, true, waits for every read.
+    override fun requiresAttestation(room: RoomId, keyspace: LockerKeyspace?) =
+        keyspace == null || keyspace.value in OWNER_ONLY_KEYSPACES
+}
+```
+
+- `requiresAttestation(room, keyspace)` is a non-suspending default method (`= true`); `keyspace` is null
+  for a whole-room read. Return false for open keyspaces so their reads are sent at once. They are still
+  attested when a session already exists.
+- The wait honours caller cancellation (wrap the call in `withTimeout` to bound it). It ends with
+  `StreamFailedException` or `StreamClosedException` if the client fails or closes first.
+- **Session replacement:** if the read was attested under a session that is no longer current when the
+  server answers `PERMISSION_DENIED` "Owner attestation required", the connector re-attests once with the
+  current session and retries. A whole-room GetAllLockers is filtered rather than denied, so it is
+  re-run once if the session changed before it was answered. A denial of a read signed under the
+  current session is a genuine refusal and is never retried.
+- SubscribeAndSnapshot and Subscription(Subscribe) carry the session they were issued for. The
+  subscription controller only issues them while a session is open and re-issues every desired room
+  for each new session, so a subscribe requested while offline is attested once the session opens.
+
 ## Wire additions (additive, wire-compatible)
 
 | Message | Fields |
@@ -146,3 +176,5 @@ memstore has the same semantics. The conformance tests live in `storetest` ("sub
 - `go/lockers/cluster_owner_pg_test.go` covers forwarded writes and reads on both nodes.
 - `go/internal/delivery` unit test `TestOwnerOnlyEventsReachOnlyVerifiedSubscriptions`.
 - Connector, go mode only: `OwnerOnlyAccessTests` (see [CONNECTOR-SUITE.md](CONNECTOR-SUITE.md)).
+- Connector unit tests (all targets): `OwnerReadAttestorTest` covers waiting for the session, open scopes,
+  cancellation and the session-replacement retry.
