@@ -78,4 +78,9 @@ without losing the session (both), connector unlocks of already-unlocked and nev
 forged signature on such a no-op unlock (Go `SIGNATURE_INVALID`, Kotlin `OK`) and a high-S unlock signature (Go
 `SIGNATURE_INVALID`, Kotlin `OK`).
 
+If the capabilities lookup itself fails, the connector signs the raw challenge for that Open. `UNIMPLEMENTED` or
+`NOT_FOUND` is cached as raw for the stream, and any other error is retried on the next Open. Reconnects never fail
+on the lookup alone. A Go server will then reject the raw Open, and the stream falls back to a new session, which is
+the same path an old connector takes.
+
 Tests that do not use `runOwnedTestWithServer` (pure unit tests, fake transports) are unaffected and run in both modes.
