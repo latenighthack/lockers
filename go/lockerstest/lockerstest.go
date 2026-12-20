@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/latenighthack/lockers/go/internal/hostidle"
 	"github.com/latenighthack/lockers/go/internal/sched"
 	"github.com/latenighthack/lockers/go/lockers"
 )
@@ -67,6 +68,43 @@ func Start(t testing.TB, opts ...Option) *Server {
 	})
 	return &Server{URL: pub.URL, PrivilegedURL: priv.URL, Host: host, Clock: clock, AdminToken: cfg.AdminToken, PeerToken: cfg.PeerToken}
 }
+
+// WaitIdle blocks until host is quiescent, for tests that need every effect of
+// what they just did to have landed before asserting. It returns once every
+// domain worker (delivery, push, room agents, expiry and other schedulers) has
+// no partition queued or draining, delivery has no room in flight, and a full
+// pass over them saw no new wake or drain (one worker's drain can wake
+// another's partition). Startup recovery has then finished on every worker.
+// Armed timers are not fired or waited for: advance a FakeClock first if the
+// work is timer-driven.
+//
+// Call it after Open (lockerstest.Start has already opened the host) and not
+// concurrently with Shutdown. It does not stop new work arriving: requests made
+// while it runs may or may not be covered. If ctx ends first WaitIdle returns
+// ctx.Err() and the barrier finishes in the background. It is test-only and
+// deliberately not part of package lockers.
+func WaitIdle(ctx context.Context, host *lockers.Host) error {
+	if host == nil {
+		panic("lockerstest: WaitIdle on a nil host")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		hostidle.WaitIdle(host)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// WaitIdle is WaitIdle(ctx, s.Host).
+func (s *Server) WaitIdle(ctx context.Context) error { return WaitIdle(ctx, s.Host) }
 
 // FakeClock is a manually advanced lockers.Clock. It wraps the scheduler's
 // deterministic fake (internal/sched.FakeClock): timers fire only inside

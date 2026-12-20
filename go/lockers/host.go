@@ -11,6 +11,7 @@ import (
 
 	ktbuf "github.com/latenighthack/ktbuf/go"
 
+	"github.com/latenighthack/lockers/go/internal/hostidle"
 	"github.com/latenighthack/lockers/go/internal/push"
 	"github.com/latenighthack/lockers/go/internal/sched"
 	"github.com/latenighthack/lockers/go/internal/store"
@@ -381,6 +382,9 @@ func (h *Host) workers() []*sched.Worker {
 	}
 	return ws
 }
+
+// lockerstest.WaitIdle reaches waitIdle through this hook; it is not public API.
+func init() { hostidle.WaitIdle = func(h any) { h.(*Host).waitIdle() } }
 
 // waitIdle is a deterministic quiescence barrier (idle-silence tests): it
 // returns once every domain worker has no partition queued or draining and

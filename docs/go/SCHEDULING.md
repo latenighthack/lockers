@@ -139,7 +139,9 @@ worker (expiry, schedulers, delivery and its lanes, push, room agent) has no
 partition queued or draining, and repeats until one full pass sees no new
 wake or drain. Waiting on the expiry worker alone is not enough. Push alone
 recovers 96 shards at startup, and a drain still in flight looks like a
-stray statement.
+stray statement. Tests outside package `lockers` reach the same barrier through
+`lockerstest.WaitIdle(ctx, host)` (or `(*lockerstest.Server).WaitIdle(ctx)`); it is test-only
+and not part of the frozen `lockers` API.
 
 ## Public API (`lockers.WorkScheduler`)
 
