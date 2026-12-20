@@ -108,7 +108,8 @@ internal class OwnerReadAttestor(
         val signature = if (room == null || !attestable(keyspace)) null else authority.attest(
             room, keyspace?.let { LockerKeyspace(it) },
             OwnerReadSigning.context(room, keyspace?.toInt() ?: OwnerReadSigning.WHOLE_ROOM, session, nonce))
-        signature?.let { OwnerAttestation(signature = it) }?.let { attestation ->
+        // The app's signer may emit high-S (no ktcrypto platform normalises); the Go server needs low-S.
+        signature?.let { OwnerAttestation(signature = it.lowS()) }?.let { attestation ->
             prove(prepare(session, attestation)) { encoded -> sign(operation, session, encoded, nonce) }
         }
     }

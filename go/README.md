@@ -3,7 +3,7 @@
 Embeddable Go port of the Lockers server (Kotlin remains the protocol reference; see `BASELINE.md` and `../docs/go/PLAN.md`).
 
 - `lockers/` — public host API: `New`, `Register`, `Open`, `Handler`, `PrivilegedHandler`, `Ready`, `Shutdown`; `Extension`, `Registrar`, `HostDeps`.
-- `lockerstest/` — `lockerstest.Start(t, opts...)` boots an in-memory host with a fake clock.
+- `lockerstest/` — `lockerstest.Start(t, opts...)` boots an in-memory host with a fake clock. `lockerstest.WaitIdle(ctx, host)` waits until the host's background work (delivery, push, room agents, expiry) is quiescent.
 - `cmd/lockersd/` — thin dev root: `lockersd --listen 127.0.0.1:0 --storage memory`; prints `LISTENING <addr>` when ready, exits on SIGTERM.
 - `gen/` — generated protobuf/grpc (checked in; never hand-edit).
 

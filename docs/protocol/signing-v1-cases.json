@@ -2758,175 +2758,200 @@
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
       "message": "6c6f636b6572732f676f2f766572696679",
       "signature": "e474d254d3bf2ba75ef514ea7ec93e05b3b61a84adc643f57c40d1df60a18c4816501ab4977c8417e1eca3005e64f9f4827bc95fe0e4d06cc6af299f556211b4",
-      "ok": true
+      "ok": true,
+      "goOk": true
     },
     {
       "name": "valid high-s",
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
       "message": "6c6f636b6572732f676f2f766572696679",
       "signature": "e474d254d3bf2ba75ef514ea7ec93e05b3b61a84adc643f57c40d1df60a18c48e9afe54a68837be91e135cffa19b060b3a6b314dc632ce182d0aa123a701139d",
-      "ok": true
+      "ok": true,
+      "goOk": false
     },
     {
       "name": "DER encoding",
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
       "message": "6c6f636b6572732f676f2f766572696679",
       "signature": "3045022100e474d254d3bf2ba75ef514ea7ec93e05b3b61a84adc643f57c40d1df60a18c48022016501ab4977c8417e1eca3005e64f9f4827bc95fe0e4d06cc6af299f556211b4",
-      "ok": false
+      "ok": false,
+      "goOk": false
     },
     {
       "name": "wrong key",
       "publicKey": "03d65a93977caa3d1b081852ff57a79e465f1660577304baead505dd3a48589cf3",
       "message": "6c6f636b6572732f676f2f766572696679",
       "signature": "e474d254d3bf2ba75ef514ea7ec93e05b3b61a84adc643f57c40d1df60a18c4816501ab4977c8417e1eca3005e64f9f4827bc95fe0e4d06cc6af299f556211b4",
-      "ok": false
+      "ok": false,
+      "goOk": false
     },
     {
       "name": "tampered message",
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
       "message": "6c6f636b6572732f676f2f76657269667900",
       "signature": "e474d254d3bf2ba75ef514ea7ec93e05b3b61a84adc643f57c40d1df60a18c4816501ab4977c8417e1eca3005e64f9f4827bc95fe0e4d06cc6af299f556211b4",
-      "ok": false
+      "ok": false,
+      "goOk": false
     },
     {
       "name": "flipped bit",
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
       "message": "6c6f636b6572732f676f2f766572696679",
       "signature": "e474d254d3bf2ba75ef515ea7ec93e05b3b61a84adc643f57c40d1df60a18c4816501ab4977c8417e1eca3005e64f9f4827bc95fe0e4d06cc6af299f556211b4",
-      "ok": false
+      "ok": false,
+      "goOk": false
     },
     {
       "name": "empty signature",
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
       "message": "6c6f636b6572732f676f2f766572696679",
       "signature": "",
-      "ok": false
+      "ok": false,
+      "goOk": false
     },
     {
       "name": "63 bytes",
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
       "message": "6c6f636b6572732f676f2f766572696679",
       "signature": "e474d254d3bf2ba75ef514ea7ec93e05b3b61a84adc643f57c40d1df60a18c4816501ab4977c8417e1eca3005e64f9f4827bc95fe0e4d06cc6af299f556211",
-      "ok": false
+      "ok": false,
+      "goOk": false
     },
     {
       "name": "65 bytes trailing junk",
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
       "message": "6c6f636b6572732f676f2f766572696679",
       "signature": "e474d254d3bf2ba75ef514ea7ec93e05b3b61a84adc643f57c40d1df60a18c4816501ab4977c8417e1eca3005e64f9f4827bc95fe0e4d06cc6af299f556211b45a",
-      "ok": false
+      "ok": false,
+      "goOk": false
     },
     {
       "name": "66 bytes zero-padded halves",
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
       "message": "6c6f636b6572732f676f2f766572696679",
       "signature": "00e474d254d3bf2ba75ef514ea7ec93e05b3b61a84adc643f57c40d1df60a18c480016501ab4977c8417e1eca3005e64f9f4827bc95fe0e4d06cc6af299f556211b4",
-      "ok": false
+      "ok": false,
+      "goOk": false
     },
     {
       "name": "r zero",
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
       "message": "6c6f636b6572732f676f2f766572696679",
       "signature": "000000000000000000000000000000000000000000000000000000000000000016501ab4977c8417e1eca3005e64f9f4827bc95fe0e4d06cc6af299f556211b4",
-      "ok": false
+      "ok": false,
+      "goOk": false
     },
     {
       "name": "s zero",
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
       "message": "6c6f636b6572732f676f2f766572696679",
       "signature": "e474d254d3bf2ba75ef514ea7ec93e05b3b61a84adc643f57c40d1df60a18c480000000000000000000000000000000000000000000000000000000000000000",
-      "ok": false
+      "ok": false,
+      "goOk": false
     },
     {
       "name": "r equals n",
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
       "message": "6c6f636b6572732f676f2f766572696679",
       "signature": "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc63255116501ab4977c8417e1eca3005e64f9f4827bc95fe0e4d06cc6af299f556211b4",
-      "ok": false
+      "ok": false,
+      "goOk": false
     },
     {
       "name": "r plus n",
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
       "message": "6c6f636b6572732f676f2f766572696679",
       "signature": "e474d253d3bf2ba85ef514ea7ec93e05709d153254dde27a6ffa9ca25d04b19916501ab4977c8417e1eca3005e64f9f4827bc95fe0e4d06cc6af299f556211b4",
-      "ok": false
+      "ok": false,
+      "goOk": false
     },
     {
       "name": "all ff",
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
       "message": "6c6f636b6572732f676f2f766572696679",
       "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-      "ok": false
+      "ok": false,
+      "goOk": false
     },
     {
       "name": "uncompressed key",
       "publicKey": "040217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed194a7debcb97712d2dda3ca85aa8765a56f45fc758599652f2897c65306e5794",
       "message": "6c6f636b6572732f676f2f766572696679",
       "signature": "e474d254d3bf2ba75ef514ea7ec93e05b3b61a84adc643f57c40d1df60a18c4816501ab4977c8417e1eca3005e64f9f4827bc95fe0e4d06cc6af299f556211b4",
-      "ok": true
+      "ok": true,
+      "goOk": true
     },
     {
       "name": "hybrid key",
       "publicKey": "060217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed194a7debcb97712d2dda3ca85aa8765a56f45fc758599652f2897c65306e5794",
       "message": "6c6f636b6572732f676f2f766572696679",
       "signature": "e474d254d3bf2ba75ef514ea7ec93e05b3b61a84adc643f57c40d1df60a18c4816501ab4977c8417e1eca3005e64f9f4827bc95fe0e4d06cc6af299f556211b4",
-      "ok": true
+      "ok": true,
+      "goOk": true
     },
     {
       "name": "hybrid key wrong parity",
       "publicKey": "070217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed194a7debcb97712d2dda3ca85aa8765a56f45fc758599652f2897c65306e5794",
       "message": "6c6f636b6572732f676f2f766572696679",
       "signature": "e474d254d3bf2ba75ef514ea7ec93e05b3b61a84adc643f57c40d1df60a18c4816501ab4977c8417e1eca3005e64f9f4827bc95fe0e4d06cc6af299f556211b4",
-      "ok": false
+      "ok": false,
+      "goOk": false
     },
     {
       "name": "flipped parity key",
       "publicKey": "030217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
       "message": "6c6f636b6572732f676f2f766572696679",
       "signature": "e474d254d3bf2ba75ef514ea7ec93e05b3b61a84adc643f57c40d1df60a18c4816501ab4977c8417e1eca3005e64f9f4827bc95fe0e4d06cc6af299f556211b4",
-      "ok": false
+      "ok": false,
+      "goOk": false
     },
     {
       "name": "32-byte key",
       "publicKey": "0217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
       "message": "6c6f636b6572732f676f2f766572696679",
       "signature": "e474d254d3bf2ba75ef514ea7ec93e05b3b61a84adc643f57c40d1df60a18c4816501ab4977c8417e1eca3005e64f9f4827bc95fe0e4d06cc6af299f556211b4",
-      "ok": false
+      "ok": false,
+      "goOk": false
     },
     {
       "name": "infinity key",
       "publicKey": "00",
       "message": "6c6f636b6572732f676f2f766572696679",
       "signature": "e474d254d3bf2ba75ef514ea7ec93e05b3b61a84adc643f57c40d1df60a18c4816501ab4977c8417e1eca3005e64f9f4827bc95fe0e4d06cc6af299f556211b4",
-      "ok": false
+      "ok": false,
+      "goOk": false
     },
     {
       "name": "x not on curve",
       "publicKey": "020000000000000000000000000000000000000000000000000000000000000005",
       "message": "6c6f636b6572732f676f2f766572696679",
       "signature": "e474d254d3bf2ba75ef514ea7ec93e05b3b61a84adc643f57c40d1df60a18c4816501ab4977c8417e1eca3005e64f9f4827bc95fe0e4d06cc6af299f556211b4",
-      "ok": false
+      "ok": false,
+      "goOk": false
     },
     {
       "name": "x >= p",
       "publicKey": "02ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "message": "6c6f636b6572732f676f2f766572696679",
       "signature": "e474d254d3bf2ba75ef514ea7ec93e05b3b61a84adc643f57c40d1df60a18c4816501ab4977c8417e1eca3005e64f9f4827bc95fe0e4d06cc6af299f556211b4",
-      "ok": false
+      "ok": false,
+      "goOk": false
     },
     {
       "name": "empty key",
       "publicKey": "",
       "message": "6c6f636b6572732f676f2f766572696679",
       "signature": "e474d254d3bf2ba75ef514ea7ec93e05b3b61a84adc643f57c40d1df60a18c4816501ab4977c8417e1eca3005e64f9f4827bc95fe0e4d06cc6af299f556211b4",
-      "ok": false
+      "ok": false,
+      "goOk": false
     },
     {
       "name": "sequence key material",
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
       "message": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
-      "signature": "4676759168da91450471752d260f1afda817ccd9423db51289a23b33582ef9efce1454c67d868a6d2940bacf61dff2e79dad0ca8d6956798df113111dd6aa6f6",
-      "ok": true
+      "signature": "4676759168da91450471752d260f1afda817ccd9423db51289a23b33582ef9ef31ebab3882797593d6bf45309e200d181f39ee04d08236ec14a899b11ef87e5b",
+      "ok": true,
+      "goOk": true
     }
   ],
   "publicKeys": [
@@ -3049,73 +3074,73 @@
       "valid": false
     },
     {
-      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a4f14d908ccd16857ec576115da2f0cd2c1018a4f146a3b22d17202c2f0461d881",
+      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a40eb26f7232e97a823a89eea25d0f32d3acce55bc6073ec57dc999e93f8014cd0",
       "required": false,
       "shape": true,
       "valid": true
     },
     {
-      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a4f14d908ccd16857ec576115da2f0cd2c1018a4f146a3b22d17202c2f0461d881",
+      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a40eb26f7232e97a823a89eea25d0f32d3acce55bc6073ec57dc999e93f8014cd0",
       "required": true,
       "shape": true,
       "valid": true
     },
     {
-      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a4f14d908ccd16857ec576115da2f0cd2c1018a4f146a3b22d17202c2f0461d8811802",
+      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a40eb26f7232e97a823a89eea25d0f32d3acce55bc6073ec57dc999e93f8014cd01802",
       "required": false,
       "shape": true,
       "valid": true
     },
     {
-      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a4f14d908ccd16857ec576115da2f0cd2c1018a4f146a3b22d17202c2f0461d8811802",
+      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a40eb26f7232e97a823a89eea25d0f32d3acce55bc6073ec57dc999e93f8014cd01802",
       "required": true,
       "shape": true,
       "valid": true
     },
     {
-      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a4f14d908ccd16857ec576115da2f0cd2c1018a4f146a3b22d17202c2f0461d8811803",
+      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a40eb26f7232e97a823a89eea25d0f32d3acce55bc6073ec57dc999e93f8014cd01803",
       "required": false,
       "shape": false,
       "valid": false
     },
     {
-      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a4f14d908ccd16857ec576115da2f0cd2c1018a4f146a3b22d17202c2f0461d8811803",
+      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a40eb26f7232e97a823a89eea25d0f32d3acce55bc6073ec57dc999e93f8014cd01803",
       "required": true,
       "shape": false,
       "valid": false
     },
     {
-      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a4f14d908ccd16857ec576115da2f0cd2c1018a4f146a3b22d17202c2f0461d88118ffffffffffffffffff01",
+      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a40eb26f7232e97a823a89eea25d0f32d3acce55bc6073ec57dc999e93f8014cd018ffffffffffffffffff01",
       "required": false,
       "shape": false,
       "valid": false
     },
     {
-      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a4f14d908ccd16857ec576115da2f0cd2c1018a4f146a3b22d17202c2f0461d88118ffffffffffffffffff01",
+      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a40eb26f7232e97a823a89eea25d0f32d3acce55bc6073ec57dc999e93f8014cd018ffffffffffffffffff01",
       "required": true,
       "shape": false,
       "valid": false
     },
     {
-      "wire": "123f4e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a4f14d908ccd16857ec576115da2f0cd2c1018a4f146a3b22d17202c2f0461d8",
+      "wire": "123f4e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a40eb26f7232e97a823a89eea25d0f32d3acce55bc6073ec57dc999e93f8014c",
       "required": false,
       "shape": false,
       "valid": false
     },
     {
-      "wire": "123f4e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a4f14d908ccd16857ec576115da2f0cd2c1018a4f146a3b22d17202c2f0461d8",
+      "wire": "123f4e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a40eb26f7232e97a823a89eea25d0f32d3acce55bc6073ec57dc999e93f8014c",
       "required": true,
       "shape": false,
       "valid": false
     },
     {
-      "wire": "1247304502204e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a4022100f14d908ccd16857ec576115da2f0cd2c1018a4f146a3b22d17202c2f0461d881",
+      "wire": "1246304402204e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a402200eb26f7232e97a823a89eea25d0f32d3acce55bc6073ec57dc999e93f8014cd0",
       "required": false,
       "shape": false,
       "valid": false
     },
     {
-      "wire": "1247304502204e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a4022100f14d908ccd16857ec576115da2f0cd2c1018a4f146a3b22d17202c2f0461d881",
+      "wire": "1246304402204e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a402200eb26f7232e97a823a89eea25d0f32d3acce55bc6073ec57dc999e93f8014cd0",
       "required": true,
       "shape": false,
       "valid": false
@@ -3133,73 +3158,73 @@
       "valid": false
     },
     {
-      "wire": "0a230a21020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a4f14d908ccd16857ec576115da2f0cd2c1018a4f146a3b22d17202c2f0461d881",
+      "wire": "0a230a21020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a40eb26f7232e97a823a89eea25d0f32d3acce55bc6073ec57dc999e93f8014cd0",
       "required": false,
       "shape": true,
       "valid": true
     },
     {
-      "wire": "0a230a21020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a4f14d908ccd16857ec576115da2f0cd2c1018a4f146a3b22d17202c2f0461d881",
+      "wire": "0a230a21020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a40eb26f7232e97a823a89eea25d0f32d3acce55bc6073ec57dc999e93f8014cd0",
       "required": true,
       "shape": true,
       "valid": true
     },
     {
-      "wire": "0a220a20020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d412404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a4f14d908ccd16857ec576115da2f0cd2c1018a4f146a3b22d17202c2f0461d881",
+      "wire": "0a220a20020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d412404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a40eb26f7232e97a823a89eea25d0f32d3acce55bc6073ec57dc999e93f8014cd0",
       "required": false,
       "shape": false,
       "valid": false
     },
     {
-      "wire": "0a220a20020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d412404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a4f14d908ccd16857ec576115da2f0cd2c1018a4f146a3b22d17202c2f0461d881",
+      "wire": "0a220a20020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d412404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a40eb26f7232e97a823a89eea25d0f32d3acce55bc6073ec57dc999e93f8014cd0",
       "required": true,
       "shape": false,
       "valid": false
     },
     {
-      "wire": "0a230a2102ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a4f14d908ccd16857ec576115da2f0cd2c1018a4f146a3b22d17202c2f0461d881",
+      "wire": "0a230a2102ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a40eb26f7232e97a823a89eea25d0f32d3acce55bc6073ec57dc999e93f8014cd0",
       "required": false,
       "shape": true,
       "valid": false
     },
     {
-      "wire": "0a230a2102ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a4f14d908ccd16857ec576115da2f0cd2c1018a4f146a3b22d17202c2f0461d881",
+      "wire": "0a230a2102ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a40eb26f7232e97a823a89eea25d0f32d3acce55bc6073ec57dc999e93f8014cd0",
       "required": true,
       "shape": true,
       "valid": false
     },
     {
-      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a4f14d908ccd16857ec576115da2f0cd2c1018a4f146a3b22d17202c2f0461d88122bb0100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a40eb26f7232e97a823a89eea25d0f32d3acce55bc6073ec57dc999e93f8014cd022bb0100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
       "required": false,
       "shape": true,
       "valid": true
     },
     {
-      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a4f14d908ccd16857ec576115da2f0cd2c1018a4f146a3b22d17202c2f0461d88122bb0100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a40eb26f7232e97a823a89eea25d0f32d3acce55bc6073ec57dc999e93f8014cd022bb0100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
       "required": true,
       "shape": true,
       "valid": true
     },
     {
-      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a4f14d908ccd16857ec576115da2f0cd2c1018a4f146a3b22d17202c2f0461d88122bc010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a40eb26f7232e97a823a89eea25d0f32d3acce55bc6073ec57dc999e93f8014cd022bc010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
       "required": false,
       "shape": false,
       "valid": false
     },
     {
-      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a4f14d908ccd16857ec576115da2f0cd2c1018a4f146a3b22d17202c2f0461d88122bc010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a40eb26f7232e97a823a89eea25d0f32d3acce55bc6073ec57dc999e93f8014cd022bc010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
       "required": true,
       "shape": false,
       "valid": false
     },
     {
-      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a4f14d908ccd16857ec576115da2f0cd2c1018a4f146a3b22d17202c2f0461d881180222b9010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a40eb26f7232e97a823a89eea25d0f32d3acce55bc6073ec57dc999e93f8014cd0180222b9010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
       "required": false,
       "shape": true,
       "valid": true
     },
     {
-      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a4f14d908ccd16857ec576115da2f0cd2c1018a4f146a3b22d17202c2f0461d881180222b9010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "wire": "12404e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a40eb26f7232e97a823a89eea25d0f32d3acce55bc6073ec57dc999e93f8014cd0180222b9010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
       "required": true,
       "shape": true,
       "valid": true
@@ -3399,7 +3424,7 @@
           "contentHash": "ca358758f6d27e6cf45272937977a748fd88391db679ceda7dc7bf1f005ee879",
           "signature": {
             "version": 1,
-            "bytes": "9aa92217a3111d483af1fe4b9c73ea70fbd7f350b708e3fd3dbc6ba4af6f97c3943dde068a65ac63af5ba7f57fa361950f87a9c3fa56587e62834edeaf92ae54"
+            "bytes": "9aa92217a3111d483af1fe4b9c73ea70fbd7f350b708e3fd3dbc6ba4af6f97c36bc221f8759a539d50a4580a805c9e6aad5f50e9acc1460691367be44cd076fd"
           },
           "notificationWire": null,
           "outcome": "OK",
@@ -3433,7 +3458,7 @@
           "contentHash": "ca358758f6d27e6cf45272937977a748fd88391db679ceda7dc7bf1f005ee879",
           "signature": {
             "version": 0,
-            "bytes": "9aa92217a3111d483af1fe4b9c73ea70fbd7f350b708e3fd3dbc6ba4af6f97c3943dde068a65ac63af5ba7f57fa361950f87a9c3fa56587e62834edeaf92ae54"
+            "bytes": "9aa92217a3111d483af1fe4b9c73ea70fbd7f350b708e3fd3dbc6ba4af6f97c36bc221f8759a539d50a4580a805c9e6aad5f50e9acc1460691367be44cd076fd"
           },
           "notificationWire": null,
           "outcome": "OK",
@@ -3467,7 +3492,7 @@
           "contentHash": "ca358758f6d27e6cf45272937977a748fd88391db679ceda7dc7bf1f005ee879",
           "signature": {
             "version": 1,
-            "bytes": "9aa92217a3111d483af1fe4b9c73ea70fbd7f350b708e3fd3dbc6ba4af6f97c3943dde068a65ac63af5ba7f57fa361950f87a9c3fa56587e62834edeaf92ae54"
+            "bytes": "9aa92217a3111d483af1fe4b9c73ea70fbd7f350b708e3fd3dbc6ba4af6f97c36bc221f8759a539d50a4580a805c9e6aad5f50e9acc1460691367be44cd076fd"
           },
           "notificationWire": null,
           "outcome": "OK",
@@ -3501,7 +3526,7 @@
           "contentHash": "ca358758f6d27e6cf45272937977a748fd88391db679ceda7dc7bf1f005ee879",
           "signature": {
             "version": 1,
-            "bytes": "9aa92217a3111d483af1fe4b9c73ea70fbd7f350b708e3fd3dbc6ba4af6f97c3943dde068a65ac63af5ba7f57fa361950f87a9c3fa56587e62834edeaf92ae54"
+            "bytes": "9aa92217a3111d483af1fe4b9c73ea70fbd7f350b708e3fd3dbc6ba4af6f97c36bc221f8759a539d50a4580a805c9e6aad5f50e9acc1460691367be44cd076fd"
           },
           "notificationWire": "0a0b0a09617574686e746963211203120104",
           "outcome": "INVALID",
@@ -3535,7 +3560,7 @@
           "contentHash": "ca358758f6d27e6cf45272937977a748fd88391db679ceda7dc7bf1f005ee879",
           "signature": {
             "version": 1,
-            "bytes": "9aa92217a3111d483af1fe4b9c73ea70fbd7f350b708e3fd3dbc6ba4af6f97c3943dde068a65ac63af5ba7f57fa361950f87a9c3fa56587e62834edeaf92ae54"
+            "bytes": "9aa92217a3111d483af1fe4b9c73ea70fbd7f350b708e3fd3dbc6ba4af6f97c36bc221f8759a539d50a4580a805c9e6aad5f50e9acc1460691367be44cd076fd"
           },
           "notificationWire": "",
           "outcome": "INVALID",
@@ -3637,7 +3662,7 @@
           "contentHash": "ca358758f6d27e6cf45272937977a748fd88391db679ceda7dc7bf1f005ee879",
           "signature": {
             "version": 2,
-            "bytes": "cd2a93a8a14125409ca05a0c19d47481d6161451d52a4a3fb9b8c6ec699935aee39d75252ec7a9a01fda6b044bda75d992d47bc928254c19c508822e40f66435"
+            "bytes": "cd2a93a8a14125409ca05a0c19d47481d6161451d52a4a3fb9b8c6ec699935ae1c628ad9d1385660e02594fbb4258a262a127ee47ef2526b2eb14894bb6cc11c"
           },
           "notificationWire": "0a80001283000a01ff",
           "outcome": "OK",
@@ -3709,6 +3734,41 @@
           },
           "notificationWire": null,
           "outcome": "INVALID",
+          "locks": [
+            {
+              "kind": 2,
+              "keyspace": 0,
+              "locker": "",
+              "version": 1,
+              "locked": true,
+              "scope": {
+                "kind": 2,
+                "keyspace": null,
+                "locker": ""
+              },
+              "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+              "lockVersion": 1,
+              "chain": ["020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed"],
+              "ratchetKeys": []
+            }
+          ]
+        },
+        {
+          "op": "write",
+          "note": "v2 write high-S",
+          "locker": {
+            "raw": "01",
+            "keyspace": null
+          },
+          "parentVersion": 0,
+          "contentHash": "ca358758f6d27e6cf45272937977a748fd88391db679ceda7dc7bf1f005ee879",
+          "signature": {
+            "version": 2,
+            "bytes": "b50f658b3614f88921df00dce6320b63494616a0337cfdeb16c56548fad7ca4ebd2acc38eab4a5c1cd74895022e56f85d0c484c231288ef2980bab4c306fe553"
+          },
+          "notificationWire": null,
+          "outcome": "OK",
+          "goOutcome": "INVALID",
           "locks": [
             {
               "kind": 2,
@@ -3807,7 +3867,7 @@
           "contentHash": "ca358758f6d27e6cf45272937977a748fd88391db679ceda7dc7bf1f005ee879",
           "signature": {
             "version": -1,
-            "bytes": "9aa92217a3111d483af1fe4b9c73ea70fbd7f350b708e3fd3dbc6ba4af6f97c3943dde068a65ac63af5ba7f57fa361950f87a9c3fa56587e62834edeaf92ae54"
+            "bytes": "9aa92217a3111d483af1fe4b9c73ea70fbd7f350b708e3fd3dbc6ba4af6f97c36bc221f8759a539d50a4580a805c9e6aad5f50e9acc1460691367be44cd076fd"
           },
           "notificationWire": null,
           "outcome": "INVALID",
@@ -3841,7 +3901,7 @@
           "contentHash": "ca358758f6d27e6cf45272937977a748fd88391db679ceda7dc7bf1f005ee879",
           "signature": {
             "version": 1,
-            "bytes": "30460221009aa92217a3111d483af1fe4b9c73ea70fbd7f350b708e3fd3dbc6ba4af6f97c3022100943dde068a65ac63af5ba7f57fa361950f87a9c3fa56587e62834edeaf92ae54"
+            "bytes": "30450221009aa92217a3111d483af1fe4b9c73ea70fbd7f350b708e3fd3dbc6ba4af6f97c302206bc221f8759a539d50a4580a805c9e6aad5f50e9acc1460691367be44cd076fd"
           },
           "notificationWire": null,
           "outcome": "INVALID",
@@ -3941,7 +4001,7 @@
           "sharedKeysWire": [],
           "signature": {
             "version": 1,
-            "bytes": "9b65b7d40392d6d0c722ab9d0aa1412e658e385e8a2b11b33ee113f2261e45f991488d241dd4a19cade8670824ce1aa114f80d26a962576041d2c2e6e366bb57"
+            "bytes": "9b65b7d40392d6d0c722ab9d0aa1412e658e385e8a2b11b33ee113f2261e45f96eb772dae22b5e64521798f7db31e55ea7eeed86fdb54724b1e707dc18fc69fa"
           },
           "outcome": "Invalid",
           "locks": [
@@ -3975,7 +4035,7 @@
           "sharedKeysWire": ["0a030a0102120103"],
           "signature": {
             "version": 1,
-            "bytes": "90654f177d551763da28f1a5335e1c51b655447e58dd9eb4a35340cba18eb5c5e39d1ad7d10a53203cbc60e18d307e930cce6ce7246b64d0e1a1ab9d51607963"
+            "bytes": "90654f177d551763da28f1a5335e1c51b655447e58dd9eb4a35340cba18eb5c51c62e5272ef5ace0c3439f1e72cf816cb0188dc682ac39b412181f25ab02abee"
           },
           "outcome": "Invalid",
           "locks": [
@@ -4077,7 +4137,7 @@
           "sharedKeysWire": [],
           "signature": {
             "version": 1,
-            "bytes": "90654f177d551763da28f1a5335e1c51b655447e58dd9eb4a35340cba18eb5c5e39d1ad7d10a53203cbc60e18d307e930cce6ce7246b64d0e1a1ab9d51607963"
+            "bytes": "90654f177d551763da28f1a5335e1c51b655447e58dd9eb4a35340cba18eb5c51c62e5272ef5ace0c3439f1e72cf816cb0188dc682ac39b412181f25ab02abee"
           },
           "outcome": "Ok",
           "locks": [
@@ -4144,7 +4204,7 @@
           "contentHash": "ca358758f6d27e6cf45272937977a748fd88391db679ceda7dc7bf1f005ee879",
           "signature": {
             "version": 1,
-            "bytes": "af9edacf2f12e9428b7d167a668af6ec2d1fa7fa8514052fca8619d69dad3653f5651989161d3d41bc670315244e2ab3a161a5ae3afaa26eb9b5b0da9dd5ce75"
+            "bytes": "af9edacf2f12e9428b7d167a668af6ec2d1fa7fa8514052fca8619d69dad36530a9ae675e9e2c2bf4398fceadbb1d54c1b8554ff6c1cfc163a0419e85e8d56dc"
           },
           "notificationWire": null,
           "outcome": "INVALID",
@@ -4435,7 +4495,7 @@
           "sharedKeysWire": ["1201aa"],
           "signature": {
             "version": 2,
-            "bytes": "6bb4ce8c906693f80c4564508381c6a7ac560f3dac6998089ecc1a2e493ba2cb8e696c8833551a5e95a05297610562171a33fcb63364d79006ead4e1fc8f64cc"
+            "bytes": "6bb4ce8c906693f80c4564508381c6a7ac560f3dac6998089ecc1a2e493ba2cb71969376ccaae5a26a5fad689efa9de8a2b2fdf773b2c6f4eccef5e0ffd3c085"
           },
           "outcome": "Invalid",
           "locks": [
@@ -4529,7 +4589,7 @@
           },
           "signature": {
             "version": 1,
-            "bytes": "a5b871f843cfb4f1410a081b4a068ebc58e84e7cdfe1ce41f4baad05628e29d4fc6a436c8266da36e63cbb18f522c801ce96c0e71a85ccfcb939bb441a5081ff"
+            "bytes": "a5b871f843cfb4f1410a081b4a068ebc58e84e7cdfe1ce41f4baad05628e29d40395bc927d9925ca19c344e70add37fdee5039c68c91d1883a800f7ee212a352"
           },
           "parentLockVersion": 3,
           "outcome": "SignatureInvalid",
@@ -4578,7 +4638,7 @@
           },
           "signature": {
             "version": 2,
-            "bytes": "ace593862683012ef0264ad7b086973efa1602a74e80a2415f317d61d8ef522eba3b1111e7734681a3aeb34639ba493dd039f3b4e972248962e8d6a8b5d5fc55"
+            "bytes": "ace593862683012ef0264ad7b086973efa1602a74e80a2415f317d61d8ef522e45c4eeed188cb97f5c514cb9c645b6c1ecad06f8bda579fb90d0f41a468d28fc"
           },
           "parentLockVersion": 2,
           "outcome": "Stale",
@@ -4676,7 +4736,7 @@
           },
           "signature": {
             "version": 2,
-            "bytes": "ace593862683012ef0264ad7b086973efa1602a74e80a2415f317d61d8ef522eba3b1111e7734681a3aeb34639ba493dd039f3b4e972248962e8d6a8b5d5fc55"
+            "bytes": "ace593862683012ef0264ad7b086973efa1602a74e80a2415f317d61d8ef522e45c4eeed188cb97f5c514cb9c645b6c1ecad06f8bda579fb90d0f41a468d28fc"
           },
           "parentLockVersion": 3,
           "outcome": "SignatureInvalid",
@@ -4822,6 +4882,7 @@
           "signature": null,
           "parentLockVersion": 4,
           "outcome": "Ok",
+          "goOutcome": "SignatureInvalid",
           "locks": [
             {
               "kind": 1,
@@ -4914,6 +4975,406 @@
           "signature": null,
           "parentLockVersion": 0,
           "outcome": "Stale",
+          "locks": [
+            {
+              "kind": 1,
+              "keyspace": 5,
+              "locker": "",
+              "version": 2,
+              "locked": false,
+              "scope": {
+                "kind": 1,
+                "keyspace": 5,
+                "locker": ""
+              },
+              "publicKey": null,
+              "lockVersion": 2,
+              "chain": [],
+              "ratchetKeys": []
+            },
+            {
+              "kind": 2,
+              "keyspace": 0,
+              "locker": "",
+              "version": 4,
+              "locked": false,
+              "scope": {
+                "kind": 2,
+                "keyspace": null,
+                "locker": ""
+              },
+              "publicKey": null,
+              "lockVersion": 4,
+              "chain": [],
+              "ratchetKeys": []
+            }
+          ]
+        },
+        {
+          "op": "unlock",
+          "note": "unlock already unlocked, signed by any embedded key",
+          "scope": {
+            "kind": 2,
+            "keyspace": null,
+            "locker": ""
+          },
+          "signature": {
+            "version": 2,
+            "bytes": "deca0950e14e5d8f738b6b708b8b762af3f061a0ca7ea86eb106cc3cffc73f6070cd19978080f8921dfd26998afc264a00f329d1d2170359e5d60b5f173f9255",
+            "publicKey": "03d65a93977caa3d1b081852ff57a79e465f1660577304baead505dd3a48589cf3"
+          },
+          "parentLockVersion": 4,
+          "outcome": "Ok",
+          "locks": [
+            {
+              "kind": 1,
+              "keyspace": 5,
+              "locker": "",
+              "version": 2,
+              "locked": false,
+              "scope": {
+                "kind": 1,
+                "keyspace": 5,
+                "locker": ""
+              },
+              "publicKey": null,
+              "lockVersion": 2,
+              "chain": [],
+              "ratchetKeys": []
+            },
+            {
+              "kind": 2,
+              "keyspace": 0,
+              "locker": "",
+              "version": 4,
+              "locked": false,
+              "scope": {
+                "kind": 2,
+                "keyspace": null,
+                "locker": ""
+              },
+              "publicKey": null,
+              "lockVersion": 4,
+              "chain": [],
+              "ratchetKeys": []
+            }
+          ]
+        },
+        {
+          "op": "unlock",
+          "note": "unlock already unlocked, embedded key did not sign",
+          "scope": {
+            "kind": 2,
+            "keyspace": null,
+            "locker": ""
+          },
+          "signature": {
+            "version": 2,
+            "bytes": "deca0950e14e5d8f738b6b708b8b762af3f061a0ca7ea86eb106cc3cffc73f6070cd19978080f8921dfd26998afc264a00f329d1d2170359e5d60b5f173f9255",
+            "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed"
+          },
+          "parentLockVersion": 4,
+          "outcome": "Ok",
+          "goOutcome": "SignatureInvalid",
+          "locks": [
+            {
+              "kind": 1,
+              "keyspace": 5,
+              "locker": "",
+              "version": 2,
+              "locked": false,
+              "scope": {
+                "kind": 1,
+                "keyspace": 5,
+                "locker": ""
+              },
+              "publicKey": null,
+              "lockVersion": 2,
+              "chain": [],
+              "ratchetKeys": []
+            },
+            {
+              "kind": 2,
+              "keyspace": 0,
+              "locker": "",
+              "version": 4,
+              "locked": false,
+              "scope": {
+                "kind": 2,
+                "keyspace": null,
+                "locker": ""
+              },
+              "publicKey": null,
+              "lockVersion": 4,
+              "chain": [],
+              "ratchetKeys": []
+            }
+          ]
+        },
+        {
+          "op": "unlock",
+          "note": "unlock missing scope, unsigned",
+          "scope": {
+            "kind": 1,
+            "keyspace": 77,
+            "locker": ""
+          },
+          "signature": null,
+          "parentLockVersion": 0,
+          "outcome": "Ok",
+          "goOutcome": "SignatureInvalid",
+          "locks": [
+            {
+              "kind": 1,
+              "keyspace": 5,
+              "locker": "",
+              "version": 2,
+              "locked": false,
+              "scope": {
+                "kind": 1,
+                "keyspace": 5,
+                "locker": ""
+              },
+              "publicKey": null,
+              "lockVersion": 2,
+              "chain": [],
+              "ratchetKeys": []
+            },
+            {
+              "kind": 2,
+              "keyspace": 0,
+              "locker": "",
+              "version": 4,
+              "locked": false,
+              "scope": {
+                "kind": 2,
+                "keyspace": null,
+                "locker": ""
+              },
+              "publicKey": null,
+              "lockVersion": 4,
+              "chain": [],
+              "ratchetKeys": []
+            }
+          ]
+        },
+        {
+          "op": "unlock",
+          "note": "unlock missing scope, signed",
+          "scope": {
+            "kind": 1,
+            "keyspace": 77,
+            "locker": ""
+          },
+          "signature": {
+            "version": 2,
+            "bytes": "a17bfd03cffa57f7e8e7590355793e57ae165bdc9a599cb91d657d1a6f0839307c5b6419fe6d9dea9296d1fd87ab3fa69a21296922e882470d9787c66b017dfe",
+            "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed"
+          },
+          "parentLockVersion": 0,
+          "outcome": "Ok",
+          "locks": [
+            {
+              "kind": 1,
+              "keyspace": 5,
+              "locker": "",
+              "version": 2,
+              "locked": false,
+              "scope": {
+                "kind": 1,
+                "keyspace": 5,
+                "locker": ""
+              },
+              "publicKey": null,
+              "lockVersion": 2,
+              "chain": [],
+              "ratchetKeys": []
+            },
+            {
+              "kind": 2,
+              "keyspace": 0,
+              "locker": "",
+              "version": 4,
+              "locked": false,
+              "scope": {
+                "kind": 2,
+                "keyspace": null,
+                "locker": ""
+              },
+              "publicKey": null,
+              "lockVersion": 4,
+              "chain": [],
+              "ratchetKeys": []
+            }
+          ]
+        },
+        {
+          "op": "unlock",
+          "note": "unlock missing scope, v1 signed",
+          "scope": {
+            "kind": 1,
+            "keyspace": 77,
+            "locker": ""
+          },
+          "signature": {
+            "version": 1,
+            "bytes": "c134bdb55ac83658f019255167f039b300f51edb9ee5ef3e07a5f9c112c8496d49dd976d9fd0178812cc94d0750edb7147dee694e0caf3378f4247035947890d",
+            "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed"
+          },
+          "parentLockVersion": 0,
+          "outcome": "Ok",
+          "locks": [
+            {
+              "kind": 1,
+              "keyspace": 5,
+              "locker": "",
+              "version": 2,
+              "locked": false,
+              "scope": {
+                "kind": 1,
+                "keyspace": 5,
+                "locker": ""
+              },
+              "publicKey": null,
+              "lockVersion": 2,
+              "chain": [],
+              "ratchetKeys": []
+            },
+            {
+              "kind": 2,
+              "keyspace": 0,
+              "locker": "",
+              "version": 4,
+              "locked": false,
+              "scope": {
+                "kind": 2,
+                "keyspace": null,
+                "locker": ""
+              },
+              "publicKey": null,
+              "lockVersion": 4,
+              "chain": [],
+              "ratchetKeys": []
+            }
+          ]
+        },
+        {
+          "op": "unlock",
+          "note": "unlock missing scope, signed for another version",
+          "scope": {
+            "kind": 1,
+            "keyspace": 77,
+            "locker": ""
+          },
+          "signature": {
+            "version": 2,
+            "bytes": "314c19a749cfd733a904d2d93b9aa1036690fd3b17cf5cc2db4b143acd65f10d712aff1a6749a39c1c3a6f7abc92b2dfe8513eb29e0b2e8f11b5ee7be6c3bfe7",
+            "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed"
+          },
+          "parentLockVersion": 0,
+          "outcome": "Ok",
+          "goOutcome": "SignatureInvalid",
+          "locks": [
+            {
+              "kind": 1,
+              "keyspace": 5,
+              "locker": "",
+              "version": 2,
+              "locked": false,
+              "scope": {
+                "kind": 1,
+                "keyspace": 5,
+                "locker": ""
+              },
+              "publicKey": null,
+              "lockVersion": 2,
+              "chain": [],
+              "ratchetKeys": []
+            },
+            {
+              "kind": 2,
+              "keyspace": 0,
+              "locker": "",
+              "version": 4,
+              "locked": false,
+              "scope": {
+                "kind": 2,
+                "keyspace": null,
+                "locker": ""
+              },
+              "publicKey": null,
+              "lockVersion": 4,
+              "chain": [],
+              "ratchetKeys": []
+            }
+          ]
+        },
+        {
+          "op": "unlock",
+          "note": "unlock missing scope, signed without embedded key",
+          "scope": {
+            "kind": 1,
+            "keyspace": 77,
+            "locker": ""
+          },
+          "signature": {
+            "version": 2,
+            "bytes": "a17bfd03cffa57f7e8e7590355793e57ae165bdc9a599cb91d657d1a6f0839307c5b6419fe6d9dea9296d1fd87ab3fa69a21296922e882470d9787c66b017dfe"
+          },
+          "parentLockVersion": 0,
+          "outcome": "Ok",
+          "goOutcome": "SignatureInvalid",
+          "locks": [
+            {
+              "kind": 1,
+              "keyspace": 5,
+              "locker": "",
+              "version": 2,
+              "locked": false,
+              "scope": {
+                "kind": 1,
+                "keyspace": 5,
+                "locker": ""
+              },
+              "publicKey": null,
+              "lockVersion": 2,
+              "chain": [],
+              "ratchetKeys": []
+            },
+            {
+              "kind": 2,
+              "keyspace": 0,
+              "locker": "",
+              "version": 4,
+              "locked": false,
+              "scope": {
+                "kind": 2,
+                "keyspace": null,
+                "locker": ""
+              },
+              "publicKey": null,
+              "lockVersion": 4,
+              "chain": [],
+              "ratchetKeys": []
+            }
+          ]
+        },
+        {
+          "op": "unlock",
+          "note": "unlock missing scope, high-S",
+          "scope": {
+            "kind": 1,
+            "keyspace": 77,
+            "locker": ""
+          },
+          "signature": {
+            "version": 2,
+            "bytes": "a17bfd03cffa57f7e8e7590355793e57ae165bdc9a599cb91d657d1a6f08393083a49be5019262166d692e027854c05922c5d144842f1c3de62242fc9161a753",
+            "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed"
+          },
+          "parentLockVersion": 0,
+          "outcome": "Ok",
+          "goOutcome": "SignatureInvalid",
           "locks": [
             {
               "kind": 1,
@@ -5058,7 +5519,7 @@
           "contentHash": "ca358758f6d27e6cf45272937977a748fd88391db679ceda7dc7bf1f005ee879",
           "signature": {
             "version": 1,
-            "bytes": "9aa92217a3111d483af1fe4b9c73ea70fbd7f350b708e3fd3dbc6ba4af6f97c3943dde068a65ac63af5ba7f57fa361950f87a9c3fa56587e62834edeaf92ae54"
+            "bytes": "9aa92217a3111d483af1fe4b9c73ea70fbd7f350b708e3fd3dbc6ba4af6f97c36bc221f8759a539d50a4580a805c9e6aad5f50e9acc1460691367be44cd076fd"
           },
           "notificationWire": null,
           "outcome": "INVALID",
@@ -5108,7 +5569,7 @@
           "contentHash": "ca358758f6d27e6cf45272937977a748fd88391db679ceda7dc7bf1f005ee879",
           "signature": {
             "version": 2,
-            "bytes": "337db862e4aa18c5ff5fcd9c413c05ef9348a9715b4d98247cd6a31055d071d6ce310e527153320738484ac7897e1ac5e7eeb5b59704e95752f02a6fc3d668ed"
+            "bytes": "337db862e4aa18c5ff5fcd9c413c05ef9348a9715b4d98247cd6a31055d071d631cef1ac8eaccdf9c7b7b5387681e539d4f844f81012b52da0c9a053388cbc64"
           },
           "notificationWire": null,
           "outcome": "OK",
@@ -5390,7 +5851,7 @@
           "publicKey": "0351a7580833898ea1b183cbd7350a4099078c6ef1c1e18e970cd7683035f25e7d",
           "signature": {
             "version": 2,
-            "bytes": "12bf28cf4938da1a4f95edc3b47c7086930f9cdd33e224ee4ef64e496e259373fd479d209c9fabf45fd4fe10e5c9f35cdb0a665e45c036cf83be682c5f820987"
+            "bytes": "12bf28cf4938da1a4f95edc3b47c7086930f9cdd33e224ee4ef64e496e25937302b862de6360540ca02b01ef1a360ca2e1dc944f615767b56ffb62969ce11bca"
           },
           "authorityVersion": 2,
           "scopeVersion": 0,
@@ -6027,7 +6488,7 @@
           "publicKey": "0351a7580833898ea1b183cbd7350a4099078c6ef1c1e18e970cd7683035f25e7d",
           "signature": {
             "version": 2,
-            "bytes": "1ab00ae2a1ef951e2ac64e83ffeaedcf56597efb002804564e6c2f3ec27fcfd0b0e655dfe4307b8a2b78c3ea69cb52c305026be6b7a1650cccc43cf4ffbebecd"
+            "bytes": "1ab00ae2a1ef951e2ac64e83ffeaedcf56597efb002804564e6c2f3ec27fcfd04f19aa1f1bcf8476d4873c159634ad3cb7e48ec6ef76397826f58dcdfca46684"
           },
           "authorityVersion": 1,
           "scopeVersion": 2,
@@ -6724,7 +7185,7 @@
           "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
           "signature": {
             "version": 1,
-            "bytes": "6c20c4f23d522ec3ba548c6004f7cd074ef47298641a4e6d070b0144b17af02de75fc107155c5d2ce70fb43c79b80fd4ec599f7c8ab9ba00ce4c7a5731d86b54"
+            "bytes": "6c20c4f23d522ec3ba548c6004f7cd074ef47298641a4e6d070b0144b17af02d18a03ef7eaa3a2d418f04bc38647f02ad08d5b311c5de484256d506bca8ab9fd"
           },
           "authorityVersion": 0,
           "scopeVersion": 0,
@@ -6743,7 +7204,7 @@
           "publicKey": "03d65a93977caa3d1b081852ff57a79e465f1660577304baead505dd3a48589cf3",
           "signature": {
             "version": 1,
-            "bytes": "e2553e354676fcd8de07f1f1343521430272459c0da9bce1d9260dd89f9ae18a854a33af836e606d330bfc88de8c97c3d5bc8c53b55e42e92a8762f664a2b7ef"
+            "bytes": "e2553e354676fcd8de07f1f1343521430272459c0da9bce1d9260dd89f9ae18a7ab5cc4f7c919f93ccf403772173683be72a6e59f1b95b9bc93267cc97c06d62"
           },
           "authorityVersion": 0,
           "scopeVersion": 0,
@@ -6831,7 +7292,7 @@
           "publicKey": "0351a7580833898ea1b183cbd7350a4099078c6ef1c1e18e970cd7683035f25e7d",
           "signature": {
             "version": 2,
-            "bytes": "3cfa00e320acd50cfdb800348eb15bb176c8240cbd1ad13363f5020083f97487905dfbbe21e89d4e66d41f720894da2fec02c002bd017729ac8ca27b49cdb9d4"
+            "bytes": "3cfa00e320acd50cfdb800348eb15bb176c8240cbd1ad13363f5020083f974876fa20440de1762b2992be08df76b25cfd0e43aaaea16275b472d2847b2956b7d"
           },
           "authorityVersion": 1,
           "scopeVersion": 0,
@@ -7185,7 +7646,7 @@
           "publicKey": "025b36890dacbd7c9a96bb74a1ee28b3d2d75b72e09a20ef25cf8e6fd8a9f0350d",
           "signature": {
             "version": 2,
-            "bytes": "b892974f8f142dd1ffc130073aed635071bd86a8fccbfed4ab57345b916ab0f0f687738c80bdb8f13c407abdc6b15d3cf2625568dfe95de10a663023a4666fd4"
+            "bytes": "b892974f8f142dd1ffc130073aed635071bd86a8fccbfed4ab57345b916ab0f009788c727f42470fc3bf8542394ea2c2ca84a544c72e40a3e9539a9f57fcb57d"
           },
           "authorityVersion": 1,
           "scopeVersion": 0,
@@ -7284,7 +7745,7 @@
           },
           "signature": {
             "version": 2,
-            "bytes": "7d3fbafb67b49059a1ccc73de41d2773de972f2bd0e065f5b3b82ddbeb6d2a9af519d6b741b58cfee53386755c46f20722153c0736adb1c71d6f39986c56ad47"
+            "bytes": "7d3fbafb67b49059a1ccc73de41d2773de972f2bd0e065f5b3b82ddbeb6d2a9a0ae62947be4a73021acc798aa3b90df89ad1bea67069ecbdd64a912a900c780a"
           },
           "parentLockVersion": 1,
           "outcome": "Ok",
@@ -7381,7 +7842,7 @@
           },
           "signature": {
             "version": 2,
-            "bytes": "390df52bdcfb17fec32a02dcd5e29f0d05e0ec0c98d050a23741405ff27c4f729298e00513bfb90866944f07af819f83891289a7dd1d95694d2292c6d254500f"
+            "bytes": "390df52bdcfb17fec32a02dcd5e29f0d05e0ec0c98d050a23741405ff27c4f726d671ff9ec4046f8996bb0f8507e607c33d47105c9fa091ba69737fc2a0ed542"
           },
           "parentLockVersion": 1,
           "outcome": "Ok",
@@ -7591,7 +8052,7 @@
           },
           "signature": {
             "version": 2,
-            "bytes": "ac90f30708f5e4cf8a8d52a3acbc843bf25050a0c9621b3c4585435f59e7cdf99b1ed411e2c7f4ec032578231ab6b4aac16444d8483124908b571c684a99b9bd"
+            "bytes": "ac90f30708f5e4cf8a8d52a3acbc843bf25050a0c9621b3c4585435f59e7cdf964e12bed1d380b14fcda87dce5494b54fb82b5d55ee679f46862ae5ab1c96b94"
           },
           "parentLockVersion": 1,
           "outcome": "Ok",
@@ -7801,7 +8262,7 @@
           "sharedKeysWire": [],
           "signature": {
             "version": 2,
-            "bytes": "e9b3f19b04a6b6f06830a22e8239afddaf90007379938848b696cfc89167060bcc6d206e0b655e267ed046135a776f7175385c16185778ebeaa9cc858b011e55"
+            "bytes": "e9b3f19b04a6b6f06830a22e8239afddaf90007379938848b696cfc89167060b3392df90f49aa1da812fb9eca588908e47ae9e978ec02599090ffe3d716206fc"
           },
           "outcome": "Invalid",
           "locks": [
@@ -7833,7 +8294,7 @@
           },
           "signature": {
             "version": 2,
-            "bytes": "dfefbf7b10c754c74ed69f90cbc6c3b87a7b8ee4b3e4959b9478340bbab87237cc8f82107e8e8ddb8d18c592af2ffbd40ce47a40933b882d7a749e9fc18006e6"
+            "bytes": "dfefbf7b10c754c74ed69f90cbc6c3b87a7b8ee4b3e4959b9478340bbab8723733707dee8171722572e73a6d50d0042bb002806d13dc165779452c233ae31e6b"
           },
           "parentLockVersion": 9223372036854775807,
           "outcome": "Stale",
@@ -7964,7 +8425,7 @@
           "sharedKeysWire": [],
           "signature": {
             "version": 2,
-            "bytes": "976b5cd3c06a6d2fa99e27abb7b9fa07f34f2873fa2eb013513b59cc37ea2a75983d3c90dd18b6fdd343bc123090a4b5ae15ab17ee07b094911606d34c847e5f"
+            "bytes": "976b5cd3c06a6d2fa99e27abb7b9fa07f34f2873fa2eb013513b59cc37ea2a7567c2c36e22e749032cbc43edcf6f5b4a0ed14f95b90fedf062a3c3efafdea6f2"
           },
           "outcome": "Invalid",
           "locks": [
@@ -8012,7 +8473,7 @@
           },
           "signature": {
             "version": 2,
-            "bytes": "4e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a4f14d908ccd16857ec576115da2f0cd2c1018a4f146a3b22d17202c2f0461d881"
+            "bytes": "4e18d6c36a660db7debcf5ce4e2ec4b807b318bbc896b704e3dc73bb196964a40eb26f7232e97a823a89eea25d0f32d3acce55bc6073ec57dc999e93f8014cd0"
           },
           "parentLockVersion": 4,
           "outcome": "SignatureInvalid",
@@ -8127,7 +8588,7 @@
           "publicKey": "0351a7580833898ea1b183cbd7350a4099078c6ef1c1e18e970cd7683035f25e7d",
           "signature": {
             "version": 1,
-            "bytes": "6753dec3703d3fab74c13aaec721dcbadfd3d507b59f49b8c27ba36d17626e52ed3e92dd3feb2cd9a219c6fef32586725cedb6fa30a033e8aa16acf0900cf4f9"
+            "bytes": "6753dec3703d3fab74c13aaec721dcbadfd3d507b59f49b8c27ba36d17626e5212c16d21c014d3275de639010cda798d5ff943b376776a9c49a31dd26c563058"
           },
           "authorityVersion": 0,
           "scopeVersion": 0,
@@ -8195,7 +8656,7 @@
           "publicKey": "0351a7580833898ea1b183cbd7350a4099078c6ef1c1e18e970cd7683035f25e7d",
           "signature": {
             "version": 2,
-            "bytes": "835596fcd7d86c47829a6dadb3f8a21fc57aadef5183478d0a4977c5ef6cbdf0f23ea2f286dc7df992e974502d21223ca41e6de890037ddf8ffaea830254b250"
+            "bytes": "835596fcd7d86c47829a6dadb3f8a21fc57aadef5183478d0a4977c5ef6cbdf00dc15d0c792382076d168bafd2deddc318c88cc5171420a563bee03ffa0e7301"
           },
           "authorityVersion": 9223372036854775807,
           "scopeVersion": 1,
@@ -8292,7 +8753,7 @@
           "now": 1800000000000,
           "operation": "subscribe-and-snapshot",
           "sessionIdWire": "0a03010203",
-          "proofWire": "0880a0f1c2b134122001010101010101010101010101010101010101010101010101010101010101011a441240f53d311383b90cb0ac49ea92a59354fb354fb527460744d74e743dacd79177558fac75c6cfdfaf2ac5fd07076bcad11b712055aa35033c75c8146b5e964f4b581802",
+          "proofWire": "0880a0f1c2b134122001010101010101010101010101010101010101010101010101010101010101011a441240f53d311383b90cb0ac49ea92a59354fb354fb527460744d74e743dacd791775570538a38302050d63a02f8f894352ee44bc6a5037214620f2ba55f646613d9f91802",
           "request": "0a0105",
           "outcome": "rejected"
         },
@@ -8302,7 +8763,7 @@
           "now": 1800000000000,
           "operation": "subscribe-and-snapshot",
           "sessionIdWire": "0a03010203",
-          "proofWire": "0880a0f1c2b134122002020202020202020202020202020202020202020202020202020202020202021a441240eb1ba0fa3904939222b47a5cb83aae3c09b777426a3f81a9255d12b6a60c3326f7f576aedab22865407f390b7f8eac229b6bda60f1b42f794653d1d72320b71c1802",
+          "proofWire": "0880a0f1c2b134122002020202020202020202020202020202020202020202020202020202020202021a441240eb1ba0fa3904939222b47a5cb83aae3c09b777426a3f81a9255d12b6a60c3326080a8950254dd79bbf80c6f4807153dd217b204cb5636f0bad65f8ebd9426e351802",
           "request": "0a0105",
           "outcome": "rejected"
         },
@@ -8322,7 +8783,7 @@
           "now": 1800000000000,
           "operation": "subscription",
           "sessionIdWire": "0a03010203",
-          "proofWire": "0880a0f1c2b134122004040404040404040404040404040404040404040404040404040404040404041a44124095743291ae98c42a46bf2abad43bbc7c92ae633f1a2bfad4306a3e6c69baf40ca5efa41c950b068f3e4a145faa6e5ad28307762beb58826d145bb68578a435821802",
+          "proofWire": "0880a0f1c2b134122004040404040404040404040404040404040404040404040404040404040404041a44124095743291ae98c42a46bf2abad43bbc7c92ae633f1a2bfad4306a3e6c69baf40c5a105be26af4f971c1b5eba05591a52d39df8481bbbf1c17df5e143d83beefcf1802",
           "request": "0a0105",
           "outcome": "rejected"
         },
@@ -8332,7 +8793,7 @@
           "now": 1800000000000,
           "operation": "subscription",
           "sessionIdWire": "0a03010203",
-          "proofWire": "08a0cbedc2b134122005050505050505050505050505050505050505050505050505050505050505051a44124009a81204d1e7daec89c639a2ce0a30a719f9ebfc48e2d417b420a04f56ee53fcc91dacdb60945352c765269e1d8e98eb0f536f79483f461591bf0f451f87179d1802",
+          "proofWire": "08a0cbedc2b134122005050505050505050505050505050505050505050505050505050505050505051a44124009a81204d1e7daec89c639a2ce0a30a719f9ebfc48e2d417b420a04f56ee53fc36e253239f6bacae389ad961e2716714ad938b345ed8586f61fabb7ddcdc0db41802",
           "request": "0a0105",
           "outcome": "accepted"
         },
@@ -8372,7 +8833,7 @@
           "now": 1800000000000,
           "operation": "subscription",
           "sessionIdWire": "0a03010203",
-          "proofWire": "0880a0f1c2b134122009090909090909090909090909090909090909090909090909090909090909091a441240c31c042834f923d171d622222e46d40ea412f923a9d5cfbb50aab8f31dd32d4cdf6df657cdf90a73ac70eec769fc3c484bf1931c665b6b856dbc93f558298ebc1801",
+          "proofWire": "0880a0f1c2b134122009090909090909090909090909090909090909090909090909090909090909091a441240c31c042834f923d171d622222e46d40ea412f923a9d5cfbb50aab8f31dd32d4c209209a73206f58d538f11389603c3b770f5679140bc32ff85fd36cda43996951801",
           "request": "0a0105",
           "outcome": "rejected"
         },
@@ -8392,7 +8853,7 @@
           "now": 1800000000000,
           "operation": "subscription",
           "sessionIdWire": "0a03010203",
-          "proofWire": "0880a0f1c2b13412210a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a1a44124027a952e04f8d480d845722a0c25e05e425cabd5e379c976c0acfa8c9f5038c03fba181a918d2e5f861ec03491ed332b7a798622fb9691cfa179853b6fbac93051802",
+          "proofWire": "0880a0f1c2b13412210a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a1a44124027a952e04f8d480d845722a0c25e05e425cabd5e379c976c0acfa8c9f5038c03045e7e55e72d1a089e13fcb6e12ccd48154e987dedae818adc21770c00b6924c1802",
           "request": "0a0105",
           "outcome": "rejected"
         },
@@ -8432,7 +8893,7 @@
           "now": 1800000000000,
           "operation": "subscription",
           "sessionIdWire": "0a03010203",
-          "proofWire": "0880a0f1c2b13412200e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e1a680a220a20020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4124046e79c58747449e6b1fdd0adb7ef2c2d00d030248a14706eae3da0f449fa1ae0f61e0768a023db5aa53c74680b20931d38d93960d4e355aeffe00f1605a556b21802",
+          "proofWire": "0880a0f1c2b13412200e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e1a680a220a20020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4124046e79c58747449e6b1fdd0adb7ef2c2d00d030248a14706eae3da0f449fa1ae009e1f8965fdc24a65ac38b97f4df6ce2840dc14cd23448d5f3d9bbacf6bdce9f1802",
           "request": "0a0105",
           "outcome": "rejected"
         },
@@ -8452,7 +8913,7 @@
           "now": 1800000000000,
           "operation": "subscription",
           "sessionIdWire": "0a03010203",
-          "proofWire": "0880a0f1c2b134122010101010101010101010101010101010101010101010101010101010101010101a44124085c7950e1f85ac56970a5f175fdf72c75b15d595361c69c7928ba5c68646b60ebec6fb86dae155a95ba4dd9d44a34ad227d0bce106eddec8a9358a62660b97d7180222ac02000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "proofWire": "0880a0f1c2b134122010101010101010101010101010101010101010101010101010101010101010101a44124085c7950e1f85ac56970a5f175fdf72c75b15d595361c69c7928ba5c68646b60e41390478251eaa57a45b2262bb5cb52d95163dcca029bfbc4a84406096578d7a180222ac02000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
           "request": "0a0105",
           "outcome": "accepted"
         },
@@ -8482,7 +8943,7 @@
           "now": 1800000000000,
           "operation": "subscription",
           "sessionIdWire": "",
-          "proofWire": "0880a0f1c2b134122012121212121212121212121212121212121212121212121212121212121212121a4412409470216973a02b0b66fb87b883e3a92c011f44a014b9f7ed19a11fb7433d56eea15a7561c1ebd9497249735c54141bfc61605f05b6bd1a9d66e57a40449be6681802",
+          "proofWire": "0880a0f1c2b134122012121212121212121212121212121212121212121212121212121212121212121a4412409470216973a02b0b66fb87b883e3a92c011f44a014b9f7ed19a11fb7433d56ee5ea58a9d3e1426b78db68ca3abebe4035b869ba7f05a83e78cd45082b7c73ee91802",
           "request": "0a0105",
           "outcome": "rejected"
         },
@@ -8502,7 +8963,7 @@
           "now": 1800000000000,
           "operation": "register-push",
           "sessionIdWire": "0a03010203",
-          "proofWire": "0880a0f1c2b134122014141414141414141414141414141414141414141414141414141414141414141a44124018ca61964240d6a6160337b0929aedde6db2435cdb36a9da340f99ff5eae35e6ccf990c259cb8f92a8036eca3f5216f9d601dceb3e47884e789e86d2823ac34b1802",
+          "proofWire": "0880a0f1c2b134122014141414141414141414141414141414141414141414141414141414141414141a44124018ca61964240d6a6160337b0929aedde6db2435cdb36a9da340f99ff5eae35e633066f3ca634706e57fc9135c0ade905e6e51dc268d016367b1b43f07a2862061802",
           "request": "0a0105",
           "outcome": "accepted"
         },
@@ -8512,7 +8973,7 @@
           "now": 1800000000000,
           "operation": "unregister-push",
           "sessionIdWire": "0a03010203",
-          "proofWire": "0880a0f1c2b134122015151515151515151515151515151515151515151515151515151515151515151a4412400ae2e649248877bcddc89ef5475b29dcd1f17dd75ee2e94d0793cdd815c09bde952596d7aab1b3ab16f12a43d8a7faa4423261c198b30a3ca1863e2a285387641802",
+          "proofWire": "0880a0f1c2b134122015151515151515151515151515151515151515151515151515151515151515151a4412400ae2e649248877bcddc89ef5475b29dcd1f17dd75ee2e94d0793cdd815c09bde6ada6927554e4c55e90ed5bc2758055b7ab498ec0e64944852338c98d40f9ded1802",
           "request": "",
           "outcome": "accepted"
         },
@@ -8522,7 +8983,7 @@
           "now": 1800000000000,
           "operation": "subscription",
           "sessionIdWire": "0a030102031001",
-          "proofWire": "0880a0f1c2b134122016161616161616161616161616161616161616161616161616161616161616161a44124002fb23caa9cb148a23047871d0c149dfed99366d1338f4b8c214fdf9faf0eae3cfcfeb5cf4f04df6b95ee29ed2b37dc2a33e8a4643373c72f4646dfd68618caf1802",
+          "proofWire": "0880a0f1c2b134122016161616161616161616161616161616161616161616161616161616161616161a44124002fb23caa9cb148a23047871d0c149dfed99366d1338f4b8c214fdf9faf0eae3303014a20b0fb20a46a11d612d4c823d19a8706763e06211ff555cc5940198a21802",
           "request": "0a0105",
           "outcome": "accepted"
         },
@@ -8532,7 +8993,7 @@
           "now": 1800000000000,
           "operation": "subscription",
           "sessionIdWire": "0a03010203",
-          "proofWire": "0880a0f1c2b134122016161616161616161616161616161616161616161616161616161616161616161a44124002fb23caa9cb148a23047871d0c149dfed99366d1338f4b8c214fdf9faf0eae3cfcfeb5cf4f04df6b95ee29ed2b37dc2a33e8a4643373c72f4646dfd68618caf1802",
+          "proofWire": "0880a0f1c2b134122016161616161616161616161616161616161616161616161616161616161616161a44124002fb23caa9cb148a23047871d0c149dfed99366d1338f4b8c214fdf9faf0eae3303014a20b0fb20a46a11d612d4c823d19a8706763e06211ff555cc5940198a21802",
           "request": "0a0105",
           "outcome": "accepted"
         },
@@ -8566,7 +9027,7 @@
           "now": 1800000000000,
           "operation": "subscription",
           "sessionIdWire": "0a0106",
-          "proofWire": "0880a0f1c2b134122018181818181818181818181818181818181818181818181818181818181818181a4412403db48b70936f5b97589a4cde79f5b80a5e94aa63a1cae0e28b5bc074dd71fde1a56ada5073905101c9a2c953798fce606af19751ce412ca760c9518809bb24941802",
+          "proofWire": "0880a0f1c2b134122018181818181818181818181818181818181818181818181818181818181818181a4412403db48b70936f5b97589a4cde79f5b80a5e94aa63a1cae0e28b5bc074dd71fde15a9525ae8c6faeff365d36ac8670319f51f5635bd8d671dd92f0793af2a800bd1802",
           "request": "0a0105",
           "outcome": "rejected"
         },
@@ -8628,7 +9089,7 @@
           "now": 2000000000000,
           "operation": "subscription",
           "sessionIdWire": "0a0101",
-          "proofWire": "0880c0a8ca9a3a122001010101010101010101010101010101010101010101010101010101010101011a441240bbcdc043e2b4b1a33cfe4b8b99d4eb2a03f20e512c4553bb365545ada9162eb6f94965e6269c297365fda126a88b68262734807cbb5c7ab39805d0bf2e17cc8a1802",
+          "proofWire": "0880c0a8ca9a3a122001010101010101010101010101010101010101010101010101010101010101011a441240bbcdc043e2b4b1a33cfe4b8b99d4eb2a03f20e512c4553bb365545ada9162eb606b69a18d963d68d9a025ed9577497d995b27a30ebbb23d15bb3fa03ce4b58c71802",
           "request": "04",
           "outcome": "accepted"
         },
@@ -8638,7 +9099,7 @@
           "now": 2000000000000,
           "operation": "subscription",
           "sessionIdWire": "0a0101",
-          "proofWire": "0880c0a8ca9a3a122002020202020202020202020202020202020202020202020202020202020202021a441240fefe3dc8226c1619146734c95b68a80100aca36faac8c73a18fd6495479a22fecf9ae9694ef7e7121e04f3a184e99e5bae6b31698204292d6c69dc150a0e8d351802",
+          "proofWire": "0880c0a8ca9a3a122002020202020202020202020202020202020202020202020202020202020202021a441240fefe3dc8226c1619146734c95b68a80100aca36faac8c73a18fd6495479a22fe30651695b10818eee1fb0c5e7b1661a40e7bc94425137557874feeadf254981c1802",
           "request": "04",
           "outcome": "accepted"
         },
@@ -8658,7 +9119,7 @@
           "now": 2000000000000,
           "operation": "subscription",
           "sessionIdWire": "0a0101",
-          "proofWire": "0880c0a8ca9a3a122003030303030303030303030303030303030303030303030303030303030303031a4412406eea91d360a26e51cdc7f370b992803a0022f95e8ad6297aef11f4cf4bf6d10da2b6a326d1b93503fb881571606a29252a05c944aad102dd46e8779dd9281ef91802",
+          "proofWire": "0880c0a8ca9a3a122003030303030303030303030303030303030303030303030303030303030303031a4412406eea91d360a26e51cdc7f370b992803a0022f95e8ad6297aef11f4cf4bf6d10d5d495cd82e46cafd0477ea8e9f95d6da92e13168fc469ba7acd15325233b06581802",
           "request": "04",
           "outcome": "rejected"
         },
@@ -8708,7 +9169,7 @@
           "now": 2000000065001,
           "operation": "subscription",
           "sessionIdWire": "0a0103",
-          "proofWire": "08e9bbacca9a3a122008080808080808080808080808080808080808080808080808080808080808081a441240ac30cbeaafa364b60e6a06e48d054a792594cdebc16a3c4c7596cb26b649f477f7f70531023e4be6f332e1ce44b596bd8fa0093807a7812792de08f1d2b03a221802",
+          "proofWire": "08e9bbacca9a3a122008080808080808080808080808080808080808080808080808080808080808081a441240ac30cbeaafa364b60e6a06e48d054a792594cdebc16a3c4c7596cb26b649f4770808facdfdc1b41a0ccd1e31bb4a69422d46f1759f701d5d60dbc1d129b2eb2f1802",
           "request": "04",
           "outcome": "accepted"
         }
@@ -8721,11 +9182,11 @@
       "variant": "signed",
       "now": 1900000000000,
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
-      "wire": "0a030a010112030a010218055200a2016f0880f0cc86a637122000000000000000000000000000000000000000000000000000000000000000001a4412405649b58624176b08f2233106e2c41928935f41ba0e314a2e276ad5a050902bc9b180510aec49a717e0f43f3461f5e175953919cc08e1f5bb39c5f020264868f31802",
+      "wire": "0a030a010112030a010218055200a2016f0880f0cc86a637122000000000000000000000000000000000000000000000000000000000000000001a4412405649b58624176b08f2233106e2c41928935f41ba0e314a2e276ad5a050902bc94e7faef413b658e91f0bc0cb9e0a1e8a27ade0e19e35a8c9b9f3daa2d61abc5e1802",
       "decoded": {
         "encodedRequest": "52000a030a010112030a01021805",
         "sessionId": "0a0101",
-        "proof": "0880f0cc86a637122000000000000000000000000000000000000000000000000000000000000000001a4412405649b58624176b08f2233106e2c41928935f41ba0e314a2e276ad5a050902bc9b180510aec49a717e0f43f3461f5e175953919cc08e1f5bb39c5f020264868f31802"
+        "proof": "0880f0cc86a637122000000000000000000000000000000000000000000000000000000000000000001a4412405649b58624176b08f2233106e2c41928935f41ba0e314a2e276ad5a050902bc94e7faef413b658e91f0bc0cb9e0a1e8a27ade0e19e35a8c9b9f3daa2d61abc5e1802"
       },
       "outcome": "accepted"
     },
@@ -8734,11 +9195,11 @@
       "variant": "tampered",
       "now": 1900000000000,
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
-      "wire": "0a030a010112030a010218055200a2016f0880f0cc86a637122000000000000000000000000000000000000000000000000000000000000000001a4412405649b58624176b08f2233106e2c41928935f41ba0e314a2e276ad5a050902bc9b180510aec49a717e0f43f3461f5e175953919cc08e1f5bb39c5f020264868f31802f80101",
+      "wire": "0a030a010112030a010218055200a2016f0880f0cc86a637122000000000000000000000000000000000000000000000000000000000000000001a4412405649b58624176b08f2233106e2c41928935f41ba0e314a2e276ad5a050902bc94e7faef413b658e91f0bc0cb9e0a1e8a27ade0e19e35a8c9b9f3daa2d61abc5e1802f80101",
       "decoded": {
         "encodedRequest": "52000a030a010112030a01021805f80101",
         "sessionId": "0a0101",
-        "proof": "0880f0cc86a637122000000000000000000000000000000000000000000000000000000000000000001a4412405649b58624176b08f2233106e2c41928935f41ba0e314a2e276ad5a050902bc9b180510aec49a717e0f43f3461f5e175953919cc08e1f5bb39c5f020264868f31802"
+        "proof": "0880f0cc86a637122000000000000000000000000000000000000000000000000000000000000000001a4412405649b58624176b08f2233106e2c41928935f41ba0e314a2e276ad5a050902bc94e7faef413b658e91f0bc0cb9e0a1e8a27ade0e19e35a8c9b9f3daa2d61abc5e1802"
       },
       "outcome": "rejected"
     },
@@ -8747,11 +9208,11 @@
       "variant": "signed",
       "now": 1900000000000,
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
-      "wire": "0a030a010112030a0102180552005a00a2016f0880f0cc86a637122001010101010101010101010101010101010101010101010101010101010101011a441240dd465a213388c7c923f9e69ccfc3f4098c3d3744364baa3eae19c05084afa5e7ca8288316210dfc92a60cac5698de208bdc8a4e4f766ee5b9e52d3fedf6c52911802",
+      "wire": "0a030a010112030a0102180552005a00a2016f0880f0cc86a637122001010101010101010101010101010101010101010101010101010101010101011a441240dd465a213388c7c923f9e69ccfc3f4098c3d3744364baa3eae19c05084afa5e7357d77cd9def2037d59f353a96721df6ff1e55c8afb0b0295566f6c41cf6d2c01802",
       "decoded": {
         "encodedRequest": "5a000a030a010112030a01021805",
         "sessionId": "0a0101",
-        "proof": "0880f0cc86a637122001010101010101010101010101010101010101010101010101010101010101011a441240dd465a213388c7c923f9e69ccfc3f4098c3d3744364baa3eae19c05084afa5e7ca8288316210dfc92a60cac5698de208bdc8a4e4f766ee5b9e52d3fedf6c52911802"
+        "proof": "0880f0cc86a637122001010101010101010101010101010101010101010101010101010101010101011a441240dd465a213388c7c923f9e69ccfc3f4098c3d3744364baa3eae19c05084afa5e7357d77cd9def2037d59f353a96721df6ff1e55c8afb0b0295566f6c41cf6d2c01802"
       },
       "outcome": "accepted"
     },
@@ -8760,11 +9221,11 @@
       "variant": "tampered",
       "now": 1900000000000,
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
-      "wire": "0a030a010112030a0102180552005a00a2016f0880f0cc86a637122001010101010101010101010101010101010101010101010101010101010101011a441240dd465a213388c7c923f9e69ccfc3f4098c3d3744364baa3eae19c05084afa5e7ca8288316210dfc92a60cac5698de208bdc8a4e4f766ee5b9e52d3fedf6c52911802f80101",
+      "wire": "0a030a010112030a0102180552005a00a2016f0880f0cc86a637122001010101010101010101010101010101010101010101010101010101010101011a441240dd465a213388c7c923f9e69ccfc3f4098c3d3744364baa3eae19c05084afa5e7357d77cd9def2037d59f353a96721df6ff1e55c8afb0b0295566f6c41cf6d2c01802f80101",
       "decoded": {
         "encodedRequest": "5a000a030a010112030a01021805f80101",
         "sessionId": "0a0101",
-        "proof": "0880f0cc86a637122001010101010101010101010101010101010101010101010101010101010101011a441240dd465a213388c7c923f9e69ccfc3f4098c3d3744364baa3eae19c05084afa5e7ca8288316210dfc92a60cac5698de208bdc8a4e4f766ee5b9e52d3fedf6c52911802"
+        "proof": "0880f0cc86a637122001010101010101010101010101010101010101010101010101010101010101011a441240dd465a213388c7c923f9e69ccfc3f4098c3d3744364baa3eae19c05084afa5e7357d77cd9def2037d59f353a96721df6ff1e55c8afb0b0295566f6c41cf6d2c01802"
       },
       "outcome": "rejected"
     },
@@ -8773,11 +9234,11 @@
       "variant": "signed",
       "now": 1900000000000,
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
-      "wire": "52005a0052000a030a0101a2016f0880f0cc86a637122002020202020202020202020202020202020202020202020202020202020202021a4412405bf5fc6cf0a66bff7e547635e9419f05acc84f43804d6aad2ccbb18f3530758a8633d6b90e8aaca915c419327612e095cf795e3172bb11819384d2295ca5d2d61802",
+      "wire": "52005a0052000a030a0101a2016f0880f0cc86a637122002020202020202020202020202020202020202020202020202020202020202021a4412405bf5fc6cf0a66bff7e547635e9419f05acc84f43804d6aad2ccbb18f3530758a79cc2945f1755357ea3be6cd89ed1f69ed6d9c7c345c8d036034f8999fbd527b1802",
       "decoded": {
         "encodedRequest": "52000a030a0101",
         "sessionId": "0a0101",
-        "proof": "0880f0cc86a637122002020202020202020202020202020202020202020202020202020202020202021a4412405bf5fc6cf0a66bff7e547635e9419f05acc84f43804d6aad2ccbb18f3530758a8633d6b90e8aaca915c419327612e095cf795e3172bb11819384d2295ca5d2d61802"
+        "proof": "0880f0cc86a637122002020202020202020202020202020202020202020202020202020202020202021a4412405bf5fc6cf0a66bff7e547635e9419f05acc84f43804d6aad2ccbb18f3530758a79cc2945f1755357ea3be6cd89ed1f69ed6d9c7c345c8d036034f8999fbd527b1802"
       },
       "outcome": "accepted"
     },
@@ -8786,11 +9247,11 @@
       "variant": "tampered",
       "now": 1900000000000,
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
-      "wire": "52005a0052000a030a0101a2016f0880f0cc86a637122002020202020202020202020202020202020202020202020202020202020202021a4412405bf5fc6cf0a66bff7e547635e9419f05acc84f43804d6aad2ccbb18f3530758a8633d6b90e8aaca915c419327612e095cf795e3172bb11819384d2295ca5d2d61802f80101",
+      "wire": "52005a0052000a030a0101a2016f0880f0cc86a637122002020202020202020202020202020202020202020202020202020202020202021a4412405bf5fc6cf0a66bff7e547635e9419f05acc84f43804d6aad2ccbb18f3530758a79cc2945f1755357ea3be6cd89ed1f69ed6d9c7c345c8d036034f8999fbd527b1802f80101",
       "decoded": {
         "encodedRequest": "52000a030a0101f80101",
         "sessionId": "0a0101",
-        "proof": "0880f0cc86a637122002020202020202020202020202020202020202020202020202020202020202021a4412405bf5fc6cf0a66bff7e547635e9419f05acc84f43804d6aad2ccbb18f3530758a8633d6b90e8aaca915c419327612e095cf795e3172bb11819384d2295ca5d2d61802"
+        "proof": "0880f0cc86a637122002020202020202020202020202020202020202020202020202020202020202021a4412405bf5fc6cf0a66bff7e547635e9419f05acc84f43804d6aad2ccbb18f3530758a79cc2945f1755357ea3be6cd89ed1f69ed6d9c7c345c8d036034f8999fbd527b1802"
       },
       "outcome": "rejected"
     },
@@ -8825,11 +9286,11 @@
       "variant": "signed",
       "now": 1900000000000,
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
-      "wire": "0a030a0101f80181001a0201ffa2016f0880f0cc86a637122004040404040404040404040404040404040404040404040404040404040404041a441240b9ae31229bc3d83a64c59cd277cd3d67623f3c3ab075630549192d21a63682fb8446313d83bd3a33cb85225464ec58e4b6d79c44c77dd2acf0a8d6cd21e6ffa71802",
+      "wire": "0a030a0101f80181001a0201ffa2016f0880f0cc86a637122004040404040404040404040404040404040404040404040404040404040404041a441240b9ae31229bc3d83a64c59cd277cd3d67623f3c3ab075630549192d21a63682fb7bb9cec17c42c5cd347addab9b13a71b060f5e68df99cbd80310f3f5da7c25aa1802",
       "decoded": {
         "encodedRequest": "0a030a0101f801011a0201ff",
         "sessionId": "0a0101",
-        "proof": "0880f0cc86a637122004040404040404040404040404040404040404040404040404040404040404041a441240b9ae31229bc3d83a64c59cd277cd3d67623f3c3ab075630549192d21a63682fb8446313d83bd3a33cb85225464ec58e4b6d79c44c77dd2acf0a8d6cd21e6ffa71802"
+        "proof": "0880f0cc86a637122004040404040404040404040404040404040404040404040404040404040404041a441240b9ae31229bc3d83a64c59cd277cd3d67623f3c3ab075630549192d21a63682fb7bb9cec17c42c5cd347addab9b13a71b060f5e68df99cbd80310f3f5da7c25aa1802"
       },
       "outcome": "accepted"
     },
@@ -8838,11 +9299,11 @@
       "variant": "tampered",
       "now": 1900000000000,
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
-      "wire": "0a030a0101f80181001a0201ffa2016f0880f0cc86a637122004040404040404040404040404040404040404040404040404040404040404041a441240b9ae31229bc3d83a64c59cd277cd3d67623f3c3ab075630549192d21a63682fb8446313d83bd3a33cb85225464ec58e4b6d79c44c77dd2acf0a8d6cd21e6ffa71802f80101",
+      "wire": "0a030a0101f80181001a0201ffa2016f0880f0cc86a637122004040404040404040404040404040404040404040404040404040404040404041a441240b9ae31229bc3d83a64c59cd277cd3d67623f3c3ab075630549192d21a63682fb7bb9cec17c42c5cd347addab9b13a71b060f5e68df99cbd80310f3f5da7c25aa1802f80101",
       "decoded": {
         "encodedRequest": "0a030a0101f801011a0201fff80101",
         "sessionId": "0a0101",
-        "proof": "0880f0cc86a637122004040404040404040404040404040404040404040404040404040404040404041a441240b9ae31229bc3d83a64c59cd277cd3d67623f3c3ab075630549192d21a63682fb8446313d83bd3a33cb85225464ec58e4b6d79c44c77dd2acf0a8d6cd21e6ffa71802"
+        "proof": "0880f0cc86a637122004040404040404040404040404040404040404040404040404040404040404041a441240b9ae31229bc3d83a64c59cd277cd3d67623f3c3ab075630549192d21a63682fb7bb9cec17c42c5cd347addab9b13a71b060f5e68df99cbd80310f3f5da7c25aa1802"
       },
       "outcome": "rejected"
     },
@@ -8851,11 +9312,11 @@
       "variant": "signed",
       "now": 1900000000000,
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
-      "wire": "0a050a0101100112030a0102a2016f0880f0cc86a637122005050505050505050505050505050505050505050505050505050505050505051a441240e5973d5098bf45679c0ba349ac6ee9be0f481768d241cc72c66c30fa4384537ce37efad3fcaa7625bb951fc079372110106b4cabe3fedae3860281aecb1e8c1c1802",
+      "wire": "0a050a0101100112030a0102a2016f0880f0cc86a637122005050505050505050505050505050505050505050505050505050505050505051a441240e5973d5098bf45679c0ba349ac6ee9be0f481768d241cc72c66c30fa4384537c1c81052b035589db446ae03f86c8deefac7bae01c318c3a16db74914314499351802",
       "decoded": {
         "encodedRequest": "0a050a0101100112030a0102",
         "sessionId": "0a01011001",
-        "proof": "0880f0cc86a637122005050505050505050505050505050505050505050505050505050505050505051a441240e5973d5098bf45679c0ba349ac6ee9be0f481768d241cc72c66c30fa4384537ce37efad3fcaa7625bb951fc079372110106b4cabe3fedae3860281aecb1e8c1c1802"
+        "proof": "0880f0cc86a637122005050505050505050505050505050505050505050505050505050505050505051a441240e5973d5098bf45679c0ba349ac6ee9be0f481768d241cc72c66c30fa4384537c1c81052b035589db446ae03f86c8deefac7bae01c318c3a16db74914314499351802"
       },
       "outcome": "accepted"
     },
@@ -8864,11 +9325,11 @@
       "variant": "tampered",
       "now": 1900000000000,
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
-      "wire": "0a050a0101100112030a0102a2016f0880f0cc86a637122005050505050505050505050505050505050505050505050505050505050505051a441240e5973d5098bf45679c0ba349ac6ee9be0f481768d241cc72c66c30fa4384537ce37efad3fcaa7625bb951fc079372110106b4cabe3fedae3860281aecb1e8c1c1802f80101",
+      "wire": "0a050a0101100112030a0102a2016f0880f0cc86a637122005050505050505050505050505050505050505050505050505050505050505051a441240e5973d5098bf45679c0ba349ac6ee9be0f481768d241cc72c66c30fa4384537c1c81052b035589db446ae03f86c8deefac7bae01c318c3a16db74914314499351802f80101",
       "decoded": {
         "encodedRequest": "0a050a0101100112030a0102f80101",
         "sessionId": "0a01011001",
-        "proof": "0880f0cc86a637122005050505050505050505050505050505050505050505050505050505050505051a441240e5973d5098bf45679c0ba349ac6ee9be0f481768d241cc72c66c30fa4384537ce37efad3fcaa7625bb951fc079372110106b4cabe3fedae3860281aecb1e8c1c1802"
+        "proof": "0880f0cc86a637122005050505050505050505050505050505050505050505050505050505050505051a441240e5973d5098bf45679c0ba349ac6ee9be0f481768d241cc72c66c30fa4384537c1c81052b035589db446ae03f86c8deefac7bae01c318c3a16db74914314499351802"
       },
       "outcome": "rejected"
     },
@@ -8955,11 +9416,11 @@
       "variant": "signed",
       "now": 1900000000000,
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
-      "wire": "20091a02080512030a0101a2016f0880f0cc86a637122009090909090909090909090909090909090909090909090909090909090909091a441240e539e3e023ddb5825484d7ee8044ab41ee1c705493f30ad70d79a763e388ef35d1bb10a98cebf5b2df2b0f3db27afd12bae4b14d495b1432d810cba035e5a0b81802",
+      "wire": "20091a02080512030a0101a2016f0880f0cc86a637122009090909090909090909090909090909090909090909090909090909090909091a441240e539e3e023ddb5825484d7ee8044ab41ee1c705493f30ad70d79a763e388ef352e44ef5573140a4e20d4f0c24d8502ed020249605dbc8a521ba8ff22c67d84991802",
       "decoded": {
         "encodedRequest": "12030a01011a0208052009",
         "sessionId": "0a0101",
-        "proof": "0880f0cc86a637122009090909090909090909090909090909090909090909090909090909090909091a441240e539e3e023ddb5825484d7ee8044ab41ee1c705493f30ad70d79a763e388ef35d1bb10a98cebf5b2df2b0f3db27afd12bae4b14d495b1432d810cba035e5a0b81802"
+        "proof": "0880f0cc86a637122009090909090909090909090909090909090909090909090909090909090909091a441240e539e3e023ddb5825484d7ee8044ab41ee1c705493f30ad70d79a763e388ef352e44ef5573140a4e20d4f0c24d8502ed020249605dbc8a521ba8ff22c67d84991802"
       },
       "outcome": "accepted"
     },
@@ -8968,11 +9429,11 @@
       "variant": "tampered",
       "now": 1900000000000,
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
-      "wire": "20091a02080512030a0101a2016f0880f0cc86a637122009090909090909090909090909090909090909090909090909090909090909091a441240e539e3e023ddb5825484d7ee8044ab41ee1c705493f30ad70d79a763e388ef35d1bb10a98cebf5b2df2b0f3db27afd12bae4b14d495b1432d810cba035e5a0b81802f80101",
+      "wire": "20091a02080512030a0101a2016f0880f0cc86a637122009090909090909090909090909090909090909090909090909090909090909091a441240e539e3e023ddb5825484d7ee8044ab41ee1c705493f30ad70d79a763e388ef352e44ef5573140a4e20d4f0c24d8502ed020249605dbc8a521ba8ff22c67d84991802f80101",
       "decoded": {
         "encodedRequest": "12030a01011a0208052009f80101",
         "sessionId": "0a0101",
-        "proof": "0880f0cc86a637122009090909090909090909090909090909090909090909090909090909090909091a441240e539e3e023ddb5825484d7ee8044ab41ee1c705493f30ad70d79a763e388ef35d1bb10a98cebf5b2df2b0f3db27afd12bae4b14d495b1432d810cba035e5a0b81802"
+        "proof": "0880f0cc86a637122009090909090909090909090909090909090909090909090909090909090909091a441240e539e3e023ddb5825484d7ee8044ab41ee1c705493f30ad70d79a763e388ef352e44ef5573140a4e20d4f0c24d8502ed020249605dbc8a521ba8ff22c67d84991802"
       },
       "outcome": "rejected"
     },
@@ -9007,11 +9468,11 @@
       "variant": "signed",
       "now": 1900000000000,
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
-      "wire": "0a030a0101120712030a01780a001801a2016f0880f0cc86a63712200b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b1a44124072b0aa1e198710751c9ac61772d67e453de347ed57e7a4ed3ee82349871c9025e3c8eda5bd435adef33bb48b0f03158114bb9b5c7a8b46dc1f4fc90c3096ccaf1802",
+      "wire": "0a030a0101120712030a01780a001801a2016f0880f0cc86a63712200b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b1a44124072b0aa1e198710751c9ac61772d67e453de347ed57e7a4ed3ee82349871c90251c37125942bca5220cc44b74f0fcea7ea82b5f512c8c57a8d46a01b6cbcc58a21802",
       "decoded": {
         "encodedRequest": "18010a030a010112020a00",
         "sessionId": "0a0101",
-        "proof": "0880f0cc86a63712200b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b1a44124072b0aa1e198710751c9ac61772d67e453de347ed57e7a4ed3ee82349871c9025e3c8eda5bd435adef33bb48b0f03158114bb9b5c7a8b46dc1f4fc90c3096ccaf1802"
+        "proof": "0880f0cc86a63712200b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b1a44124072b0aa1e198710751c9ac61772d67e453de347ed57e7a4ed3ee82349871c90251c37125942bca5220cc44b74f0fcea7ea82b5f512c8c57a8d46a01b6cbcc58a21802"
       },
       "outcome": "accepted"
     },
@@ -9020,11 +9481,11 @@
       "variant": "tampered",
       "now": 1900000000000,
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
-      "wire": "0a030a0101120712030a01780a001801a2016f0880f0cc86a63712200b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b1a44124072b0aa1e198710751c9ac61772d67e453de347ed57e7a4ed3ee82349871c9025e3c8eda5bd435adef33bb48b0f03158114bb9b5c7a8b46dc1f4fc90c3096ccaf1802f80101",
+      "wire": "0a030a0101120712030a01780a001801a2016f0880f0cc86a63712200b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b1a44124072b0aa1e198710751c9ac61772d67e453de347ed57e7a4ed3ee82349871c90251c37125942bca5220cc44b74f0fcea7ea82b5f512c8c57a8d46a01b6cbcc58a21802f80101",
       "decoded": {
         "encodedRequest": "18010a030a010112020a00f80101",
         "sessionId": "0a0101",
-        "proof": "0880f0cc86a63712200b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b1a44124072b0aa1e198710751c9ac61772d67e453de347ed57e7a4ed3ee82349871c9025e3c8eda5bd435adef33bb48b0f03158114bb9b5c7a8b46dc1f4fc90c3096ccaf1802"
+        "proof": "0880f0cc86a63712200b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b1a44124072b0aa1e198710751c9ac61772d67e453de347ed57e7a4ed3ee82349871c90251c37125942bca5220cc44b74f0fcea7ea82b5f512c8c57a8d46a01b6cbcc58a21802"
       },
       "outcome": "rejected"
     },
@@ -9059,11 +9520,11 @@
       "variant": "signed",
       "now": 1900000000000,
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
-      "wire": "0a030a0101120d0a040a02aabb12030a01780a001801a2016f0880f0cc86a63712200d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d1a441240bf00c1959a5f0a770d30c58a23e8ae918be5d10b6019e4b8bc7db81986028c79b4d788fcbd2ef5b5b71a72a4bcd3c5f8a01d829b68d47ab4e0200ca28f3ee1751802",
+      "wire": "0a030a0101120d0a040a02aabb12030a01780a001801a2016f0880f0cc86a63712200d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d1a441240bf00c1959a5f0a770d30c58a23e8ae918be5d10b6019e4b8bc7db81986028c794b28770242d10a4b48e58d5b432c3a071cc978123e4323d01399be206d2443dc1802",
       "decoded": {
         "encodedRequest": "18010a030a010112020a00",
         "sessionId": "0a0101",
-        "proof": "0880f0cc86a63712200d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d1a441240bf00c1959a5f0a770d30c58a23e8ae918be5d10b6019e4b8bc7db81986028c79b4d788fcbd2ef5b5b71a72a4bcd3c5f8a01d829b68d47ab4e0200ca28f3ee1751802"
+        "proof": "0880f0cc86a63712200d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d1a441240bf00c1959a5f0a770d30c58a23e8ae918be5d10b6019e4b8bc7db81986028c794b28770242d10a4b48e58d5b432c3a071cc978123e4323d01399be206d2443dc1802"
       },
       "outcome": "accepted"
     },
@@ -9072,11 +9533,11 @@
       "variant": "tampered",
       "now": 1900000000000,
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
-      "wire": "0a030a0101120d0a040a02aabb12030a01780a001801a2016f0880f0cc86a63712200d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d1a441240bf00c1959a5f0a770d30c58a23e8ae918be5d10b6019e4b8bc7db81986028c79b4d788fcbd2ef5b5b71a72a4bcd3c5f8a01d829b68d47ab4e0200ca28f3ee1751802f80101",
+      "wire": "0a030a0101120d0a040a02aabb12030a01780a001801a2016f0880f0cc86a63712200d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d1a441240bf00c1959a5f0a770d30c58a23e8ae918be5d10b6019e4b8bc7db81986028c794b28770242d10a4b48e58d5b432c3a071cc978123e4323d01399be206d2443dc1802f80101",
       "decoded": {
         "encodedRequest": "18010a030a010112020a00f80101",
         "sessionId": "0a0101",
-        "proof": "0880f0cc86a63712200d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d1a441240bf00c1959a5f0a770d30c58a23e8ae918be5d10b6019e4b8bc7db81986028c79b4d788fcbd2ef5b5b71a72a4bcd3c5f8a01d829b68d47ab4e0200ca28f3ee1751802"
+        "proof": "0880f0cc86a63712200d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d1a441240bf00c1959a5f0a770d30c58a23e8ae918be5d10b6019e4b8bc7db81986028c794b28770242d10a4b48e58d5b432c3a071cc978123e4323d01399be206d2443dc1802"
       },
       "outcome": "rejected"
     },
@@ -9085,11 +9546,11 @@
       "variant": "signed",
       "now": 1900000000000,
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
-      "wire": "0a030a010110031801a2016f0880f0cc86a63712200e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e1a4412406b4557aee5ea23c65152ab5b94a68bfa45109b74f1c47f6f6075c5bbfc377c09f0826bbb14b9582d326a0c42b94ad7f5af710756590f3e69511aea32ff663b171802",
+      "wire": "0a030a010110031801a2016f0880f0cc86a63712200e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e1a4412406b4557aee5ea23c65152ab5b94a68bfa45109b74f1c47f6f6075c5bbfc377c090f7d9443eb46a7d3cd95f3bd46b5280a0d75f3574e08601ba29ee08ffcfcea3a1802",
       "decoded": {
         "encodedRequest": "18010a030a01011003",
         "sessionId": "0a0101",
-        "proof": "0880f0cc86a63712200e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e1a4412406b4557aee5ea23c65152ab5b94a68bfa45109b74f1c47f6f6075c5bbfc377c09f0826bbb14b9582d326a0c42b94ad7f5af710756590f3e69511aea32ff663b171802"
+        "proof": "0880f0cc86a63712200e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e1a4412406b4557aee5ea23c65152ab5b94a68bfa45109b74f1c47f6f6075c5bbfc377c090f7d9443eb46a7d3cd95f3bd46b5280a0d75f3574e08601ba29ee08ffcfcea3a1802"
       },
       "outcome": "accepted"
     },
@@ -9098,11 +9559,11 @@
       "variant": "tampered",
       "now": 1900000000000,
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
-      "wire": "0a030a010110031801a2016f0880f0cc86a63712200e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e1a4412406b4557aee5ea23c65152ab5b94a68bfa45109b74f1c47f6f6075c5bbfc377c09f0826bbb14b9582d326a0c42b94ad7f5af710756590f3e69511aea32ff663b171802f80101",
+      "wire": "0a030a010110031801a2016f0880f0cc86a63712200e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e1a4412406b4557aee5ea23c65152ab5b94a68bfa45109b74f1c47f6f6075c5bbfc377c090f7d9443eb46a7d3cd95f3bd46b5280a0d75f3574e08601ba29ee08ffcfcea3a1802f80101",
       "decoded": {
         "encodedRequest": "18010a030a01011003f80101",
         "sessionId": "0a0101",
-        "proof": "0880f0cc86a63712200e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e1a4412406b4557aee5ea23c65152ab5b94a68bfa45109b74f1c47f6f6075c5bbfc377c09f0826bbb14b9582d326a0c42b94ad7f5af710756590f3e69511aea32ff663b171802"
+        "proof": "0880f0cc86a63712200e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e1a4412406b4557aee5ea23c65152ab5b94a68bfa45109b74f1c47f6f6075c5bbfc377c090f7d9443eb46a7d3cd95f3bd46b5280a0d75f3574e08601ba29ee08ffcfcea3a1802"
       },
       "outcome": "rejected"
     },
@@ -9111,11 +9572,11 @@
       "variant": "signed",
       "now": 1900000000000,
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
-      "wire": "10ffffffffffffffffff010a030a01011802a2016f0880f0cc86a63712200f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f1a441240582a1176eb13dcf51f3c819e15330edd58d51eaee677e834b5c87401dc6dfa3def215745af3d3495b85ffd7c70597b8682821560e7441f92ab66ab12e52de9301802",
+      "wire": "10ffffffffffffffffff010a030a01011802a2016f0880f0cc86a63712200f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f1a441240582a1176eb13dcf51f3c819e15330edd58d51eaee677e834b5c87401dc6dfa3d10dea8b950c2cb6b47a002838fa684793a64e54cbfd37ef248531fb017353c211802",
       "decoded": {
         "encodedRequest": "18020a030a010110ffffffffffffffffff01",
         "sessionId": "0a0101",
-        "proof": "0880f0cc86a63712200f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f1a441240582a1176eb13dcf51f3c819e15330edd58d51eaee677e834b5c87401dc6dfa3def215745af3d3495b85ffd7c70597b8682821560e7441f92ab66ab12e52de9301802"
+        "proof": "0880f0cc86a63712200f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f1a441240582a1176eb13dcf51f3c819e15330edd58d51eaee677e834b5c87401dc6dfa3d10dea8b950c2cb6b47a002838fa684793a64e54cbfd37ef248531fb017353c211802"
       },
       "outcome": "accepted"
     },
@@ -9124,11 +9585,11 @@
       "variant": "tampered",
       "now": 1900000000000,
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
-      "wire": "10ffffffffffffffffff010a030a01011802a2016f0880f0cc86a63712200f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f1a441240582a1176eb13dcf51f3c819e15330edd58d51eaee677e834b5c87401dc6dfa3def215745af3d3495b85ffd7c70597b8682821560e7441f92ab66ab12e52de9301802f80101",
+      "wire": "10ffffffffffffffffff010a030a01011802a2016f0880f0cc86a63712200f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f1a441240582a1176eb13dcf51f3c819e15330edd58d51eaee677e834b5c87401dc6dfa3d10dea8b950c2cb6b47a002838fa684793a64e54cbfd37ef248531fb017353c211802f80101",
       "decoded": {
         "encodedRequest": "18020a030a010110ffffffffffffffffff01f80101",
         "sessionId": "0a0101",
-        "proof": "0880f0cc86a63712200f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f1a441240582a1176eb13dcf51f3c819e15330edd58d51eaee677e834b5c87401dc6dfa3def215745af3d3495b85ffd7c70597b8682821560e7441f92ab66ab12e52de9301802"
+        "proof": "0880f0cc86a63712200f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f1a441240582a1176eb13dcf51f3c819e15330edd58d51eaee677e834b5c87401dc6dfa3d10dea8b950c2cb6b47a002838fa684793a64e54cbfd37ef248531fb017353c211802"
       },
       "outcome": "rejected"
     },
@@ -9137,11 +9598,11 @@
       "variant": "signed",
       "now": 1900000000000,
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
-      "wire": "0a030a01011242124011111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111a2016f0880f0cc86a637122010101010101010101010101010101010101010101010101010101010101010101a441240dbf812428273efb1c34a017c1374b848570a2093a7f68938a7a516b98d531b64fe3a846f503ee87bd9f5c86e6a032e51a8c1ae8ae8ac1fb5c8f26bef90dd5a081802",
+      "wire": "0a030a01011242124011111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111a2016f0880f0cc86a637122010101010101010101010101010101010101010101010101010101010101010101a441240dbf812428273efb1c34a017c1374b848570a2093a7f68938a7a516b98d531b6401c57b8fafc11785260a379195fcd1ae14254c22be6b7ecf2ac75ed36b85cb491802",
       "decoded": {
         "encodedRequest": "0a030a01011242124011111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
         "sessionId": "0a0101",
-        "proof": "0880f0cc86a637122010101010101010101010101010101010101010101010101010101010101010101a441240dbf812428273efb1c34a017c1374b848570a2093a7f68938a7a516b98d531b64fe3a846f503ee87bd9f5c86e6a032e51a8c1ae8ae8ac1fb5c8f26bef90dd5a081802"
+        "proof": "0880f0cc86a637122010101010101010101010101010101010101010101010101010101010101010101a441240dbf812428273efb1c34a017c1374b848570a2093a7f68938a7a516b98d531b6401c57b8fafc11785260a379195fcd1ae14254c22be6b7ecf2ac75ed36b85cb491802"
       },
       "outcome": "accepted"
     },
@@ -9150,11 +9611,11 @@
       "variant": "tampered",
       "now": 1900000000000,
       "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
-      "wire": "0a030a01011242124011111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111a2016f0880f0cc86a637122010101010101010101010101010101010101010101010101010101010101010101a441240dbf812428273efb1c34a017c1374b848570a2093a7f68938a7a516b98d531b64fe3a846f503ee87bd9f5c86e6a032e51a8c1ae8ae8ac1fb5c8f26bef90dd5a081802f80101",
+      "wire": "0a030a01011242124011111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111a2016f0880f0cc86a637122010101010101010101010101010101010101010101010101010101010101010101a441240dbf812428273efb1c34a017c1374b848570a2093a7f68938a7a516b98d531b6401c57b8fafc11785260a379195fcd1ae14254c22be6b7ecf2ac75ed36b85cb491802f80101",
       "decoded": {
         "encodedRequest": "0a030a01011242124011111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111f80101",
         "sessionId": "0a0101",
-        "proof": "0880f0cc86a637122010101010101010101010101010101010101010101010101010101010101010101a441240dbf812428273efb1c34a017c1374b848570a2093a7f68938a7a516b98d531b64fe3a846f503ee87bd9f5c86e6a032e51a8c1ae8ae8ac1fb5c8f26bef90dd5a081802"
+        "proof": "0880f0cc86a637122010101010101010101010101010101010101010101010101010101010101010101a441240dbf812428273efb1c34a017c1374b848570a2093a7f68938a7a516b98d531b6401c57b8fafc11785260a379195fcd1ae14254c22be6b7ecf2ac75ed36b85cb491802"
       },
       "outcome": "rejected"
     },
@@ -9163,5 +9624,52 @@
       "wire": "0a030a01",
       "decoded": null
     }
-  ]
+  ],
+  "watchChallenge": {
+    "domain": "lockers/watch-challenge/v1",
+    "version": 1,
+    "layout": "bytes(domain) || bytes(session_id) || bytes(next_sequence_key); bytes(x) = u64_be(len(x)) || x",
+    "sessionId": "0102030405060708090a0b0c0d0e0f10",
+    "material": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+    "publicKey": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+    "preimage": "000000000000001a6c6f636b6572732f77617463682d6368616c6c656e67652f763100000000000000100102030405060708090a0b0c0d0e0f100000000000000020404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+    "cases": [
+      {
+        "name": "prefixed",
+        "signature": "0c59a7fb25efdcc19d895ad374a668d5ebf8c6806897357cd618b05628c6631502bd0fb72696bd787f7b33143d585e5dacfeff4ee2fb76945cfdbd904a84f2e1",
+        "rawOk": false,
+        "v1Ok": true
+      },
+      {
+        "name": "raw",
+        "signature": "a37d6f9b3b9f68ee09731fa4a9422b40040a695cbba75eb0a6adabebd06b0db705619fb433d8af143555cb890e7f760e04f58fa43121662761bd0c860a5d4c48",
+        "rawOk": true,
+        "v1Ok": false
+      },
+      {
+        "name": "prefixed for another session",
+        "signature": "edad835256dd28cc6495a7e125cddb0a65c0b38d6cd53f27d9587461579da75b0ad1b10bfd6003fdc892d2fb7e7dd5767e47ce0cf16556249b994d27a178668a",
+        "rawOk": false,
+        "v1Ok": false
+      },
+      {
+        "name": "prefixed high-S",
+        "signature": "0c59a7fb25efdcc19d895ad374a668d5ebf8c6806897357cd618b05628c66315fd42f047d96942888084ccebc2a7a1a20fe7fb5ec41c27f096bc0d32b1de3270",
+        "rawOk": false,
+        "v1Ok": false
+      },
+      {
+        "name": "raw high-S",
+        "signature": "a37d6f9b3b9f68ee09731fa4a9422b40040a695cbba75eb0a6adabebd06b0db7fa9e604acc2750eccaaa3476f18089f1b7f16b0975f6385d91fcbe3cf205d909",
+        "rawOk": true,
+        "v1Ok": false
+      },
+      {
+        "name": "prefixed by another key",
+        "signature": "353faab6ae261238e9c7cf5efb1795df19e13d4afa9bbfef1567472b9a061ef263e5b77710cf11290a55662fee34337973adb96bfd827ac7d6f386d341c6987f",
+        "rawOk": false,
+        "v1Ok": false
+      }
+    ]
+  }
 }

@@ -15,6 +15,7 @@ import com.latenighthack.lockers.common.SessionSigning
 import com.latenighthack.lockers.common.LockerSigning
 import com.latenighthack.lockers.common.v1.*
 import com.latenighthack.lockers.connector.internal.ArchivedRatchet
+import com.latenighthack.lockers.connector.internal.signLowS
 import com.latenighthack.lockers.connector.internal.PendingRatchet
 import com.latenighthack.lockers.connector.internal.RatchetExpectation
 import com.latenighthack.lockers.connector.internal.LockerStore
@@ -1833,8 +1834,8 @@ class LockerClient(
     private suspend fun signatureOf(keyPair: Secp256r1KeyPair, message: ByteArray, version: Int = 1): Signature =
         Signature(
             publicKey = Secp256R1Key.PublicKey(rawValue = keyPair.publicKey.encode()),
-            // ktcrypto's sign() returns the raw r‖s the server expects on every platform.
-            signature = keyPair.privateKey.sign(message),
+            // ktcrypto's sign() returns raw r‖s on every platform; low-S is required by the Go server.
+            signature = keyPair.privateKey.signLowS(message),
             signingVersion = version,
         )
 }

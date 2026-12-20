@@ -284,7 +284,7 @@ func (s *Service) handleOpen(ctx context.Context, out *sessionv1.WatchSessionRes
 		s.countOpen("opens", out.Result)
 		return nil
 	}
-	if !signing.VerifySequenceSignature(session.AuthorizedPublicKey, session.NextKeyMaterial, sig) {
+	if !signing.VerifySequenceSignature(session.AuthorizedPublicKey, session.ID, session.NextKeyMaterial, sig) {
 		// Recovery contract: hand back the material the client must sign; it
 		// is useless without the session's private key.
 		out.Result = openInvalidSequence

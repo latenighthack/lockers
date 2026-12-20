@@ -301,7 +301,7 @@ func (c *clHarness) reopen(s *clSession) {
 	testkit.Eventually(c.t, "reopen", func() bool {
 		n := c.sessionOwner(s.id)
 		open := &sessionv1.WatchSessionRequest{Request: &sessionv1.WatchSessionRequest_Open_{Open: &sessionv1.WatchSessionRequest_Open{
-			SessionId: s.sid(), SequenceKeySignature: &commonv1.Signature{Signature: s.key.Sign(s.next)}}}}
+			SessionId: s.sid(), SequenceKeySignature: &commonv1.Signature{Signature: s.key.SignChallenge(s.id, s.next)}}}}
 		return c.watch(s, n, open) == sessionv1.WatchSessionResponse_Open_OK
 	})
 }

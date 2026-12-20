@@ -1,5 +1,6 @@
 package com.latenighthack.lockers.connector.test
 
+import com.latenighthack.lockers.common.P256Signatures
 import com.latenighthack.ktbuf.net.*
 import com.latenighthack.ktcrypto.*
 import com.latenighthack.ktstore.*
@@ -44,7 +45,8 @@ class ReviewSubscriptionConfirmationCasTests {
         suspend fun proof(operation: String, sid: SessionId, unsigned: ByteArray): SessionProof {
             val issued = Clock.System.now().toEpochMilliseconds(); val nonce = kotlin.random.Random.nextBytes(32)
             return SessionProof(issued, nonce, Signature(publicKey = Secp256R1Key.PublicKey(key.publicKey.encode()), signingVersion = 2,
-                signature = key.privateKey.sign(SessionSigning.context(operation, sid, SHA256.digest(unsigned), issued, nonce))))
+                signature = P256Signatures.lowS(key.privateKey.sign(
+                    SessionSigning.context(operation, sid, SHA256.digest(unsigned), issued, nonce)))))
         }
         var a: SubscriptionController? = null; var b: SubscriptionController? = null
         try {

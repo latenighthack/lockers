@@ -502,6 +502,7 @@ func (k sessionKey) prove(t *testing.T, op string, req proto.Message, setProof f
 	sig := make([]byte, 64)
 	r.FillBytes(sig[:32])
 	s.FillBytes(sig[32:])
+	sig = signing.NormalizeLowS(sig)
 	setProof(&commonv1.SessionProof{IssuedAtMs: issued, Nonce: nonce, Signature: &commonv1.Signature{Signature: sig, SigningVersion: 2}})
 }
 

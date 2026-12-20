@@ -137,7 +137,7 @@ func (s *WireSession) Create(ctx context.Context, base string) (*Watch, error) {
 // Open reopens the existing session (signing the current sequence key).
 func (s *WireSession) Open(ctx context.Context, base string) (*Watch, error) {
 	return s.watch(ctx, base, &sessionv1.WatchSessionRequest{Request: &sessionv1.WatchSessionRequest_Open_{Open: &sessionv1.WatchSessionRequest_Open{
-		SessionId: s.SessionID(), SequenceKeySignature: &commonv1.Signature{Signature: s.Key.Sign(s.NextSeq)}}}})
+		SessionId: s.SessionID(), SequenceKeySignature: &commonv1.Signature{Signature: s.Key.SignChallenge(s.ID, s.NextSeq)}}}})
 }
 
 func (s *WireSession) watch(ctx context.Context, base string, first *sessionv1.WatchSessionRequest) (*Watch, error) {

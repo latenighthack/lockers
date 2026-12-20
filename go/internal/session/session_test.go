@@ -192,7 +192,7 @@ func TestOpenRotatesSequenceKey(t *testing.T) {
 	s.Disconnect()
 	waitDone(t, done)
 
-	s2, done2 := f.watch(t, openReq(sid(1), key.Sign(created.NextSequenceKey)))
+	s2, done2 := f.watch(t, openReq(sid(1), key.SignChallenge([]byte{1}, created.NextSequenceKey)))
 	o := openOf(t, s2.Next(t))
 	if o.Result != sessionv1.WatchSessionResponse_Open_OK || bytes.Equal(o.NextSequenceKey, created.NextSequenceKey) {
 		t.Fatalf("open: %v", o)
@@ -201,7 +201,7 @@ func TestOpenRotatesSequenceKey(t *testing.T) {
 	waitDone(t, done2)
 
 	// Replaying the old signature fails and returns the current challenge.
-	s3, done3 := f.watch(t, openReq(sid(1), key.Sign(created.NextSequenceKey)))
+	s3, done3 := f.watch(t, openReq(sid(1), key.SignChallenge([]byte{1}, created.NextSequenceKey)))
 	o3 := openOf(t, s3.Next(t))
 	if o3.Result != sessionv1.WatchSessionResponse_Open_INVALID_SEQUENCE || !bytes.Equal(o3.NextSequenceKey, o.NextSequenceKey) {
 		t.Fatalf("stale open: %v", o3)
@@ -210,14 +210,48 @@ func TestOpenRotatesSequenceKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Desynced client recovers by signing the returned challenge.
-	s4, _ := f.watch(t, openReq(sid(1), key.Sign(o3.NextSequenceKey)))
+	s4, _ := f.watch(t, openReq(sid(1), key.SignChallenge([]byte{1}, o3.NextSequenceKey)))
 	if r := openOf(t, s4.Next(t)).Result; r != sessionv1.WatchSessionResponse_Open_OK {
 		t.Fatalf("recovered open: %v", r)
 	}
 	// A wrong key never opens.
-	s5, _ := f.watch(t, openReq(sid(1), testkit.NewKey(t).Sign(o3.NextSequenceKey)))
+	s5, _ := f.watch(t, openReq(sid(1), testkit.NewKey(t).SignChallenge([]byte{1}, o3.NextSequenceKey)))
 	if r := openOf(t, s5.Next(t)).Result; r != sessionv1.WatchSessionResponse_Open_INVALID_SEQUENCE {
 		t.Fatalf("wrong key: %v", r)
+	}
+}
+
+// The Open challenge is signed under watch_challenge_version 1: a signature
+// over the raw material (Kotlin server / pre-negotiation connectors), one bound
+// to another session id, or the high-S twin of a valid one is rejected with the
+// current challenge and leaves it unrotated; the prefixed low-S one opens.
+func TestOpenRequiresPrefixedLowSChallenge(t *testing.T) {
+	f := newFixture(t)
+	key := testkit.NewKey(t)
+	s, done, created := f.create(t, sid(3), key)
+	s.Disconnect()
+	waitDone(t, done)
+	material := created.NextSequenceKey
+	for name, sig := range map[string][]byte{
+		"raw":           key.Sign(material),
+		"other session": key.SignChallenge([]byte{4}, material),
+		"high-S":        key.SignHighS(signing.WatchChallengeContext([]byte{3}, material)),
+	} {
+		rs, rdone := f.watch(t, openReq(sid(3), sig))
+		o := openOf(t, rs.Next(t))
+		if o.Result != sessionv1.WatchSessionResponse_Open_INVALID_SEQUENCE || !bytes.Equal(o.NextSequenceKey, material) {
+			t.Fatalf("%s: %v", name, o)
+		}
+		if err := waitDone(t, rdone); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.session(t, []byte{3}).NextKeyMaterial; !bytes.Equal(got, material) {
+			t.Fatalf("%s: a rejected open must not rotate the challenge", name)
+		}
+	}
+	ok, _ := f.watch(t, openReq(sid(3), key.SignChallenge([]byte{3}, material)))
+	if r := openOf(t, ok.Next(t)).Result; r != sessionv1.WatchSessionResponse_Open_OK {
+		t.Fatalf("prefixed open: %v", r)
 	}
 }
 
@@ -309,7 +343,7 @@ func TestNonOwnerRejectsBeforeRotation(t *testing.T) {
 	f := newFixture(t, func(_ *store.Config, c *session.Config) { c.Ownership = remoteOwner{} })
 	key := testkit.NewKey(t)
 	f.seedSession(t, []byte{1}, bytes.Repeat([]byte{9}, 32), key.Public())
-	s, _ := f.watch(t, openReq(sid(1), key.Sign(bytes.Repeat([]byte{9}, 32))))
+	s, _ := f.watch(t, openReq(sid(1), key.SignChallenge([]byte{1}, bytes.Repeat([]byte{9}, 32))))
 	o := openOf(t, s.Next(t))
 	if o.Result != sessionv1.WatchSessionResponse_Open_EPOCH_STALE || o.Redirect.GetOwnerAddress() != "10.0.0.2:8080" || o.Redirect.GetEpoch() != 7 {
 		t.Fatalf("got %v", o)
@@ -336,7 +370,7 @@ func TestReplayPagingAndOrder(t *testing.T) {
 	}
 	f.post(t, event(room, []byte{9, 0}, 900, nil), sid(2, 0))
 
-	s2, _ := f.watch(t, openReq(sid(1, 0xff), key.Sign(o.NextSequenceKey)))
+	s2, _ := f.watch(t, openReq(sid(1, 0xff), key.SignChallenge([]byte{1, 0xff}, o.NextSequenceKey)))
 	first := openOf(t, s2.Next(t))
 	got := []int64{}
 	for _, e := range first.QueuedEvents {
@@ -383,7 +417,7 @@ func TestReplaySplitsByEnvelopeBytes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s2, _ := f.watch(t, openReq(sid(7), key.Sign(o.NextSequenceKey)))
+	s2, _ := f.watch(t, openReq(sid(7), key.SignChallenge([]byte{7}, o.NextSequenceKey)))
 	first := openOf(t, s2.Next(t))
 	frames := [][]*commonv1.Event{first.QueuedEvents}
 	count := len(first.QueuedEvents)
@@ -430,7 +464,7 @@ func TestDisconnectResumeReplaysUnacked(t *testing.T) {
 	s.Disconnect()
 	waitDone(t, done)
 
-	s2, _ := f.watch(t, openReq(sid(4), key.Sign(o.NextSequenceKey)))
+	s2, _ := f.watch(t, openReq(sid(4), key.SignChallenge([]byte{4}, o.NextSequenceKey)))
 	o2 := openOf(t, s2.Next(t))
 	if len(o2.QueuedEvents) != 1 || !proto.Equal(o2.QueuedEvents[0], b) {
 		t.Fatalf("replayed: %v", o2.QueuedEvents)
@@ -507,7 +541,7 @@ func TestNewerStreamSupersedesOlder(t *testing.T) {
 	f := newFixture(t)
 	key := testkit.NewKey(t)
 	_, done, o := f.create(t, sid(5), key)
-	s2, _ := f.watch(t, openReq(sid(5), key.Sign(o.NextSequenceKey)))
+	s2, _ := f.watch(t, openReq(sid(5), key.SignChallenge([]byte{5}, o.NextSequenceKey)))
 	if openOf(t, s2.Next(t)).Result != sessionv1.WatchSessionResponse_Open_OK {
 		t.Fatal("open")
 	}
@@ -721,7 +755,7 @@ func TestBroadcastInboxRowsReachLiveAndReplay(t *testing.T) {
 	if n := len(f.inbox(t, []byte{1})); n != 0 {
 		t.Fatalf("acked broadcast still pending: %d", n)
 	}
-	s2, _ := f.watch(t, openReq(sid(2), offKey.Sign(offOpen.NextSequenceKey)))
+	s2, _ := f.watch(t, openReq(sid(2), offKey.SignChallenge([]byte{2}, offOpen.NextSequenceKey)))
 	if q := openOf(t, s2.Next(t)).QueuedEvents; len(q) != 1 || !proto.Equal(q[0].Notification, note) {
 		t.Fatalf("replayed broadcast: %v", q)
 	}

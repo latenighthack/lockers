@@ -253,6 +253,11 @@ message CapabilitiesResponse {
   bool write_outcomes = 14;
   bool delete_receipts = 15;
   bool subscription_revisions = 16;
+  // WatchSession Open challenge signing. 0 (absent): the session key signs the raw
+  // next_sequence_key bytes. 1: it signs
+  // bytes("lockers/watch-challenge/v1") || bytes(session_id) || bytes(next_sequence_key),
+  // bytes(x) = u64_be(len(x)) || x, and raw-signed challenges are rejected.
+  int32 watch_challenge_version = 17;
 }
 message SubscribeAndSnapshotRequest {
   common.v1.SessionProof proof = 20;

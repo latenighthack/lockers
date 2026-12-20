@@ -41,18 +41,52 @@ func DecodePublicKey(encoded []byte) (*ecdsa.PublicKey, bool) {
 	return key, true
 }
 
-// VerifyP256 mirrors ktcrypto (0.0.10 and later) Secp256r1PublicKey.verify: ECDSA over
-// P-256 with SHA-256 of message, where signature is exactly 64 bytes of raw r‖s, each an
-// unsigned big-endian half. Any other length fails, high-S values are accepted, and r or
-// s outside [1, n-1] fail. DER-encoded signatures are not understood. Any public-key
-// decoding failure is a verification failure. (ktcrypto 0.0.9 split any length at len/2;
-// the 64-byte shape checks at every RPC call site made that unreachable.)
+// p256HalfOrder is n/2 (floor) for the P-256 group order n. A signature is low-S
+// when 1 <= s <= p256HalfOrder.
+var p256HalfOrder = new(big.Int).Rsh(elliptic.P256().Params().N, 1)
+
+// IsLowS reports whether a 64-byte raw r‖s signature has s <= n/2. Other lengths
+// are not low-S.
+func IsLowS(signature []byte) bool {
+	if len(signature) != SignatureLength {
+		return false
+	}
+	return new(big.Int).SetBytes(signature[SignatureLength/2:]).Cmp(p256HalfOrder) <= 0
+}
+
+// NormalizeLowS returns a copy of a 64-byte raw r‖s signature with s replaced by
+// n−s when s > n/2. Both forms verify for the same key and message, so this never
+// changes what was signed. Other lengths, and s outside [1, n-1], are returned as a
+// copy unchanged.
+func NormalizeLowS(signature []byte) []byte {
+	out := append([]byte(nil), signature...)
+	if len(out) != SignatureLength || IsLowS(out) {
+		return out
+	}
+	n := elliptic.P256().Params().N
+	s := new(big.Int).SetBytes(out[SignatureLength/2:])
+	if s.Cmp(n) >= 0 {
+		return out
+	}
+	s.Sub(n, s).FillBytes(out[SignatureLength/2:])
+	return out
+}
+
+// VerifyP256 is ECDSA over P-256 with SHA-256 of message, where signature is exactly
+// 64 bytes of raw r‖s, each an unsigned big-endian half. Any other length fails, r or
+// s outside [1, n-1] fail, and DER-encoded signatures are not understood. Any
+// public-key decoding failure is a verification failure.
+//
+// Unlike ktcrypto (and so the Kotlin server), high-S signatures (s > n/2) are
+// rejected: the Go server accepts exactly one encoding of each signature. The
+// connector normalises every signature it produces to low-S (P256Signatures in the
+// api module), which the Kotlin server also accepts. See NOTES.md, "Signing fixes".
 //
 // The RPC layer additionally requires len(signature) == 64 (SignatureShape /
 // ValidSignature) before any of the call sites reach this function.
 func VerifyP256(publicKey, message, signature []byte) bool {
 	key, ok := DecodePublicKey(publicKey)
-	if !ok || len(signature) != SignatureLength {
+	if !ok || len(signature) != SignatureLength || !IsLowS(signature) {
 		return false
 	}
 	k := SignatureLength / 2

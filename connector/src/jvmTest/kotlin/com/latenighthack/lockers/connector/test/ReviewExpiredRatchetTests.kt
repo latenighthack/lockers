@@ -1,5 +1,6 @@
 package com.latenighthack.lockers.connector.test
 
+import com.latenighthack.lockers.common.P256Signatures
 import com.latenighthack.ktbuf.net.*
 import com.latenighthack.ktbuf.proto.Codes
 import com.latenighthack.ktcrypto.*
@@ -267,8 +268,9 @@ class ReviewExpiredRatchetTests {
                 grant = LockGrant(scope = scope, publicKey = pub, authorityVersion = discovered.parentState!!.lockVersion,
                     scopeVersion = discovered.scopeState!!.lockVersion, parentSignature = Signature(
                         publicKey = Secp256R1Key.PublicKey(old.publicKey.encode()), signingVersion = 2,
-                        signature = old.privateKey.sign(LockerSigning.grantContextV2(room, scope, pub.rawValue,
-                            discovered.parentState!!.lockVersion, discovered.scopeState!!.lockVersion)))))
+                        signature = P256Signatures.lowS(old.privateKey.sign(
+                            LockerSigning.grantContextV2(room, scope, pub.rawValue,
+                            discovered.parentState!!.lockVersion, discovered.scopeState!!.lockVersion))))))
             assertTrue(ShardedRoomServiceRpc(server.ownedRpcClient).lockLocker(grant).result.isOk())
             val recovered = reviewClient(server.ownedRpcClient, source, database).also { replacement = it }
             recovered.start()
@@ -322,15 +324,18 @@ class ReviewExpiredRatchetTests {
             val pub = intent.ratchet!!.newPublicKey!! // No proposed private key is available to this old-key holder.
             val hash = SHA256.digest(byteArrayOf(9))
             val writeSignature = Signature(publicKey = Secp256R1Key.PublicKey(old.publicKey.encode()), signingVersion = 2,
-                signature = old.privateKey.sign(LockerSigning.writeContextV2(room, id, 1, 1, hash, null)))
+                signature = P256Signatures.lowS(old.privateKey.sign(
+                    LockerSigning.writeContextV2(room, id, 1, 1, hash, null))))
             val unrelated = PostLockerChangeRequest(roomId = room, lockerId = id, parentVersion = 1,
                 writeRequestId = ByteArray(32) { 99 }, writeSignature = writeSignature, locker = Locker { sealed { payload {
                     checksum = hash; enclosure { signature = writeSignature; innerPayload = byteArrayOf(9) }
                 } } }, ratchet = PostLockerChangeRequest.Ratchet(newPublicKey = pub, signature = Signature(
                     publicKey = Secp256R1Key.PublicKey(old.publicKey.encode()), signingVersion = 2,
-                    signature = old.privateKey.sign(LockerSigning.ratchetContextV2(room, id, 1, 1, pub.rawValue, emptyList())))))
+                    signature = P256Signatures.lowS(old.privateKey.sign(
+                        LockerSigning.ratchetContextV2(room, id, 1, 1, pub.rawValue, emptyList()))))))
             val otherReceipt = ShardedRoomServiceRpc(server.ownedRpcClient).postLockerChange(unrelated)
-            assertTrue(otherReceipt.result.isOk()); assertEquals(2L, otherReceipt.version); assertEquals(2L, otherReceipt.lockState!!.lockVersion)
+            assertTrue(otherReceipt.result.isOk(), "unrelated write: ${otherReceipt.result}")
+            assertEquals(2L, otherReceipt.version); assertEquals(2L, otherReceipt.lockState!!.lockVersion)
             val originalPosts = java.util.concurrent.atomic.AtomicInteger()
             val recoveringRpc = object : RpcClient by server.ownedRpcClient {
                 override suspend fun unaryCall(method: RpcMethodSpecifier, headers: Map<String, String>, request: ByteArray): RpcResponse {
