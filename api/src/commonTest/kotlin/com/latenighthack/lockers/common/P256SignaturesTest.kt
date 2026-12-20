@@ -10,7 +10,8 @@ import kotlin.test.assertTrue
 
 class P256SignaturesTest {
     private fun hex(value: ByteArray) = value.joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
-    private fun unhex(value: String) = ByteArray(value.length / 2) { value.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+    private fun unhex(value: String) =
+        ByteArray(value.length / 2) { value.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
 
     private val r = "11".repeat(32)
     private val order = "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551"
@@ -53,8 +54,9 @@ class P256SignaturesTest {
                 "000000000000000201020000000000000003090909",
             hex(WatchChallengeSigning.contextV1(SessionId(byteArrayOf(1, 2)), byteArrayOf(9, 9, 9))))
         val material = byteArrayOf(9, 9, 9)
-        assertSame(material, WatchChallengeSigning.challenge(WatchChallengeSigning.RAW, SessionId(byteArrayOf(1, 2)), material))
+        val session = SessionId(byteArrayOf(1, 2))
+        assertSame(material, WatchChallengeSigning.challenge(WatchChallengeSigning.RAW, session, material))
         assertContentEquals(WatchChallengeSigning.contextV1(byteArrayOf(1, 2), material),
-            WatchChallengeSigning.challenge(WatchChallengeSigning.V1, SessionId(byteArrayOf(1, 2)), material))
+            WatchChallengeSigning.challenge(WatchChallengeSigning.V1, session, material))
     }
 }

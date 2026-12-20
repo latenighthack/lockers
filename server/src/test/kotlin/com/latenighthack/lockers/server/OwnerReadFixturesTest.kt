@@ -74,7 +74,7 @@ class OwnerReadFixturesTest {
             linkedMapOf("name" to "key b", "public_key" to hex(publicB), "preimage" to hex(signed),
                 "signature" to hex(sign(privateB, signed)), "valid" to true),
             linkedMapOf("name" to "owner key, high-S", "public_key" to hex(publicA), "preimage" to hex(signed),
-                "signature" to hex(sigA.copyOfRange(0, 32) + fixed(ecParams.order - BigInteger(1, sigA.copyOfRange(32, 64)))), "valid" to false),
+                "signature" to hex(highS(sigA)), "valid" to false),
         )
 
         val roomId = RoomId(room); val sessionId = SessionId(session)
@@ -139,6 +139,9 @@ class OwnerReadFixturesTest {
         // Low-S, as the connector normalises every signature (the Go server rejects high-S).
         return P256Signatures.lowS(fixed(r) + fixed(s))
     }
+
+    private fun highS(raw: ByteArray): ByteArray =
+        raw.copyOfRange(0, 32) + fixed(ecParams.order - BigInteger(1, raw.copyOfRange(32, 64)))
 
     private fun fixed(value: BigInteger): ByteArray {
         val raw = value.toByteArray().dropWhile { it == 0.toByte() }.toByteArray()

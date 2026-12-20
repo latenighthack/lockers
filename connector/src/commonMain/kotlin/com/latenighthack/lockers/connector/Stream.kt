@@ -724,15 +724,29 @@ class Stream(
     /** Test seam: replaces the Capabilities lookup for the challenge version. */
     internal var watchChallengeVersionSource: (suspend () -> Int)? = null
 
-    /** The negotiated challenge version (0 = raw, 1 = domain-prefixed); cached until [forgetWatchChallengeVersion]. */
+    /**
+     * The negotiated challenge version (0 = raw, 1 = domain-prefixed); cached until
+     * [forgetWatchChallengeVersion]. A server without Capabilities (UNIMPLEMENTED / NOT_FOUND) is
+     * cached as raw. Any other lookup failure signs raw for this attempt only, uncached: the open
+     * then behaves exactly as before negotiation existed, and a Go server's INVALID_SEQUENCE
+     * makes the next attempt ask again.
+     */
     internal suspend fun watchChallengeVersion(): Int = challengeMutex.withLock {
-        challengeVersion ?: (watchChallengeVersionSource?.invoke() ?: try {
-            capabilitiesService.capabilities(CapabilitiesRequest()).watchChallengeVersion
+        challengeVersion?.let { return@withLock it }
+        val negotiated: Int? = try {
+            watchChallengeVersionSource?.invoke()
+                ?: capabilitiesService.capabilities(CapabilitiesRequest()).watchChallengeVersion
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (failure: com.latenighthack.ktbuf.net.RpcResponseException) {
             val absent = failure.code == com.latenighthack.ktbuf.proto.Codes.UNIMPLEMENTED ||
                 failure.code == com.latenighthack.ktbuf.proto.Codes.NOT_FOUND
-            if (absent) WatchChallengeSigning.RAW else throw failure
-        }).also { challengeVersion = it }
+            if (absent) WatchChallengeSigning.RAW else null
+        } catch (@Suppress("TooGenericExceptionCaught") failure: Exception) {
+            log.warn { "Challenge version lookup failed (${failure::class.simpleName}); signing raw" }
+            null
+        }
+        negotiated?.also { challengeVersion = it } ?: WatchChallengeSigning.RAW
     }
 
     private suspend fun forgetWatchChallengeVersion() = challengeMutex.withLock { challengeVersion = null }
@@ -966,7 +980,8 @@ class Stream(
         // watch_challenge_version): raw bytes for the Kotlin server, the domain-prefixed preimage
         // for the Go server. Create signs nothing.
         val nextSequenceSignature = if (isNew) null else nextSequenceBytes?.let { material ->
-            keyPair.privateKey.signLowS(WatchChallengeSigning.challenge(watchChallengeVersion(), currentSessionId, material))
+            val challenge = WatchChallengeSigning.challenge(watchChallengeVersion(), currentSessionId, material)
+            keyPair.privateKey.signLowS(challenge)
         }
 
         sessionService

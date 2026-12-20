@@ -76,6 +76,7 @@
     <ID>InstanceOfCheckForException:DeliveryWorker.kt$DeliveryWorker$e !is TimeoutCancellationException</ID>
     <ID>InstanceOfCheckForException:RoomServiceImpl.kt$RoomServiceImpl$error !is AgentOutputRejected</ID>
     <ID>InstanceOfCheckForException:SessionServiceImpl.kt$SessionServiceImpl$ex is UnsupportedOperationException</ID>
+    <ID>LargeClass:GoSigningFixturesTest.kt$GoSigningFixturesTest</ID>
     <ID>LargeClass:RoomServiceImpl.kt$RoomServiceImpl : BaseServiceImplRoomServer</ID>
     <ID>LongMethod:ClaimLoadSoakTest.kt$ClaimLoadSoakTest$@Test fun `two-node claim cluster sustains the target write load`()</ID>
     <ID>LongMethod:DeliveryWorker.kt$DeliveryWorker$private suspend fun drainMeasured(roomLimit: Int): Boolean</ID>

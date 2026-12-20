@@ -31,10 +31,13 @@ class LowSSigningTest {
     }
 
     @Test fun appSuppliedSignaturesAreNormalised() {
-        fun unhex(value: String) = ByteArray(value.length / 2) { value.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+        fun unhex(value: String) =
+            ByteArray(value.length / 2) { value.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
         val r = "22".repeat(32)
-        val high = Signature(signature = unhex(r + "7fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a9"), signingVersion = 2)
-        assertContentEquals(unhex(r + "7fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a8"), high.lowS().signature)
+        val halfOrder = "7fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a8"
+        val halfOrderPlusOne = "7fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a9"
+        val high = Signature(signature = unhex(r + halfOrderPlusOne), signingVersion = 2)
+        assertContentEquals(unhex(r + halfOrder), high.lowS().signature)
         val low = high.lowS()
         assertSame(low, low.lowS())
     }

@@ -16,12 +16,17 @@ object P256Signatures {
     const val RAW_LENGTH = 64
 
     private const val HALF = RAW_LENGTH / 2
+    private const val BYTE_MASK = 0xFF
+    private const val HEX_RADIX = 16
+    private const val HEX_DIGITS_PER_BYTE = 2
 
-    /** The P-256 group order n, big-endian. */
-    private val ORDER = intArrayOf(
-        0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
-        0xBC, 0xE6, 0xFA, 0xAD, 0xA7, 0x17, 0x9E, 0x84, 0xF3, 0xB9, 0xCA, 0xC2, 0xFC, 0x63, 0x25, 0x51,
-    )
+    /** The P-256 group order n. */
+    private const val ORDER_HEX = "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551"
+
+    /** n, big-endian, one unsigned byte per element. */
+    private val ORDER = IntArray(HALF) {
+        ORDER_HEX.substring(it * HEX_DIGITS_PER_BYTE, (it + 1) * HEX_DIGITS_PER_BYTE).toInt(HEX_RADIX)
+    }
 
     /** floor(n / 2), big-endian. */
     private val HALF_ORDER = IntArray(HALF).also { out ->
@@ -35,7 +40,7 @@ object P256Signatures {
 
     private fun compareS(signature: ByteArray, to: IntArray): Int {
         for (i in 0 until HALF) {
-            val a = signature[HALF + i].toInt() and 0xFF
+            val a = signature[HALF + i].toInt() and BYTE_MASK
             if (a != to[i]) return a.compareTo(to[i])
         }
         return 0
@@ -54,7 +59,7 @@ object P256Signatures {
         val out = signature.copyOf()
         var borrow = 0
         for (i in HALF - 1 downTo 0) {
-            var v = ORDER[i] - (signature[HALF + i].toInt() and 0xFF) - borrow
+            var v = ORDER[i] - (signature[HALF + i].toInt() and BYTE_MASK) - borrow
             borrow = if (v < 0) 1 else 0
             if (v < 0) v += 1 shl Byte.SIZE_BITS
             out[HALF + i] = v.toByte()

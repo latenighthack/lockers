@@ -24,7 +24,8 @@ object WatchChallengeSigning {
     private const val LONG_TOP_SHIFT = Long.SIZE_BITS - Byte.SIZE_BITS
 
     /** The version-1 preimage. */
-    fun contextV1(sessionId: SessionId, nextSequenceKey: ByteArray): ByteArray = contextV1(sessionId.rawValue, nextSequenceKey)
+    fun contextV1(sessionId: SessionId, nextSequenceKey: ByteArray): ByteArray =
+        contextV1(sessionId.rawValue, nextSequenceKey)
 
     fun contextV1(sessionId: ByteArray, nextSequenceKey: ByteArray): ByteArray {
         val bytes = mutableListOf<Byte>()
