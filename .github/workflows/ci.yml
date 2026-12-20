@@ -124,12 +124,14 @@ jobs:
           LOCKERS_TEST_SERVER: go
           LOCKERS_GO_STORAGE: sqlite
 
-      - name: Upload lockersd logs
+      - name: Upload lockersd logs and test reports
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: lockersd-logs
-          path: connector/build/lockersd-logs
+          path: |
+            connector/build/lockersd-logs
+            connector/build/test-results/jvmTest
 
   monitoring:
     runs-on: ubuntu-latest
