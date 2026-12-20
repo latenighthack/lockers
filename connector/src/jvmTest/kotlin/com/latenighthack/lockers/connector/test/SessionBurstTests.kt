@@ -92,7 +92,10 @@ class SessionBurstTests {
             val total = 500
             val writer = client(server.rpcClient, ConnectorStorage.inMemory("burst-writer"))
             val slowRpc = CountingRpcClient(server.rpcClient)
-            val slow = client(slowRpc, Database(ConnectorStorage.configuration("burst-slow"), SlowAcceptDelegate(10)))
+            // Each received event takes about five accept transactions (journal, inbox, ack queue,
+            // ack pruning), so 2 ms each makes the subscriber persist at ~10 ms per event: far behind
+            // a writer that fans out 500 events in under a second, and done in ~5 s.
+            val slow = client(slowRpc, Database(ConnectorStorage.configuration("burst-slow"), SlowAcceptDelegate(2)))
             val room = RoomId(Random.nextBytes(32))
             val writerTyped = writer.typed(keyspace, ExampleLocker::toByteArray, ExampleLocker.Companion::fromByteArray)
             val slowTyped = slow.typed(keyspace, ExampleLocker::toByteArray, ExampleLocker.Companion::fromByteArray)
@@ -117,7 +120,8 @@ class SessionBurstTests {
                     writerTyped.updateLocker(room, LockerId(Random.nextBytes(32), keyspace)) { it.copy { title = "burst-$n" } }
                 } catch (failure: Exception) { throw AssertionError("write $n failed", failure) }
             }
-            withContext(Dispatchers.Default) { withTimeout(70_000) { all.await() } }
+            // runTest's own 60 s budget bounds the whole test, so this wait has to finish well inside it.
+            withContext(Dispatchers.Default) { withTimeout(40_000) { all.await() } }
             collector.cancel()
 
             assertEquals(total, seen.size, "every event must arrive")
