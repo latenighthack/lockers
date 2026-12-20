@@ -85,10 +85,16 @@ class SessionBurstTests {
             .also { it.awaitConnected() }
     }
 
+    private val t0 = System.nanoTime()
+
+    /** Phase marks on stderr (kept in the JUnit report) locate a stall when runTest times out. */
+    private fun mark(phase: String) = System.err.println("burst +${(System.nanoTime() - t0) / 1_000_000} ms: $phase")
+
     @Test(timeout = 90_000)
     fun `a burst to a slow subscriber neither drops the stream nor loses events`() {
         assumeGoServer("the bounded in-flight window is a Go server feature")
         runTestWithServer(Application::attachTestServices, goArgs = BURST_SERVER_ARGS) { server, _ ->
+            mark("server up")
             val total = 500
             val writer = client(server.rpcClient, ConnectorStorage.inMemory("burst-writer"))
             val slowRpc = CountingRpcClient(server.rpcClient)
@@ -96,11 +102,13 @@ class SessionBurstTests {
             // ack pruning), so 2 ms each makes the subscriber persist at ~10 ms per event: far behind
             // a writer that fans out 500 events in under a second, and done in ~5 s.
             val slow = client(slowRpc, Database(ConnectorStorage.configuration("burst-slow"), SlowAcceptDelegate(2)))
+            mark("clients connected")
             val room = RoomId(Random.nextBytes(32))
             val writerTyped = writer.typed(keyspace, ExampleLocker::toByteArray, ExampleLocker.Companion::fromByteArray)
             val slowTyped = slow.typed(keyspace, ExampleLocker::toByteArray, ExampleLocker.Companion::fromByteArray)
             writerTyped.subscribeToRoom(room)
             slowTyped.subscribeToRoom(room)
+            mark("subscribed")
 
             val ready = CompletableDeferred<Unit>()
             val seen = HashSet<LockerId>()
@@ -111,6 +119,7 @@ class SessionBurstTests {
                     .collect { map -> seen += map.keys; if (seen.size >= total) all.complete(Unit) }
             }
             ready.await()
+            mark("watching")
             val opensBefore = slowRpc.watchOpens.get()
             assertEquals(1, opensBefore)
 
@@ -133,10 +142,12 @@ class SessionBurstTests {
                             } catch (failure: Exception) {
                                 throw AssertionError("write $n failed: ${progress()}", failure)
                             }
-                            written.incrementAndGet()
+                            if (written.incrementAndGet() % 100 == 0) mark(progress())
                         }
                         writesDoneMs = (System.nanoTime() - started) / 1_000_000
+                        mark("writes done: ${progress()}")
                         all.await()
+                        mark("all seen: ${progress()}")
                     }
                 }
             } catch (timeout: TimeoutCancellationException) {
@@ -147,6 +158,7 @@ class SessionBurstTests {
             assertEquals(total, seen.size, "every event must arrive")
             assertEquals(opensBefore, slowRpc.watchOpens.get(), "the session stream must not be reopened under a burst")
             writer.close(); slow.close()
+            mark("closed")
         }
     }
 }
