@@ -29,12 +29,14 @@ internal class ShardedRoomServiceRpc(
     // Owner reads: with a RoomReadAuthority configured, reads and subscribes carry an owner
     // attestation and session proof. Without one, requests are sent unchanged.
     private val attestor: OwnerReadAttestor? get() = attestors()
+    // Owner-only reads wait for a session (rather than going out without proof) and re-attest once
+    // if the session was replaced before the server answered; see OwnerReadAttestor.
     override suspend fun getLocker(request: GetLockerRequest): GetLockerResponse =
-        super.getLocker(attestor?.getLocker(request) ?: request)
+        attestor?.getLocker(request) { super.getLocker(it) } ?: super.getLocker(request)
     override suspend fun getLockers(request: GetLockersRequest): GetLockersResponse =
-        super.getLockers(attestor?.getLockers(request) ?: request)
+        attestor?.getLockers(request) { super.getLockers(it) } ?: super.getLockers(request)
     override suspend fun getAllLockers(request: GetAllLockersRequest): GetAllLockersResponse =
-        super.getAllLockers(attestor?.getAllLockers(request) ?: request)
+        attestor?.getAllLockers(request) { super.getAllLockers(it) } ?: super.getAllLockers(request)
     override suspend fun subscribeAndSnapshot(request: SubscribeAndSnapshotRequest): SubscribeAndSnapshotResponse =
         super.subscribeAndSnapshot(attestor?.subscribeAndSnapshot(request) ?: request)
     override suspend fun subscription(request: SubscriptionRequest): SubscriptionResponse =

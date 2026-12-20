@@ -668,7 +668,7 @@ class Stream(
     private val routing = rpcClient as? RoutingRpcClient
     /** Attaches owner attestations to reads and subscribes when a [RoomReadAuthority] is configured. */
     internal val readAttestor: OwnerReadAttestor? = readAuthority?.let { authority ->
-        OwnerReadAttestor(authority, { sessionIdSource.value }) { operation, session, unsigned, nonce ->
+        OwnerReadAttestor(authority, { sessionIdSource.value }, { awaitSessionId() }) { operation, session, unsigned, nonce ->
             signSessionRequest(operation, session, unsigned, nonce)
         }
     }
@@ -716,6 +716,17 @@ class Stream(
             else -> Unit
         }
     }
+
+    /**
+     * Suspends until a session is open and returns its id. Throws [StreamFailedException] or
+     * [StreamClosedException] if the stream fails or closes first; honours caller cancellation.
+     */
+    internal suspend fun awaitSessionId(): SessionId =
+        when (val state = connectionState.first { it is StreamConnectionState.Connected || it is StreamConnectionState.Failed || it is StreamConnectionState.Closed }) {
+            is StreamConnectionState.Connected -> state.sessionId.canonical()
+            is StreamConnectionState.Failed -> throw StreamFailedException(state.error)
+            else -> throw StreamClosedException()
+        }
 
     /** The current session id once the session has opened, else null. */
     val sessionId: StateFlow<SessionId?>

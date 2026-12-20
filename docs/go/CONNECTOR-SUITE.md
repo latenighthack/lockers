@@ -67,5 +67,6 @@ append its own `lockersd` flags with `runOwnedTestWithServer(..., goArgs = listO
 | Test | Server flags | What it checks |
 |---|---|---|
 | `OwnerOnlyAccessTests` › `owner reads and subscribes owner-only keyspaces while another account is denied` | `--owner-only-keyspaces 2,3` | Owner-only access policy ([OWNER-ONLY.md](OWNER-ONLY.md)). The owner locks the room with an account key. A second owner device, with a `RoomReadAuthority` signing with that key, reads keyspace 2 through both the whole-room snapshot and `GetLocker`, and receives live keyspace-2 writes. Another account and an anonymous client get `PERMISSION_DENIED` on `GetLocker`; their snapshots and live delivery omit keyspace 2. |
+| `OwnerOnlyAccessTests` › `owner-only reads issued before the session opens wait for it and succeed` | `--owner-only-keyspaces 2,3` | 20 iterations. A client whose session open is held back issues owner-only `GetLocker`, `GetLockers` and keyspace `getAllLockers` reads. They wait while an open-keyspace read (`requiresAttestation` false) is answered, then succeed once the session opens. A second client reads straight after creation, without `awaitConnected`, to exercise the natural race. |
 
 Tests that do not use `runOwnedTestWithServer` (pure unit tests, fake transports) are unaffected and run in both modes.
