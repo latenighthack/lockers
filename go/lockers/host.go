@@ -12,6 +12,7 @@ import (
 	ktbuf "github.com/latenighthack/ktbuf/go"
 
 	"github.com/latenighthack/lockers/go/internal/push"
+	"github.com/latenighthack/lockers/go/internal/sched"
 	"github.com/latenighthack/lockers/go/internal/store"
 	"github.com/latenighthack/lockers/go/internal/store/postgres"
 	"github.com/latenighthack/lockers/go/internal/telemetry"
@@ -350,6 +351,64 @@ func (h *Host) storeStats() store.Stats {
 		return store.Stats{}
 	}
 	return h.db.store().Stats()
+}
+
+// workers lists the host's domain sched.Workers: retention, the extension
+// schedulers, delivery, push and the room agent worker.
+func (h *Host) workers() []*sched.Worker {
+	var ws []*sched.Worker
+	if h.expiry != nil {
+		ws = append(ws, h.expiry.w)
+	}
+	if h.sched != nil {
+		ws = append(ws, h.sched.w)
+	}
+	if h.owned != nil {
+		ws = append(ws, h.owned.s.w)
+	}
+	if h.session != nil && h.session.worker != nil {
+		ws = append(ws, h.session.worker.Sched())
+	}
+	if h.pushSvc != nil {
+		if w := h.pushSvc.Sched(); w != nil {
+			ws = append(ws, w)
+		}
+	}
+	if h.room != nil {
+		if w := h.room.AgentSched(); w != nil {
+			ws = append(ws, w)
+		}
+	}
+	return ws
+}
+
+// waitIdle is a deterministic quiescence barrier (idle-silence tests): it
+// returns once every domain worker has no partition queued or draining and
+// delivery has no room in flight, and a full pass over them saw no new wake
+// or drain (one worker's drain can wake another's partition). Startup
+// recovery, in particular, has finished on every worker. Armed timers are
+// left alone. Call it after Open, not concurrently with Open or Shutdown.
+func (h *Host) waitIdle() {
+	activity := func(ws []*sched.Worker) (n uint64) {
+		for _, w := range ws {
+			st := w.Stats()
+			n += st.Wakes + st.Drains
+		}
+		return n
+	}
+	for {
+		ws := h.workers()
+		before := activity(ws)
+		for _, w := range ws {
+			w.WaitIdle()
+		}
+		if h.session != nil && h.session.worker != nil {
+			_ = h.session.worker.WaitLanes(context.Background())
+		}
+		if activity(ws) == before {
+			return
+		}
+	}
 }
 
 // Handler is the public ktbuf handler (Session, Room, Push, extension services,

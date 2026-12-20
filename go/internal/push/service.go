@@ -164,6 +164,10 @@ func (s *Service) Assigned() []string {
 	return nil
 }
 
+// Sched exposes the push worker (nil when the worker is disabled or not
+// started) for stats and quiescence barriers.
+func (s *Service) Sched() *sched.Worker { return s.currentWorker() }
+
 func (s *Service) currentWorker() *sched.Worker {
 	s.mu.Lock()
 	defer s.mu.Unlock()
