@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.withLock
 import kotlin.reflect.KFunction1
 
 /**
@@ -30,11 +31,15 @@ import kotlin.reflect.KFunction1
  * val chat = client.typed(CHAT_KEYSPACE, ChatMessage::toByteArray, ChatMessage.Companion::fromByteArray)
  * ```
  */
+@Suppress("LongParameterList") // Private: create() assembles the parts the account clear also needs.
 class LockersClient private constructor(
     private val stream: Stream,
     val lockers: LockerClient,
     private val pushRegistrations: PushRegistrationController,
     private val clientJob: Job,
+    private val database: Database,
+    private val keyValueStore: KeyValueStore,
+    private val sessionStore: SessionStoreImpl,
 ) {
     /** Emits `true` while the session stream is connected. */
     val isConnected: Flow<Boolean> get() = stream.isConnected
@@ -131,7 +136,110 @@ class LockersClient private constructor(
     /** Suspends until transports, reducers and pending owned work have stopped. */
     suspend fun closeAndJoin() { close(); clientJob.join() }
 
+    private val clearMutex = kotlinx.coroutines.sync.Mutex()
+    private var clearResult: AccountClearResult? = null
+    private var clearStopped: AccountClearResult? = null
+
+    /**
+     * Ends this client and wipes every piece of connector-owned state for its account, so the next
+     * client created on the same [Database] and [KeyValueStore] starts as on a fresh install.
+     *
+     * In order:
+     * 1. Stops admitting writes. Unless [discardPending] is true, throws [PendingWritesException]
+     *    while caller writes are in flight or ratchet writes are unresolved; then nothing has changed
+     *    and the client keeps running. With [discardPending], in-flight writes are cancelled (their
+     *    callers get [LockersClientClearedException]) and unresolved ratchet writes are dropped.
+     * 2. Records a durable clear marker. From here a crash is finished by the next
+     *    [LockersClient.create] (or [clearLocalState]) on this storage before anything is read.
+     * 3. Ends every flow and observer of this client: none emits again, and flows collected later
+     *    complete without emitting. In-memory caches and observable failure/push states are reset.
+     * 4. Destroys the server session, best effort, within [destroyTimeoutMillis]. If that fails
+     *    (offline, timeout, rejection) the session is revoked locally only: see [AccountClearResult].
+     * 5. Stops the stream, subscriptions, push reconciliation and background work, and waits for them.
+     * 6. In one database transaction, empties every connector store: acknowledgements and their ages,
+     *    the accepted-event journal, its retention floor and named consumer cursors, subscription
+     *    intents and revisions, cached lockers, pending and archived ratchets (lock authority keys),
+     *    and push registrations and intents. Then removes the session id and sequence key.
+     *
+     * Application stores composed into the same database, and other key-value entries, are untouched.
+     * The connector has no write outbox: a write either returned to its caller or is counted in step 1.
+     * Write outcomes are server receipts and are not cached locally.
+     *
+     * Idempotent: calling again after success returns the same result; after a failure it retries the
+     * remaining steps. The client cannot be restarted afterwards; reads and writes on it throw
+     * [LockersClientClearedException]. Do not create the next client until this returns.
+     *
+     * Journal cursors restart at 1, as on a fresh database. An application that persists cursors from
+     * [lockerChangesAfter], [eventsAfter], [acceptedEventsAfter], [notificationsAfter] or
+     * [broadcastsAfter] must reset them with the account.
+     *
+     * Usage for an account switch (Social). Today Social stops the client and creates a new one on
+     * the same storage, which keeps the previous account's cache, journal and session. Instead:
+     * ```
+     * // 1. Stop the domain managers (lifecycles.stop/stopAndJoin) so they stop writing and collecting.
+     * // 2. Clear while the outgoing account's key source still signs, so the server session is destroyed.
+     * //    On PendingWritesException, let the writes finish and retry, or pass discardPending = true.
+     * val result = client.clearForAccountSwitch()
+     * // 3. The old session may still hold this device's push registration until it expires.
+     * if (!result.serverSessionDestroyed) { /* rotate the push token before registering it again */ }
+     * // 4. Reset application cursors for the journal, switch the account, then start the next client
+     * //    with LockersClient.create on the same database and key-value store.
+     * ```
+     * If the application records its own "switch in progress" and finds it on launch, it calls
+     * [clearLocalState] before creating the client.
+     */
+    suspend fun clearForAccountSwitch(
+        discardPending: Boolean = false,
+        destroyTimeoutMillis: Long = 5_000,
+    ): AccountClearResult {
+        require(destroyTimeoutMillis >= 0)
+        return clearMutex.withLock {
+            clearResult?.let { return@withLock it }
+            val stopped = clearStopped ?: run {
+                lockers.closeWritesForClear(discardPending)
+                withContext(NonCancellable) {
+                    ConnectorStateWipe.begin(keyValueStore)
+                    lockers.retire(); sessionStore.retire()
+                    lockers.abandonWrites()
+                    pushRegistrations.stop(); lockers.stop()
+                }
+                val session = stream.sessionId.value ?: sessionStore.getSessionId()
+                val destroyed = session != null && destroyBounded(destroyTimeoutMillis)
+                withContext(NonCancellable) {
+                    closeAndJoin(); stream.closeAndJoin()
+                    stream.forget(); pushRegistrations.forget()
+                }
+                AccountClearResult(session?.canonical(), destroyed).also { clearStopped = it }
+            }
+            withContext(NonCancellable) { ConnectorStateWipe.finish(database, keyValueStore) }
+            stopped.also { clearResult = it }
+        }
+    }
+
+    // Any failure, including a timeout, falls back to local revocation; the result reports it.
+    @Suppress("TooGenericExceptionCaught", "SwallowedException")
+    private suspend fun destroyBounded(timeoutMillis: Long): Boolean = try {
+        withTimeoutOrNull(timeoutMillis) { stream.destroySession(); true } ?: false
+    } catch (cancelled: CancellationException) {
+        currentCoroutineContext().ensureActive(); false
+    } catch (failure: Exception) {
+        false
+    }
+
     companion object {
+        /**
+         * Wipes connector-owned state from storage no client is using: the local half of
+         * [clearForAccountSwitch], for a client that was already closed, or for an application that
+         * finds its own account switch unfinished on launch. It cannot destroy the server session (it
+         * holds no transport or key), so that session is revoked locally only and expires on the server.
+         * Idempotent and crash-safe in the same way. Application stores and other keys are untouched.
+         * Never call it while a client on this storage is running.
+         */
+        suspend fun clearLocalState(database: Database, keyValueStore: KeyValueStore) {
+            database.open()
+            ConnectorStateWipe.finish(database, keyValueStore)
+        }
+
         /**
          * Builds and starts a client. The result is started but not necessarily
          * connected yet — call [awaitConnected] to wait for the first successful
@@ -183,6 +291,8 @@ class LockersClient private constructor(
             clock: Clock = Clock.System,
         ): LockersClient {
             database.open()
+            // Finish an account clear that a crash interrupted before reading any connector state.
+            ConnectorStateWipe.recover(database, keyValueStore)
             val sessionStore = SessionStoreImpl(keyValueStore, database, retentionPolicy, clock)
             val subscriptionStore = SubscriptionStoreImpl(database, retentionPolicy)
             val lockerStore = LockerStoreImpl(database, retentionPolicy)
@@ -208,7 +318,8 @@ class LockersClient private constructor(
                 lockerClient.start()
                 stream.start()
                 pushRegistrations.start()
-                return LockersClient(stream, lockerClient, pushRegistrations, clientJob)
+                return LockersClient(stream, lockerClient, pushRegistrations, clientJob, database, keyValueStore,
+                    sessionStore)
             } catch (failure: Throwable) {
                 withContext(NonCancellable) {
                     pushRegistrations.stop(); lockerClient.stop(); stream.stop()

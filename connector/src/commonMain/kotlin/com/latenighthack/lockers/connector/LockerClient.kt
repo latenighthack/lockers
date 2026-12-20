@@ -19,6 +19,9 @@ import com.latenighthack.lockers.connector.internal.PendingRatchet
 import com.latenighthack.lockers.connector.internal.RatchetExpectation
 import com.latenighthack.lockers.connector.internal.LockerStore
 import com.latenighthack.lockers.connector.internal.ShardedRoomServiceRpc
+import com.latenighthack.lockers.connector.internal.ClientWriteGate
+import com.latenighthack.lockers.connector.internal.LockerStoreImpl
+import com.latenighthack.lockers.connector.internal.endWhenRetired
 import com.latenighthack.lockers.connector.storage.v1.fromByteArray
 import com.latenighthack.lockers.connector.storage.v1.StoredLocker
 import com.latenighthack.lockers.room.v1.*
@@ -373,6 +376,32 @@ class LockerClient(
     private val sync = LockerSyncCoordinator(processingScope, telemetry, observer)
     private val ratchetAdoption = Mutex()
     private val recoveryFailures = MutableStateFlow<List<RatchetRecoveryFailure>>(emptyList())
+    // Account clearing: the gate tracks caller-owned writes; once retired nothing reads or emits again.
+    private val writeGate = ClientWriteGate()
+    private val retired = MutableStateFlow(false)
+    private fun ensureUsable() { if (retired.value) throw LockersClientClearedException() }
+
+    /**
+     * Stops admitting writes. Unless [discardPending], throws [PendingWritesException] (and keeps
+     * admitting) while caller writes are in flight or ratchet writes remain unresolved.
+     */
+    internal suspend fun closeWritesForClear(discardPending: Boolean) = writeGate.close { inFlight ->
+        val unresolved = lockerStore.pendingRatchets().size
+        if (!discardPending && (inFlight > 0 || unresolved > 0)) throw PendingWritesException(inFlight, unresolved)
+    }
+
+    /** Cancels admitted writes and waits until none can touch storage again. */
+    internal suspend fun abandonWrites() = writeGate.cancelAndJoin()
+
+    /** Ends every reader and observation of this client, then drops its in-memory account caches. */
+    internal suspend fun retire() {
+        retired.value = true
+        (lockerStore as? LockerStoreImpl)?.retire()
+        recoveryFailures.value = emptyList()
+        authorityMutex.withLock { authorities.clear() }
+        liveMutex.withLock { liveRooms.clear(); earlyRooms.clear() }
+        cachedCapabilities = null
+    }
     val ratchetRecoveryFailures: StateFlow<List<RatchetRecoveryFailure>> = recoveryFailures.asStateFlow()
     private val acceptance = Mutex()
     private class AcceptanceContext(val client: LockerClient) : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
@@ -547,7 +576,7 @@ class LockerClient(
                 val next = timeoutMillis - deadline.elapsedNow().inWholeMilliseconds
                 if (next > 0) delay(minOf(pollIntervalMillis, next))
             }
-        }.distinctUntilChanged()
+        }.distinctUntilChanged().endWhenRetired(retired)
     }
     suspend fun awaitWriteOutcome(roomId: RoomId, writeRequestId: ByteArray, timeoutMillis: Long = 300_000): WriteOutcomeObservation =
         writeOutcomes(roomId, writeRequestId, timeoutMillis = timeoutMillis).first { it.terminal }
@@ -565,7 +594,7 @@ class LockerClient(
     }
 
     /** All change, notification, broadcast and raw-event consumers share the journal. Supply their minimum durable cursor. */
-    suspend fun pruneAcceptedEventsThrough(cursor: Long) = lockerStore.pruneEventsThrough(cursor)
+    suspend fun pruneAcceptedEventsThrough(cursor: Long) { ensureUsable(); lockerStore.pruneEventsThrough(cursor) }
 
     fun changesAfter(cursor: Long): Flow<AcceptedLockerChange> = lockerStore.changesAfter(cursor).filter { it.kind == 1 }.map { AcceptedLockerChange(it.cursor, it.toChange()) }
 
@@ -754,7 +783,11 @@ class LockerClient(
     class Change(val lockerId: LockerId, val transform: suspend (ByteArray) -> ByteArray)
 
     /** Atomic on capable servers. Legacy fallback is selected before submitting any write. */
-    suspend fun updateLockers(roomId: RoomId, changes: List<Change>, initialKey: Secp256r1KeyPair? = null) = telemetry.observe(TelemetryOperation.CONNECTOR_BATCH_WRITE) { updateLockersObserved(roomId.canonical(), changes.map { Change(it.lockerId.canonical(), it.transform) }, initialKey) }
+    suspend fun updateLockers(roomId: RoomId, changes: List<Change>, initialKey: Secp256r1KeyPair? = null) =
+        writeGate.run { telemetry.observe(TelemetryOperation.CONNECTOR_BATCH_WRITE) {
+            val canonical = changes.map { Change(it.lockerId.canonical(), it.transform) }
+            updateLockersObserved(roomId.canonical(), canonical, initialKey)
+        } }
 
     private suspend fun updateLockersObserved(roomId: RoomId, changes: List<Change>, initialKey: Secp256r1KeyPair?) {
         require(changes.isNotEmpty() && changes.size <= 64 && changes.map { it.lockerId }.distinct().size == changes.size)
@@ -885,6 +918,7 @@ class LockerClient(
     internal fun watchSnapshot(roomId: RoomId, keyspace: LockerKeyspace): Flow<List<IdentifiedLocker>> {
         val roomId = roomId.canonical(); val keyspace = keyspace.canonical()
         return flow {
+            if (retired.value) return@flow
             val identity = roomId to keyspace
             val entry = watchMutex.withLock { check(watched.size < 1_024 || watched.containsKey(identity)) { "Snapshot watcher admission limit exceeded" }; watched.getOrPut(identity) { SnapshotWatch() }.also { it.users++ } }
             suspend fun snapshot() = acceptance.withLock {
@@ -900,7 +934,7 @@ class LockerClient(
                     try {
                         // Cached history is emitted as a whole. If empty, finish initial hydration first.
                         if (snapshot().isEmpty()) hydration.join()
-                        emitAll(entry.revision.map { snapshot() }.distinctUntilChanged())
+                        emitAll(entry.revision.map { snapshot() }.distinctUntilChanged().endWhenRetired(retired))
                     } finally { hydration.cancel() }
                 }
             } finally {
@@ -1001,15 +1035,18 @@ class LockerClient(
     val subscriptionFailure: StateFlow<Throwable?> get() = stream.subscriptionFailure
 
     suspend fun subscribeToRoom(roomId: RoomId, waitForSubscription: Boolean = true) {
+        ensureUsable()
         stream.subscribe(roomId.canonical(), waitForSubscription)
     }
 
     suspend fun unsubscribeFromRoom(roomId: RoomId) {
+        ensureUsable()
         forgetLive(roomId)
         stream.unsubscribe(roomId.canonical())
     }
 
     suspend fun getAllLockers(roomId: RoomId, keyspace: LockerKeyspace, revalidate: Boolean = true): List<IdentifiedLocker> {
+        ensureUsable()
         val roomId = roomId.canonical(); val keyspace = keyspace.canonical()
         val cached = lockerStore.getAllLockers(roomId, keyspace)
 
@@ -1040,7 +1077,7 @@ class LockerClient(
      * plaintext bytes.
      */
     suspend fun getAllKnownLockers(): List<LockerUpdate> =
-        lockerStore.getAllLockers().filterNot { it.deleted }.map { stored ->
+        lockerStore.also { ensureUsable() }.getAllLockers().filterNot { it.deleted }.map { stored ->
             LockerUpdate(
                 RoomId(stored.roomIdRawValue.copyOf()),
                 LockerId(stored.lockerIdRawValue.copyOf(), LockerKeyspace { value = stored.lockerKeyspace }),
@@ -1053,6 +1090,7 @@ class LockerClient(
         hydrateRoom(roomId).filter { it.locker != null && it.lockerId?.keyspaceOrDefault() == keyspace } }
 
     suspend fun getLocker(roomId: RoomId, lockerId: LockerId, revalidate: Boolean = true): IdentifiedLocker? {
+        ensureUsable()
         val roomId = roomId.canonical(); val lockerId = lockerId.canonical()
         val cached = lockerStore.getLocker(roomId, lockerId.keyspaceOrDefault(), lockerId)
 
@@ -1077,6 +1115,7 @@ class LockerClient(
     }
 
     suspend fun getLockers(roomId: RoomId, lockerIds: List<LockerId>): List<IdentifiedLocker?> {
+        ensureUsable()
         val roomId = roomId.canonical(); val lockerIds = lockerIds.map { it.canonical() }
         require(lockerIds.size <= 64)
         val caps = capabilities()
@@ -1123,7 +1162,11 @@ class LockerClient(
      * original request, receipt, signature and notification, including on legacy servers.
      */
     suspend fun deleteLocker(roomId: RoomId, lockerId: LockerId, notificationBuilder: NotificationBuilder.() -> Unit = {}) =
-        roomId.canonical().let { room -> lockerId.canonical().let { id -> sync.mutate(room to id) { telemetry.observe(TelemetryOperation.CONNECTOR_DELETE) { deleteLockerSerialized(room, id, notificationBuilder) } } } }
+        writeGate.run { roomId.canonical().let { room -> lockerId.canonical().let { id -> sync.mutate(room to id) {
+            telemetry.observe(TelemetryOperation.CONNECTOR_DELETE) {
+                deleteLockerSerialized(room, id, notificationBuilder)
+            }
+        } } } }
 
     private suspend fun deleteLockerSerialized(
         roomId: RoomId,
@@ -1210,7 +1253,11 @@ class LockerClient(
         roomId: RoomId, lockerId: LockerId,
         notificationBuilder: NotificationBuilder.(Locker?) -> Unit = {}, ratchet: Boolean = false,
         transform: suspend (ByteArray) -> ByteArray,
-    ): Locker? = roomId.canonical().let { room -> lockerId.canonical().let { id -> sync.mutate(room to id) { telemetry.observe(TelemetryOperation.CONNECTOR_WRITE) { updateLockerSerialized(room, id, notificationBuilder, ratchet, transform) } } } }
+    ): Locker? = writeGate.run { roomId.canonical().let { room -> lockerId.canonical().let { id -> sync.mutate(room to id) {
+        telemetry.observe(TelemetryOperation.CONNECTOR_WRITE) {
+            updateLockerSerialized(room, id, notificationBuilder, ratchet, transform)
+        }
+    } } } }
 
     private suspend fun updateLockerSerialized(
         roomId: RoomId,
@@ -1496,7 +1543,8 @@ class LockerClient(
     /** Accept the unresolved source outcome for exactly this write. This never asserts source commit.
      * A later explicit mutation reads current state and gets a new write ID. The confidential key
      * remains durable for provider reset until its exact authority scope proves it obsolete. */
-    suspend fun acknowledgeRatchetSourceUncertainty(roomId: RoomId, lockerId: LockerId, writeRequestId: ByteArray) {
+    suspend fun acknowledgeRatchetSourceUncertainty(roomId: RoomId, lockerId: LockerId, writeRequestId: ByteArray): Unit =
+        writeGate.run {
         val room = roomId.canonical(); val id = lockerId.canonical(); val requestId = writeRequestId.copyOf()
         sync.mutate(room to id) {
             val pending = requireNotNull(lockerStore.pendingRatchetsFlow().firstOrNull {
@@ -1570,7 +1618,7 @@ class LockerClient(
         keyPair: Secp256r1KeyPair,
         parentKeyPair: Secp256r1KeyPair? = null,
         parentLockVersion: Long = 0L
-    ): LockLockerResponse {
+    ): LockLockerResponse = writeGate.run {
         val roomId = roomId.canonical(); val scope = scope.canonical()
         val caps = capabilities()
         val state = if (caps.authorityV2) getLockScope(roomId, scope) else null
@@ -1583,7 +1631,7 @@ class LockerClient(
             signatureOf(it, context, if (caps.authorityV2) 2 else 1)
         }
 
-        return roomService.lockLocker(LockLockerRequest {
+        roomService.lockLocker(LockLockerRequest {
             this.roomId = roomId
             this.parentLockVersion = targetVersion
             grant = LockGrant(
@@ -1603,11 +1651,11 @@ class LockerClient(
         scope: LockScope,
         keyPair: Secp256r1KeyPair,
         parentLockVersion: Long
-    ): UnlockLockerResponse {
+    ): UnlockLockerResponse = writeGate.run {
         val roomId = roomId.canonical(); val scope = scope.canonical()
         val v2 = capabilities().authorityV2
         val context = if (v2) LockerSigning.unlockContextV2(roomId, scope, parentLockVersion) else LockerSigning.unlockContext(roomId, scope)
-        return roomService.unlockLocker(UnlockLockerRequest {
+        roomService.unlockLocker(UnlockLockerRequest {
             this.roomId = roomId
             this.scope = scope
             this.parentLockVersion = parentLockVersion

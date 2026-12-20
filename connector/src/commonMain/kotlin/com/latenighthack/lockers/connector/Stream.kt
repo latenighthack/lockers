@@ -80,6 +80,8 @@ class SessionStoreImpl(
 
     private val eventJournal = ConnectorEventJournal(database, retentionPolicy)
     private val ackAges = AckConfirmationAges(database)
+    /** Ends this handle's journal readers; see [LockersClient.clearForAccountSwitch]. */
+    internal fun retire() = eventJournal.retire()
     override suspend fun pruneEventsThrough(cursor: Long) = eventJournal.pruneThrough(cursor)
     override fun eventsAfter(cursor: Long) = eventJournal.after(cursor).filter { it.kind == 2 }
     override fun liveEvents() = eventJournal.live().filter { it.kind == 2 }
@@ -612,6 +614,11 @@ class SubscriptionController(
         workState.update { it.copy(retiringEffects = it.occupiedEffects, queuedRooms = emptySet()) }
         controllerJob.cancel(); changes.close()
     }
+    /** After close: drop observable per-room outcomes so no previous account's rooms remain visible. */
+    internal fun forget() {
+        confirmations.value = Confirmations(); controllerFailure.value = null
+        workState.value = SubscriptionWorkState(maxEffects = workState.value.maxEffects)
+    }
 
 }
 
@@ -1102,6 +1109,9 @@ class Stream(
         subscriptionController.stop()
         streamJob.cancel()
     }
+
+    /** After [closeAndJoin]: drop in-memory per-account observations. */
+    internal fun forget() = subscriptionController.forget()
 }
 
 /** Bounded batching without debounce: the oldest ACK waits at most 20 ms. */
