@@ -266,7 +266,8 @@ class PushServiceImpl(
             if (available == 0) { freed.receive(); continue }
             queueMetrics.heartbeat()
             val claiming = System.nanoTime()
-            val batch = try { pushQueueStore.claim(backend, workerId, System.currentTimeMillis(), available) }
+            val claimedAt = System.currentTimeMillis()
+            val batch = try { pushQueueStore.claim(backend, workerId, claimedAt, available) }
                 catch (cancelled: CancellationException) { repeat(available) { slots.release() }; throw cancelled }
                 catch (error: Exception) {
                     repeat(available) { slots.release() }
@@ -277,17 +278,23 @@ class PushServiceImpl(
             repeat(available - batch.size) { slots.release() }
             batch.forEach { claim -> localClaims[requireNotNull(claim.push.pushId)] = claim; claimed.send(claim) }
             if (batch.isNotEmpty()) continue
-            armNextDue(backend, timer)
+            armNextDue(backend, timer, claimedAt)
             // A pulled-in instant only shortens the wait; it needs no query.
             while (timer.await(work) == DueTimer.Wake.WAIT) currentCoroutineContext().ensureActive()
         }
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private suspend fun armNextDue(backend: Int, timer: DueTimer) {
+    /**
+     * Arms the earliest due time after [claimedAt], the instant of the claim that came back empty.
+     * Reading from that instant rather than from "now" keeps a retry that fell due between the
+     * claim and this read: it is no longer strictly after now, and disarm() has dropped any wake
+     * that pulled it in, so it would otherwise wait for unrelated work.
+     */
+    private suspend fun armNextDue(backend: Int, timer: DueTimer, claimedAt: Long) {
         try {
             timer.disarm()
-            timer.arm(pushQueueStore.nextDueAt(backend, System.currentTimeMillis()))
+            timer.arm(pushQueueStore.nextDueAt(backend, claimedAt))
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) {
             logger.warn("push due-time read failed; retrying", error)

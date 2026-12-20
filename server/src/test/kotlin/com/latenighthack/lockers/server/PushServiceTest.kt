@@ -18,6 +18,7 @@ import com.latenighthack.lockers.common.v1.toByteArray
 import com.latenighthack.lockers.push.v1.*
 import com.latenighthack.lockers.server.services.push.v1.PushDeadLetterStoreImpl
 import com.latenighthack.lockers.server.services.push.v1.PushDispatchConfig
+import com.latenighthack.lockers.server.services.push.v1.PushQueueStore
 import com.latenighthack.lockers.server.services.push.v1.PushQueueStoreImpl
 import com.latenighthack.lockers.server.services.push.v1.PushRetryPolicy
 import com.latenighthack.lockers.server.services.push.v1.PushServiceImpl
@@ -53,6 +54,7 @@ class PushServiceTest {
         dispatch: PushDispatchConfig = PushDispatchConfig.DEFAULT,
         delegate: Database = com.latenighthack.lockers.server.ServerStorage.inMemory(),
         wakes: WakeSource = InProcessWakeSource(),
+        wrapQueue: (PushQueueStoreImpl) -> PushQueueStore = { it },
     ): Harness {
         val sessionStore = PushSessionStoreImpl(delegate)
         val queueStore = PushQueueStoreImpl(delegate, wakes = wakes)
@@ -62,7 +64,7 @@ class PushServiceTest {
         deadLetterStore.prepare()
         delegate.open()
         val registry = SimpleMeterRegistry()
-        val impl = PushServiceImpl(sessionStore, queueStore, deadLetterStore, registry, providers, dispatch)
+        val impl = PushServiceImpl(sessionStore, wrapQueue(queueStore), deadLetterStore, registry, providers, dispatch)
         return Harness(
             impl,
             sessionStore,
@@ -369,6 +371,29 @@ class PushServiceTest {
         assertThat(dead.attempts).isEqualTo(fastRetries.maxAttempts)
         assertThat(h.registry.counter("lockers.push.deadlettered", "backend", "apns").count())
             .isGreaterThanOrEqualTo(1.0)
+        h.impl.stop()
+    }
+
+    @Test
+    fun `a retry that falls due while the worker reads its next due time is not lost`() = runBlocking {
+        // A slow empty claim (as on a loaded runner) lets each millisecond retry commit, and fall due,
+        // between the worker's claim and its due-time read. The retry's wake is dropped when the worker
+        // disarms to re-read, so the read itself must still find it rather than wait for other work.
+        val apnsProvider = RecordingPushProvider(PushBackendKind.APNS, failuresBeforeSuccess = Int.MAX_VALUE)
+        val h = harness(listOf(apnsProvider), dispatch = PushDispatchConfig(retryPolicy = fastRetries), wrapQueue = { store ->
+            object : PushQueueStore by store {
+                override suspend fun claim(backend: Int, owner: String, now: Long, limit: Int, leaseMs: Long) =
+                    store.claim(backend, owner, now, limit, leaseMs).also { if (it.isEmpty()) Thread.sleep(25) }
+            }
+        })
+        h.impl.start()
+        val sid = sessionId(24, 25)
+
+        h.client.register(sid, apns("t1"))
+        h.gateway.sendPush(SendPushRequest { sessionId = sid; push = Push { title = "x" } })
+
+        awaitDeadLetters(h, 1)
+        assertThat(h.deadLetterStore.getAllDeadLetters().first().attempts).isEqualTo(fastRetries.maxAttempts)
         h.impl.stop()
     }
 

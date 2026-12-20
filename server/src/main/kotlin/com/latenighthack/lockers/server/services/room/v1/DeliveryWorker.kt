@@ -59,13 +59,17 @@ class DeliveryWorker(private val store: DeliveryOutboxStore, private val discove
                     while (isActive && !stopping) {
                         store.metrics?.heartbeat()
                         try {
+                            // Taken before the claim: a retry that falls due after it must still be armed.
+                            val drainedAt = System.currentTimeMillis()
                             // A successful drain hands the notice on so idle lanes join in.
                             if (drainOnce(roomLimit = 1)) { store.signalWork(); continue }
                             if (lane == 0) {
                                 // The startup drain's read includes leases left by a dead process.
                                 val timer = store.dueTimer
                                 timer.disarm()
-                                timer.arm(store.nextDueAt(System.currentTimeMillis()))
+                                // Read from before the empty claim, not from now: a head that fell due in
+                                // between is no longer strictly after now, and disarm() dropped its wake.
+                                timer.arm(store.nextDueAt(drainedAt))
                                 // A pulled-in instant only shortens the wait; it needs no query.
                                 while (timer.await(store.workSignals) == DueTimer.Wake.WAIT) {
                                     if (!isActive || stopping) break
