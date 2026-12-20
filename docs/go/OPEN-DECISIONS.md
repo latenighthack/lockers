@@ -1,6 +1,6 @@
 # Open decisions before any release
 
-Status: releases on hold, everything local-only (user, 2026-12-20). Sources: the Lockers coordinator, the slowpostd coordinator, the Social agent (pending).
+Status: releases on hold, everything local-only (user, 2026-12-20). Sources: the Lockers coordinator, the slowpostd coordinator, the Social agent.
 
 ## Already public before the hold (cannot be undone)
 
@@ -51,11 +51,28 @@ Status: releases on hold, everything local-only (user, 2026-12-20). Sources: the
 
 23. **No Go release.** Social Go has no release tag, and go/social isn't on main.
 24. **login-v2 questions.** The open questions in social/docs/go/login-v2.md need explicit decisions.
-25. **ContactsManager.isLoaded.** Pending on fix/contacts-loaded.
+25. ~~**ContactsManager.isLoaded.**~~ Resolved in social go/social afe4fef: it is true once the server confirms the account-room subscription, and it resets on stop and on account change.
 26. **Device testing.** The login-v2 passkey and secret-storage adapters have not been run on real devices or browsers.
 27. **Remote-content downloads.** Downloads are unauthenticated: the id is the capability. Slowpost's photo and avatar media classes and their production configuration are undefined.
 28. **Signature label 8.** Label 8 = Slowpost letter. Confirm it is frozen.
-29. (Additional items from the Social agent, pending.)
+29. **Social's own list (S-a … S-n):**
+    - **S-a. Go module release shape.** Merge go/social into main, then tag `go/vX.Y.Z` (the same scheme as #20)? What is the first version? This also covers #23.
+    - **S-b. login-v2 questions** (expands #24):
+      - (5) trusted-device transfer and independent recovery, for example a recovery-code UnlockKind. The handoff requires an explicit recovery decision before real private correspondence.
+      - (6) a compromised account key can remove wrappers. Accept this, or add out-of-band notification to other devices?
+      - (3) is resolved by ktcrypto 0.1.1. Record it as decided.
+    - **S-c. HMAC identifier secret.** Login subjects at rest are an HMAC under a deployment secret, and losing that secret orphans every binding. Decide who holds it, how it rotates (the record format is versioned), and how it is backed up. Related to #38.
+    - **S-d. Blocking.** Blocking is client-only. A blocked profile can still read later public disclosures, including avatar keys. Accept this, or design audience-scoped encrypted disclosures?
+    - **S-e. Profile-key rotation.** It is impossible today, because the key is the profile id. Accept this, or design a re-verification path?
+    - **S-f. Open keyspace 3.** Keyspace 3 is open: knowing a profile id grants read access to its disclosures and avatar content keys. Confirm the profile id is meant to be the capability. Linked to S-d.
+    - **S-g. Rooms Join parity** (custodial, excluded from Slowpost). Go ports three Kotlin behaviours: an expired code returns EXPIRED where Kotlin production returns INVALID_CODE, a retry spends a use, and expired codes aren't deleted. Keep them, or fix them in both servers?
+    - **S-h. Security: protoc-gen-kt `toString()` prints private and content keys.** The fix is on protoc-gen-kt `security/redact-bytes-tostring` (47252c3; 5326163 is pinned). Shipping it needs a generator release and a Fullhouse `protocGenKt` pin bump. **This is a security fix to prioritise when the hold lifts.**
+    - **S-i. Remote content in production.** It needs an owner hook binding finalize and extend to the uploader, the production content classes, CDN or signed-URL delivery, and the S3 bucket policy. Merged with #27.
+    - **S-j. Locker bodies and the Kotlin server.** Locker bodies are plaintext plus a signature; AES-GCM sealed mode is deferred. Account-room secrets rely on their own encryption plus owner-only access, which only the Go server enforces. The Kotlin server serves them to anyone. Is the Kotlin server still a supported deployment target for Social? Ties to #13.
+    - **S-k. Avatars for v1.** The app does resizing and EXIF orientation, room avatars stay legacy plaintext URLs, and there is no avatar watch use case. Accept for v1?
+    - **S-l. Connector account switch.** The connector has no cache-clear API for switching accounts; Social stops and recreates the client. Add one?
+    - **S-m. Fullhouse readAuthority.** Fullhouse's `LockersClient.create` needs `readAuthority` (Social's key sources) to work against a Go server, and the consumer checks haven't been run. Ties to #22.
+    - **S-n. Keyspace 40 owner-only.** Social's policy makes keyspace 40 (Slowpost mail state) owner-only, which puts consumer knowledge inside Social's set, under the rule that keyspace 40 is used only in the account room. Keep this model, or have consumers supply their own policy? Ties to #13.
 
 ## slowpost
 
