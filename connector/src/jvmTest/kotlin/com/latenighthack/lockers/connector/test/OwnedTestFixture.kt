@@ -128,5 +128,7 @@ internal suspend fun createOwnedTestStream(
     subscriptionStore: SubscriptionStore, appVersion: Version,
     telemetry: LockersTelemetry = LockersTelemetry.NONE, coroutineContext: CoroutineContext = Dispatchers.Default,
     heartbeatIntervalMillis: Long = Stream.PING_TIMEOUT, heartbeatTimeoutMillis: Long = 2 * Stream.PING_TIMEOUT,
+    clock: kotlinx.datetime.Clock = kotlinx.datetime.Clock.System,
 ): Stream = Stream(rpcClient, keySource, sessionStore, subscriptionStore, appVersion, telemetry, coroutineContext,
-    heartbeatIntervalMillis, heartbeatTimeoutMillis).also { currentCoroutineContext()[FixtureResources]?.own(it) }
+    heartbeatIntervalMillis, heartbeatTimeoutMillis, clock = clock)
+    .also { currentCoroutineContext()[FixtureResources]?.own(it) }

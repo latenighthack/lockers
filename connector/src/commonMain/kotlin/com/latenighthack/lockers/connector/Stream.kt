@@ -16,6 +16,7 @@ import com.latenighthack.ktcrypto.SHA256
 import com.latenighthack.ktcrypto.digest
 import com.latenighthack.lockers.common.SessionSigning
 import kotlinx.datetime.Clock
+import com.latenighthack.lockers.connector.internal.longBytes
 import com.latenighthack.lockers.session.v1.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.selects.select
@@ -64,9 +65,23 @@ fun byteArrayIdentity(bytes: ByteArray): ByteArray {
     return bytes
 }
 
-class SessionStoreImpl(private val keyValueStore: KeyValueStore, private val database: Database, private val retentionPolicy: ConnectorRetentionPolicy = ConnectorRetentionPolicy()) : Store<StoredAck>(database, SessionStoreImplDefinitionV2), SessionStore {
+class SessionStoreImpl(
+    private val keyValueStore: KeyValueStore,
+    private val database: Database,
+    private val retentionPolicy: ConnectorRetentionPolicy = ConnectorRetentionPolicy(),
+    /** Wall clock for acknowledgement confirmation ages. */
+    private val clock: Clock = Clock.System,
+) : Store<StoredAck>(database, SessionStoreImplDefinitionV2), SessionStore {
+    /** The 0.1.22 constructor, kept for binary compatibility. */
+    @Deprecated("Binary compatibility", level = DeprecationLevel.HIDDEN)
+    constructor(keyValueStore: KeyValueStore, database: Database,
+        retentionPolicy: ConnectorRetentionPolicy = ConnectorRetentionPolicy()) :
+        this(keyValueStore, database, retentionPolicy, Clock.System)
+
     private val eventJournal = ConnectorEventJournal(database, retentionPolicy)
     private val ackAges = AckConfirmationAges(database)
+    /** Ends this handle's journal readers; see [LockersClient.clearForAccountSwitch]. */
+    internal fun retire() = eventJournal.retire()
     override suspend fun pruneEventsThrough(cursor: Long) = eventJournal.pruneThrough(cursor)
     override fun eventsAfter(cursor: Long) = eventJournal.after(cursor).filter { it.kind == 2 }
     override fun liveEvents() = eventJournal.live().filter { it.kind == 2 }
@@ -137,14 +152,15 @@ class SessionStoreImpl(private val keyValueStore: KeyValueStore, private val dat
             val original = get(roomIdEventIdKey.eq(listOf(BoundStoreKey.SerializedKey(roomIdKey.name.value, ack.roomIdRawValue), BoundStoreKey.SerializedKey(eventIdKey.name.value, ack.eventIdRawValue))))
             if (original != null && !original.confirmed) {
                 save(original.copy(confirmed = true))
-                ackAges.put(AckConfirmationAge(ack.roomIdRawValue, ack.eventIdRawValue, com.latenighthack.lockers.connector.internal.longBytes(Clock.System.now().toEpochMilliseconds())))
+                val confirmedAt = longBytes(clock.now().toEpochMilliseconds())
+                ackAges.put(AckConfirmationAge(ack.roomIdRawValue, ack.eventIdRawValue, confirmedAt))
             }
         }
     }
     override suspend fun pruneConfirmedAcksBefore(cutoffMillis: Long) {
         require(cutoffMillis >= 0); prepare(); ackAges.prepare()
         // Unknown legacy confirmation ages begin a conservative retention clock when first maintained.
-        val observedAt = com.latenighthack.lockers.connector.internal.longBytes(Clock.System.now().toEpochMilliseconds())
+        val observedAt = longBytes(clock.now().toEpochMilliseconds())
         var continuation: LocalContinuation? = null
         do {
             val page = database.transaction("connector-accept") {
@@ -598,6 +614,11 @@ class SubscriptionController(
         workState.update { it.copy(retiringEffects = it.occupiedEffects, queuedRooms = emptySet()) }
         controllerJob.cancel(); changes.close()
     }
+    /** After close: drop observable per-room outcomes so no previous account's rooms remain visible. */
+    internal fun forget() {
+        confirmations.value = Confirmations(); controllerFailure.value = null
+        workState.value = SubscriptionWorkState(maxEffects = workState.value.maxEffects)
+    }
 
 }
 
@@ -620,6 +641,29 @@ private class FatalStreamException(val error: StreamFatalError) : CancellationEx
 
 private class RetryableStreamException(message: String) : Exception(message)
 
+/**
+ * Signs DestroySession for [session] with [keySource]'s current session key and sends it. Returns
+ * whether the server confirmed. Servers also confirm a fresh proof for a session they already
+ * destroyed, so a retry after a lost reply reports the committed destruction.
+ */
+private const val DESTROY_NONCE_BYTES = 32
+private const val SESSION_SIGNING_VERSION = 2
+
+internal suspend fun sendSignedDestroy(
+    sessionService: ShardedSessionServiceRpc, keySource: AuthenticationKeySource, session: SessionId, clock: Clock,
+): Boolean {
+    val unsigned = DestroySessionRequest(sessionId = session.canonical())
+    val key = keySource.getSessionKeyPair()
+    val nonce = Random.nextBytes(DESTROY_NONCE_BYTES)
+    val issued = clock.now().toEpochMilliseconds()
+    val digest = SHA256.digest(unsigned.toByteArray())
+    val context = SessionSigning.context(SessionSigning.DESTROY, session.canonical(), digest, issued, nonce)
+    val signature = Signature(publicKey = Secp256R1Key.PublicKey(key.publicKey.encode()),
+        signature = key.privateKey.sign(context), signingVersion = SESSION_SIGNING_VERSION)
+    val proof = SessionProof(issuedAtMs = issued, nonce = nonce, signature = signature)
+    return sessionService.destroySession(unsigned.copy(proof = proof)).result.isOk()
+}
+
 // Optional observation complements the existing client configuration.
 @Suppress("LongParameterList")
 class Stream(
@@ -635,7 +679,25 @@ class Stream(
     private val observer: SyncObserver = SyncObserver.NONE,
     /** Optional owner-read hook (owner-only access policies); null leaves every request unchanged. */
     readAuthority: RoomReadAuthority? = null,
+    /** Wall clock for session proof `issued_at_ms`; inject one that matches a test server's clock. */
+    private val clock: Clock = Clock.System,
 ) {
+    /** The 0.1.22 constructor, kept for binary compatibility. */
+    @Deprecated("Binary compatibility", level = DeprecationLevel.HIDDEN)
+    constructor(
+        rpcClient: RpcClient,
+        keySource: AuthenticationKeySource,
+        sessionStore: SessionStore,
+        subscriptionStore: SubscriptionStore,
+        appVersion: Version,
+        telemetry: LockersTelemetry = LockersTelemetry.NONE,
+        coroutineContext: kotlin.coroutines.CoroutineContext = Dispatchers.Default,
+        heartbeatIntervalMillis: Long = PING_TIMEOUT,
+        heartbeatTimeoutMillis: Long = 2 * PING_TIMEOUT,
+        observer: SyncObserver = SyncObserver.NONE,
+    ) : this(rpcClient, keySource, sessionStore, subscriptionStore, appVersion, telemetry, coroutineContext,
+        heartbeatIntervalMillis, heartbeatTimeoutMillis, observer, null, Clock.System)
+
     init { require(heartbeatIntervalMillis > 0 && heartbeatTimeoutMillis > heartbeatIntervalMillis) }
     private val log: KmLog = logging()
     companion object {
@@ -668,11 +730,16 @@ class Stream(
     private val routing = rpcClient as? RoutingRpcClient
     /** Attaches owner attestations to reads and subscribes when a [RoomReadAuthority] is configured. */
     internal val readAttestor: OwnerReadAttestor? = readAuthority?.let { authority ->
-        OwnerReadAttestor(authority, { sessionIdSource.value }, { awaitSessionId() }) { operation, session, unsigned, nonce ->
+        OwnerReadAttestor(authority, { sessionIdSource.value }, { awaitSessionId() }) {
+                operation, session, unsigned, nonce ->
             signSessionRequest(operation, session, unsigned, nonce)
         }
     }
-    private val subscriptionController = SubscriptionController(rpcClient, subscriptionStore, sessionStore, sessionIdSource, telemetry = telemetry, coroutineContext = streamScope.coroutineContext, connectionSource = connectionState, signRequest = { op, session, unsigned -> signSessionRequest(op, session, unsigned) }).also { it.readAttestor = readAttestor }
+    private val subscriptionController = SubscriptionController(rpcClient, subscriptionStore, sessionStore,
+        sessionIdSource, telemetry = telemetry, coroutineContext = streamScope.coroutineContext,
+        connectionSource = connectionState,
+        signRequest = { op, session, unsigned -> signSessionRequest(op, session, unsigned) },
+    ).also { it.readAttestor = readAttestor }
     private val outgoingAcks = MutableSharedFlow<List<StoredAck>>()
 
     internal var hydrateSubscription: (suspend (RoomId, SessionId, Long) -> Unit)?
@@ -732,13 +799,18 @@ class Stream(
     val sessionId: StateFlow<SessionId?>
         get() = sessionIdSource
 
+    /** The 0.1.22 signature, kept for binary compatibility. */
+    @Deprecated("Binary compatibility", level = DeprecationLevel.HIDDEN)
+    suspend fun signSessionRequest(operation: String, session: SessionId, unsignedRequest: ByteArray): SessionProof =
+        signSessionRequest(operation, session, unsignedRequest, Random.nextBytes(32))
+
     /** Sign an unsigned unary request for the currently connected session incarnation. */
     suspend fun signSessionRequest(operation: String, session: SessionId, unsignedRequest: ByteArray,
                                    nonce: ByteArray = Random.nextBytes(32)): SessionProof {
         currentCoroutineContext().ensureActive()
         if (sessionId.value?.canonical() != session.canonical()) throw RetryableStreamException("Session changed before unary proof")
         val key = keySource.getSessionKeyPair()
-        val issued = Clock.System.now().toEpochMilliseconds()
+        val issued = clock.now().toEpochMilliseconds()
         val context = SessionSigning.context(operation, session, SHA256.digest(unsignedRequest), issued, nonce)
         val signature = key.privateKey.sign(context)
         if (sessionId.value?.canonical() != session.canonical()) throw RetryableStreamException("Session changed while signing unary proof")
@@ -747,6 +819,13 @@ class Stream(
     }
 
     private val revocationMutex = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * Signs and sends DestroySession for [session], which this stream no longer holds: an account
+     * clear retried after its first attempt removed the persisted id. Returns whether the server confirmed.
+     */
+    internal suspend fun destroyRecordedSession(session: SessionId): Boolean =
+        sendSignedDestroy(sessionService, keySource, session, clock)
 
     /** Terminal locally before sending revocation. An uncertain attempt retains its identity for explicit retry. */
     suspend fun destroySession() = revocationMutex.withLock {
@@ -757,14 +836,7 @@ class Stream(
         withContext(NonCancellable) { closeAndJoin() }
         currentCoroutineContext().ensureActive()
         check(sessionStore.getSessionId()?.canonical() == session) { "Session changed before revocation" }
-        val unsigned = DestroySessionRequest(sessionId = session)
-        val key = keySource.getSessionKeyPair()
-        val nonce = Random.nextBytes(32)
-        val issued = Clock.System.now().toEpochMilliseconds()
-        val context = SessionSigning.context(SessionSigning.DESTROY, session, SHA256.digest(unsigned.toByteArray()), issued, nonce)
-        val proof = SessionProof(issuedAtMs = issued, nonce = nonce, signature = Signature(
-            publicKey = Secp256R1Key.PublicKey(key.publicKey.encode()), signature = key.privateKey.sign(context), signingVersion = 2))
-        check(sessionService.destroySession(unsigned.copy(proof = proof)).result.isOk()) { "Session revocation rejected" }
+        check(sendSignedDestroy(sessionService, keySource, session, clock)) { "Session revocation rejected" }
         withContext(NonCancellable) {
             sessionStore.updateNextSequenceBytes(null)
             sessionStore.updateSessionId(null)
@@ -1060,6 +1132,9 @@ class Stream(
         subscriptionController.stop()
         streamJob.cancel()
     }
+
+    /** After [closeAndJoin]: drop in-memory per-account observations. */
+    internal fun forget() = subscriptionController.forget()
 }
 
 /** Bounded batching without debounce: the oldest ACK waits at most 20 ms. */

@@ -41,7 +41,16 @@ class DeliveryFrameBoundsTest {
             worker.drainOnce()
             assertEquals(1, store.pendingCount())
             assertTrue(accepted.size in 1..1023)
-            withTimeout(5000) { while (store.pendingCount() > 0) { delay(20); worker.drainOnce() } }
+            // The inbox expansion bound admits four ~8 MiB recipients per frame, so the retry carries
+            // ~255 full-size frames. That is CPU and allocation bound, so it is not held to a wall-clock
+            // budget (a slow runner took more than 5 s). Instead it must finish in one retry: wait for the
+            // backoff the failure scheduled, then a single claim delivers every remaining recipient.
+            val due = assertNotNull(store.nextDueAt(System.currentTimeMillis()), "the failed frame schedules a retry")
+            var idle = 0
+            while (!worker.drainOnce()) {
+                assertTrue(++idle < 100, "the retry never became claimable")
+                delay((due - System.currentTimeMillis()).coerceIn(1, 50))
+            }
             assertEquals(0, store.pendingCount())
             assertEquals(1024, accepted.size)
             assertTrue(calls >= 2)

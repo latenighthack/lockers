@@ -52,6 +52,8 @@ class LockerStoreImpl(private val database: Database, private val policy: com.la
     override suspend fun matchingRatchet(room: RoomId, publicKey: ByteArray) = archive.matching(room, publicKey)
     override suspend fun forgetArchivedRatchet(value: ArchivedRatchet) = archive.remove(value)
     private val eventJournal = ConnectorEventJournal(database, policy)
+    /** Ends this handle's journal readers when its client clears its account state. */
+    internal fun retire() = eventJournal.retire()
     override suspend fun acceptAtomically(action: suspend () -> Unit) { prepare(); database.transaction("connector-accept") { action() } }
     override suspend fun forgetLocker(expected: StoredLocker) {
         val snapshot = expected.detached()

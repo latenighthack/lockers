@@ -41,24 +41,21 @@ func DecodePublicKey(encoded []byte) (*ecdsa.PublicKey, bool) {
 	return key, true
 }
 
-// VerifyP256 mirrors ktcrypto 0.0.9 Secp256r1PublicKey.verify (JVM): ECDSA over P-256
-// with SHA-256 of message, where signature is raw r‖s split at len/2 into two unsigned
-// big-endian halves. Exactly as in Kotlin, an odd trailing byte is ignored, halves may
-// carry leading zero bytes, high-S values are accepted, and r or s outside [1, n-1]
-// fail. DER-encoded signatures are not understood (they fail as garbage halves). Any
-// public-key decoding failure is a verification failure.
+// VerifyP256 mirrors ktcrypto (0.0.10 and later) Secp256r1PublicKey.verify: ECDSA over
+// P-256 with SHA-256 of message, where signature is exactly 64 bytes of raw r‖s, each an
+// unsigned big-endian half. Any other length fails, high-S values are accepted, and r or
+// s outside [1, n-1] fail. DER-encoded signatures are not understood. Any public-key
+// decoding failure is a verification failure. (ktcrypto 0.0.9 split any length at len/2;
+// the 64-byte shape checks at every RPC call site made that unreachable.)
 //
 // The RPC layer additionally requires len(signature) == 64 (SignatureShape /
 // ValidSignature) before any of the call sites reach this function.
 func VerifyP256(publicKey, message, signature []byte) bool {
 	key, ok := DecodePublicKey(publicKey)
-	if !ok {
+	if !ok || len(signature) != SignatureLength {
 		return false
 	}
-	k := len(signature) / 2
-	if k == 0 {
-		return false
-	}
+	k := SignatureLength / 2
 	r := new(big.Int).SetBytes(signature[:k])
 	s := new(big.Int).SetBytes(signature[k : 2*k])
 	digest := sha256.Sum256(message)

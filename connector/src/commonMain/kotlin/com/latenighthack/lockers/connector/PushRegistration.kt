@@ -271,6 +271,8 @@ class PushRegistrationController(
     }
     suspend fun closeAndJoin() { stop(); job.join() }
     fun stop() { state.update { it.copy(closed = true) }; commands.close(); job.cancel() }
+    /** After close: drop desired credentials and session identity from the observable state. */
+    internal fun forget() { state.value = State(closed = true, loading = false) }
 }
 
 /** A credential-free view of desired push delivery state. */

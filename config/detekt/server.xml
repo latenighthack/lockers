@@ -1,6 +1,6 @@
-<?xml version='1.0' encoding='UTF-8'?>
+<?xml version="1.0" ?>
 <SmellBaseline>
-  <ManuallySuppressedIssues />
+  <ManuallySuppressedIssues></ManuallySuppressedIssues>
   <CurrentIssues>
     <ID>ComplexCondition:AgentWorkStore.kt$AgentWorkStore$(row.state != AgentWorkState.READY &amp;&amp; row.agentVersion != expectedVersion) || (row.state == AgentWorkState.RUNNING &amp;&amp; row.agentVersion.isEmpty())</ID>
     <ID>ComplexCondition:DeliveryWorker.kt$DeliveryWorker$batches.isEmpty() || batches.last().size == 64 || bytes + size &gt; 8 * 1024 * 1024 || expansion + item.expansionBytes &gt; InboxAdmission.MAX_BATCH_EXPANSION_BYTES</ID>
@@ -35,13 +35,14 @@
     <ID>ComplexCondition:WebPushEndpointPolicy.kt$WebPushEndpointPolicy$uri.scheme != "https" || uri.port !in listOf(-1, 443) || uri.userInfo != null || uri.fragment != null</ID>
     <ID>CyclomaticComplexMethod:DeliveryOutboxStore.kt$DeliveryOutboxStore$suspend fun claim(owner: String, now: Long, leaseMs: Long = 30_000, limit: Int = 4, eventsPerRoom: Int = 1): List&lt;ServerDeliveryIntent&gt;</ID>
     <ID>CyclomaticComplexMethod:DeliveryWorker.kt$DeliveryWorker$private suspend fun drainMeasured(roomLimit: Int): Boolean</ID>
+    <ID>CyclomaticComplexMethod:GoSigningFixturesTest.kt$GoSigningFixturesTest$private fun preimages(): List&lt;Map&lt;String, Any?&gt;&gt;</ID>
+    <ID>CyclomaticComplexMethod:GoSigningFixturesTest.kt$GoSigningFixturesTest$private fun toJson(value: Any?, indent: String = ""): String</ID>
     <ID>CyclomaticComplexMethod:LockVerifier.kt$LockVerifier$private suspend fun applyLockUnchecked(roomId: RoomId, grant: LockGrant, parentLockVersion: Long): LockOutcome</ID>
     <ID>CyclomaticComplexMethod:LockVerifier.kt$LockVerifier$private suspend fun applyRatchetUnchecked(lock: ServerLock, roomId: RoomId, lockerId: LockerId, parentVersion: Long, ratchet: PostLockerChangeRequest.Ratchet): RatchetOutcome</ID>
     <ID>CyclomaticComplexMethod:LockVerifier.kt$LockVerifier$private suspend fun applyUnlockUnchecked(roomId: RoomId, scope: LockScope, signature: Signature?, parentLockVersion: Long): UnlockOutcome</ID>
     <ID>CyclomaticComplexMethod:LockerWireValidation.kt$LockerWireValidation$private fun scan(bytes: ByteArray, start: Int, end: Int, shape: Shape): Boolean</ID>
     <ID>CyclomaticComplexMethod:MicrometerExtensions.kt$suspend fun &lt;T, U : com.latenighthack.ktbuf.proto.Enum&gt; MeterRegistry.trackResponse(key: String, resultProp: KProperty&lt;U&gt;, telemetry: LockersTelemetry = LockersTelemetry.NONE, callback: suspend () -&gt; T): T</ID>
     <ID>CyclomaticComplexMethod:ProtocolValidation.kt$ProtocolValidation$suspend fun change(value: com.latenighthack.lockers.room.v1.PostLockerChangeRequest, expectedRoom: RoomId): Boolean</ID>
-    <ID>CyclomaticComplexMethod:PushServiceImpl.kt$PushServiceImpl$fun start()</ID>
     <ID>CyclomaticComplexMethod:PushServiceImpl.kt$PushServiceImpl$private suspend fun processClaimedPush(claim: PushClaim)</ID>
     <ID>CyclomaticComplexMethod:PushSessionStore.kt$PushSessionStoreImpl$override suspend fun applyCredential(sessionId: ServerSessionId, backend: Int, encoded: ByteArray?, revision: Long): Boolean</ID>
     <ID>CyclomaticComplexMethod:RoomClaimStore.kt$JdbcRoomClaimStore$override suspend fun claim(roomId: RoomId, nodeId: String, nodeAddr: String, ttlMs: Long): RoomClaimRow</ID>
@@ -78,23 +79,25 @@
     <ID>LargeClass:RoomServiceImpl.kt$RoomServiceImpl : BaseServiceImplRoomServer</ID>
     <ID>LongMethod:ClaimLoadSoakTest.kt$ClaimLoadSoakTest$@Test fun `two-node claim cluster sustains the target write load`()</ID>
     <ID>LongMethod:DeliveryWorker.kt$DeliveryWorker$private suspend fun drainMeasured(roomLimit: Int): Boolean</ID>
+    <ID>LongMethod:GoSigningFixturesTest.kt$GoSigningFixturesTest$private fun preimages(): List&lt;Map&lt;String, Any?&gt;&gt;</ID>
+    <ID>LongMethod:GoSigningFixturesTest.kt$GoSigningFixturesTest$private suspend fun lockScenarios(): List&lt;Map&lt;String, Any?&gt;&gt;</ID>
+    <ID>LongMethod:GoSigningFixturesTest.kt$GoSigningFixturesTest$private suspend fun sessionScenarios(): List&lt;Map&lt;String, Any?&gt;&gt;</ID>
     <ID>LongMethod:LockVerifier.kt$LockVerifier$private suspend fun applyLockUnchecked(roomId: RoomId, grant: LockGrant, parentLockVersion: Long): LockOutcome</ID>
     <ID>LongMethod:RoomServiceImpl.kt$RoomServiceImpl$override suspend fun deleteLocker( context: GrpcRequestContext, request: DeleteLockerRequest )</ID>
     <ID>LongMethod:RoomServiceImpl.kt$RoomServiceImpl$private suspend fun performLockerChange(request: PostLockerChangeRequest, pendingEvents: MutableList&lt;Event&gt;, pendingWrites: MutableList&lt;ServerLocker&gt;, prefetchedLocker: ServerLocker?, prefetchedLock: ServerLock? = null, prefetchLocks: Boolean = false): PostLockerChangeResponse</ID>
     <ID>LongMethod:SessionInboxStore.kt$SessionInboxStoreImpl$override suspend fun acceptClientEvents(events: List&lt;Pair&lt;ServerSessionEvent, Event&gt;&gt;): List&lt;Pair&lt;ServerSessionEvent, Event&gt;&gt;</ID>
     <ID>LongMethod:SessionServiceImpl.kt$SessionServiceImpl$override fun watchSession( context: GrpcRequestContext, request: Flow&lt;WatchSessionRequest&gt; ): Flow&lt;StreamControlEvent&lt;WatchSessionResponse&gt;&gt;</ID>
     <ID>LongMethod:SessionServiceImpl.kt$SessionServiceImpl$private suspend fun WatchSessionResponse_OpenBuilder.observedHandleOpen(open: WatchSessionRequest.Open): ServerSessionId?</ID>
-    <ID>LongParameterList:ClaimContext.kt$ClaimContext$( /** Unique process incarnation; direct embedders must never share this value across live processes. */ val nodeId: String, val advertiseAddr: String, val roomClaims: RoomClaimStore, val sessionGateways: SessionGatewayStore, val pool: PeerConnectionPool, val ttlMs: Long, val renewMs: Long, val meters: ClaimMetrics, /** Set by [fromConfig] so [close] can release the coordination pool it created. */ private val ownedJdbcPool: ClaimJdbcPool? = null, )</ID>
     <ID>LongParameterList:ClaimRenewalService.kt$ClaimRenewalService$( private val roomClaims: RoomClaimStore, private val ownership: ClaimRoomOwnership, private val nodeId: String, private val ttlMs: Long, private val renewIntervalMs: Long, private val meters: ClaimMetrics, /** Invoked after any demotion so the component can evict room caches. */ private val onDemoted: suspend () -&gt; Unit = {}, /** The session-registry renew round (claim mode wires `ClaimSessionRegistry::renewRound`). */ private val sessionRenewRound: suspend () -&gt; Unit = {}, /** Session-registry drain, run alongside [RoomClaimStore.releaseAll] on stop. */ private val sessionReleaseAll: suspend () -&gt; Unit = {}, private val clock: () -&gt; Long = System::currentTimeMillis, private val telemetry: LockersTelemetry = LockersTelemetry.NONE, )</ID>
     <ID>LongParameterList:ClaimRoomOwnership.kt$ClaimRoomOwnership$( private val store: RoomClaimStore, private val selfNodeId: String, private val advertiseAddr: String, private val ttlMs: Long, renewIntervalMs: Long, private val meters: ClaimMetrics, private val nonOwnerCacheTtlMs: Long = NON_OWNER_CACHE_TTL_MS, private val clock: () -&gt; Long = System::currentTimeMillis, )</ID>
     <ID>LongParameterList:ClusterContext.kt$ClusterContext$( val router: ShardRouter, val sessionGateways: RemoteGateway&lt;SessionGatewayService&gt;, val pushGateways: RemoteGateway&lt;PushGatewayService&gt;, val ownerCoordinator: OwnershipCoordinator? = null, val roomKeyspaces: List&lt;Keyspace&gt; = listOf(Keyspace(0L)), val ownerMetrics: OwnerLifecycleMetrics = OwnerLifecycleMetrics.NONE, /** Null only for trusted legacy embeddings with directly reachable ring addresses. */ sessionPublicAddresses: Map&lt;NodeId, String&gt;? = null, )</ID>
+    <ID>LongParameterList:GoSigningFixturesTest.kt$GoSigningFixturesTest.Scenario$(note: String, locker: LockerId, parentVersion: Long, contentHash: ByteArray, sig: SigSpec?, notificationWire: String?)</ID>
+    <ID>LongParameterList:GoSigningFixturesTest.kt$GoSigningFixturesTest.Scenario$(note: String, locker: LockerId, parentVersion: Long, newPublicKey: ByteArray?, sharedKeysWire: List&lt;String&gt;, sig: SigSpec?)</ID>
+    <ID>LongParameterList:GoSigningFixturesTest.kt$GoSigningFixturesTest.Scenario$(note: String, scope: LockScope, publicKey: ByteArray, sig: SigSpec?, authorityVersion: Long, scopeVersion: Long, parentLockVersion: Long)</ID>
+    <ID>LongParameterList:GoSigningFixturesTest.kt$GoSigningFixturesTest.SessionScenario$(key: String, operation: String, sid: ByteArray, request: ByteArray, issuedAt: Long, nonceByte: Int, version: Int = 2, nonceSize: Int = 32, der: Boolean = false, truncate: Boolean = false, withKey: Boolean = false, withBadKey: Boolean = false, padding: Int = 0)</ID>
     <ID>LongParameterList:LockVerifier.kt$LockVerifier$( lock: ServerLock, roomId: RoomId, lockerId: LockerId, parentVersion: Long, contentHash: ByteArray, signature: Signature?, notification: Notification? = null, )</ID>
-    <ID>LongParameterList:PushServiceImpl.kt$PushServiceImpl$( private val pushSessionStore: PushSessionStore, private val pushQueueStore: PushQueueStore, private val pushDeadLetterStore: PushDeadLetterStore, private val meterRegistry: MeterRegistry, private val pushProviders: List&lt;PushProvider&gt;, private val dispatch: PushDispatchConfig = PushDispatchConfig.DEFAULT, private val telemetry: LockersTelemetry = LockersTelemetry.NONE, private val coroutineContext: kotlin.coroutines.CoroutineContext = kotlin.coroutines.EmptyCoroutineContext, )</ID>
     <ID>LongParameterList:PushServiceTest.kt$PushServiceTest.Harness$( val impl: PushServiceImpl, val sessionStore: PushSessionStoreImpl, val deadLetterStore: PushDeadLetterStoreImpl, val registry: SimpleMeterRegistry, val client: LocalPushServiceRpc, val gateway: LocalPushGatewayServiceRpc, val admin: LocalPushAdminServiceRpc, )</ID>
-    <ID>LongParameterList:RoomServiceImpl.kt$RoomServiceImpl$( private val subscriptionStore: SubscriptionStore, private val lockerStore: LockerStore, private val lockStore: LockStore, private val sessionGatewayDiscovery: SessionGatewayDiscovery, private val roomOwnership: RoomOwnership, private val agentRegistry: LockerAgentRegistry, private val meterRegistry: MeterRegistry, private val config: LockersConfig, deliveryOutbox: DeliveryOutboxStore? = null, private val telemetry: LockersTelemetry = LockersTelemetry.NONE, private val coroutineContext: kotlin.coroutines.CoroutineContext = kotlin.coroutines.EmptyCoroutineContext, private val agentTimeoutMs: Long = 30_000, private val agentMaxAttempts: Int = 8, private val cpuAdmission: CpuAdmission = CpuAdmission(config.resourceLimits), )</ID>
-    <ID>LongParameterList:RoomServiceImpl.kt$RoomServiceImpl$(request: PostLockerChangeRequest, pendingEvents: MutableList&lt;Event&gt;, pendingWrites: MutableList&lt;ServerLocker&gt;, prefetchedLocker: ServerLocker?, prefetchedLock: ServerLock? = null, prefetchLocks: Boolean = false)</ID>
     <ID>LongParameterList:SessionProofVerifier.kt$SessionProofVerifier$(operation: String, sessionId: SessionId?, proof: SessionProof?, encodedRequest: ByteArray, rejected: () -&gt; T, mutation: suspend () -&gt; T)</ID>
-    <ID>LongParameterList:SessionServiceImpl.kt$SessionServiceImpl$( private val sessionStore: SessionStore, private val sessionInboxStore: SessionInboxStore, private val meterRegistry: MeterRegistry, private val pushGatewayDiscovery: PushGatewayDiscovery, private val sessionOwnership: SessionOwnership, private val config: LockersConfig, private val sessionRegistry: SessionRegistry = SessionRegistry.Noop, private val pushDelivery: PushDeliveryStore? = null, private val telemetry: LockersTelemetry = LockersTelemetry.NONE, private val coroutineContext: kotlin.coroutines.CoroutineContext = kotlin.coroutines.EmptyCoroutineContext, private val cpuAdmission: CpuAdmission = CpuAdmission(config.resourceLimits), )</ID>
     <ID>LongParameterList:ShardCountReshardTest.kt$ShardCountReshardTest$( id: NodeId, sim: SimCluster, subs: SubscriptionStoreImpl, lockers: LockerStoreImpl, locks: LockStoreImpl, scope: CoroutineScope, )</ID>
     <ID>LongParameterList:SnapshotStore.kt$SnapshotStore$(operation: Int, room: RoomId, session: SessionId?, spaces: Set&lt;Long&gt;, pageSize: Int, intentRevision: Long)</ID>
     <ID>LongParameterList:SnapshotStore.kt$SnapshotStore$(operation: Int, room: RoomId, session: SessionId?, spaces: Set&lt;Long&gt;, pageSize: Int, sequence: Long, lockers: List&lt;IdentifiedLocker&gt;, intentRevision: Long = 0)</ID>
@@ -118,7 +121,6 @@
     <ID>MagicNumber:AgentWorkStore.kt$AgentWorkStore$60</ID>
     <ID>MagicNumber:AgentWorkStore.kt$AgentWorkStore$64</ID>
     <ID>MagicNumber:AgentWorkStore.kt$AgentWorkStore$72</ID>
-    <ID>MagicNumber:AgentWorkflow.kt$AgentWorkflow$60_000</ID>
     <ID>MagicNumber:ClaimMetrics.kt$ClaimMetrics$1000</ID>
     <ID>MagicNumber:CpuAdmission.kt$CpuAdmission$1024</ID>
     <ID>MagicNumber:CpuAdmission.kt$CpuAdmission$1_000_000_000.0</ID>
@@ -400,27 +402,17 @@
     <ID>MaxLineLength:AgentWorkDefinitionV2.kt$AgentWorkDefinitionV2$val completed = nullableBytesIndex(IndexName("completed_ordered"), ServerAgentWork::completedOrder, "ordered-completed-v2")</ID>
     <ID>MaxLineLength:AgentWorkDefinitionV2.kt$private val ServerAgentWork.completedOrder: ByteArray? get() = if (AgentWorkState.terminal(state)) OrderedKeyEncoding.long(completedAt) else null</ID>
     <ID>MaxLineLength:AgentWorkDefinitionV2.kt$private val ServerAgentWork.roomOrder: ByteArray get() = agentRoomPrefix(roomId) + OrderedKeyEncoding.long(sourceOrder) + writeRequestId</ID>
-    <ID>MaxLineLength:AgentWorkStore.kt$AgentWorkStore$check</ID>
-    <ID>MaxLineLength:AgentWorkStore.kt$AgentWorkStore$check(database.count(AgentWorkDefinitionV2.storeName, AgentWorkDefinitionV2.id.query(1)) &lt; globalCapacity) { "Agent journal global capacity exceeded" }</ID>
-    <ID>MaxLineLength:AgentWorkStore.kt$AgentWorkStore$check(database.count(AgentWorkDefinitionV2.storeName, roomQuery(AgentWorkDefinitionV2.room, room.rawValue, 1)) &lt; roomCapacity) { "Agent journal room capacity exceeded" }</ID>
-    <ID>MaxLineLength:AgentWorkStore.kt$AgentWorkStore$createdAt = old?.createdAt ?: clock().coerceAtLeast(1)</ID>
     <ID>MaxLineLength:AgentWorkStore.kt$AgentWorkStore$database</ID>
     <ID>MaxLineLength:AgentWorkStore.kt$AgentWorkStore$effectKey = SHA256.digest("lockers.agent.effect.v1".encodeToByteArray() + id)</ID>
     <ID>MaxLineLength:AgentWorkStore.kt$AgentWorkStore$if</ID>
-    <ID>MaxLineLength:AgentWorkStore.kt$AgentWorkStore$if (AgentWorkState.terminal(row.state) || row.state == AgentWorkState.INDETERMINATE || row.leaseUntil &gt; now) return@transaction null</ID>
-    <ID>MaxLineLength:AgentWorkStore.kt$AgentWorkStore$if (row.state != AgentWorkState.INDETERMINATE || !row.effectKey.contentEquals(expectedEffectKey)) return@transaction null</ID>
     <ID>MaxLineLength:AgentWorkStore.kt$AgentWorkStore$leaseOwner = java.util.UUID.randomUUID().toString()</ID>
     <ID>MaxLineLength:AgentWorkStore.kt$AgentWorkStore$private</ID>
-    <ID>MaxLineLength:AgentWorkStore.kt$AgentWorkStore$private suspend fun current(claim: ServerAgentWork)</ID>
     <ID>MaxLineLength:AgentWorkStore.kt$AgentWorkStore$save</ID>
     <ID>MaxLineLength:AgentWorkStore.kt$AgentWorkStore$save(row.copy(state = AgentWorkState.INDETERMINATE, leaseOwner = "", leaseUntil = 0, failure = "Execution interrupted or installed agent version changed"))</ID>
-    <ID>MaxLineLength:AgentWorkStore.kt$AgentWorkStore$save(row.copy(state = AgentWorkState.PENDING, leaseOwner = "", leaseUntil = clock() + delayMs, failure = reason.take(1024)))</ID>
     <ID>MaxLineLength:AgentWorkStore.kt$AgentWorkStore$state = if (applied) AgentWorkState.APPLIED else AgentWorkState.PENDING</ID>
     <ID>MaxLineLength:AgentWorkStore.kt$AgentWorkStore$state = state</ID>
     <ID>MaxLineLength:AgentWorkStore.kt$AgentWorkStore$suspend</ID>
     <ID>MaxLineLength:AgentWorkStore.kt$AgentWorkStore$val</ID>
-    <ID>MaxLineLength:AgentWorkStore.kt$AgentWorkStore$val first = database.query(AgentWorkDefinitionV2.storeName, roomQuery(AgentWorkDefinitionV2.active, room.rawValue, 1)).records.firstOrNull()?.let(::decode)</ID>
-    <ID>MaxLineLength:AgentWorkStore.kt$AgentWorkStore$val page = database.query(AgentWorkDefinitionV2.storeName, AgentWorkDefinitionV2.due.query(64, upper = OrderedKeyEncoding.long(now), after = after))</ID>
     <ID>MaxLineLength:AgentWorkStore.kt$AgentWorkStore$val state = when { response.agentPending || response.agentIndeterminate -&gt; AgentWorkState.INDETERMINATE; response.agentFailed -&gt; AgentWorkState.FAILED; else -&gt; AgentWorkState.APPLIED }</ID>
     <ID>MaxLineLength:AgentWorkflowPgTest.kt$AgentWorkflowPgTest$@Test</ID>
     <ID>MaxLineLength:AgentWorkflowPgTest.kt$AgentWorkflowPgTest$DriverManager.getConnection(base).use { it.createStatement().use { s -&gt; s.execute("DROP SCHEMA $schema CASCADE") } }</ID>
@@ -563,12 +555,9 @@
     <ID>MaxLineLength:DeliveryOutboxStore.kt$DeliveryOutboxStore$return</ID>
     <ID>MaxLineLength:DeliveryOutboxStore.kt$DeliveryOutboxStore$return delegate.query(entriesDefinition.storeName, entriesDefinition.parked.query(limit)).records.map(::decodeEntry)</ID>
     <ID>MaxLineLength:DeliveryOutboxStore.kt$DeliveryOutboxStore$suspend</ID>
-    <ID>MaxLineLength:DeliveryOutboxStore.kt$DeliveryOutboxStore$suspend fun &lt;T&gt; atomic(roomId: RoomId, block: suspend () -&gt; T): T</ID>
     <ID>MaxLineLength:DeliveryOutboxStore.kt$DeliveryOutboxStore$suspend fun prepareStores()</ID>
     <ID>MaxLineLength:DeliveryOutboxStore.kt$DeliveryOutboxStore$val next = current.copy(leaseOwner = "$owner:${java.util.UUID.randomUUID()}", leaseUntil = now + leaseMs, attempts = current.attempts + 1)</ID>
     <ID>MaxLineLength:DeliveryOutboxStore.kt$DeliveryOutboxStore$val snapshot = if (raw is ServerWriteReceipt) raw else ServerWriteReceipt.fromByteArray(raw as ByteArray)</ID>
-    <ID>MaxLineLength:DeliveryOutboxStore.kt$DeliveryOutboxStore.Entries$private</ID>
-    <ID>MaxLineLength:DeliveryOutboxStore.kt$DeliveryOutboxStore.Heads$private</ID>
     <ID>MaxLineLength:DeliveryOutboxStore.kt$DeliveryOutboxStore.RoomSequences$private</ID>
     <ID>MaxLineLength:DeliveryOutboxStore.kt$DeliveryOutboxStore.WriteReceipts$BoundStoreKey.SerializedKey(room.name.value, roomId.toByteArray())</ID>
     <ID>MaxLineLength:DeliveryOutboxStore.kt$DeliveryOutboxStore.WriteReceipts$private</ID>
@@ -595,7 +584,6 @@
     <ID>MaxLineLength:DeliveryWorker.kt$DeliveryWorker$catch (e: Exception) { meters?.safeMeters { counter("lockers.delivery.failures", "queue", queue).increment() }; logger.warn("delivery gateway retry; {} events remain recoverable", routed.size, e) }</ID>
     <ID>MaxLineLength:DeliveryWorker.kt$DeliveryWorker$catch (e: Exception) { meters?.safeMeters { counter("lockers.delivery.failures", "queue", queue).increment() }; logger.warn("delivery outbox iteration failed", e); delay(250) }</ID>
     <ID>MaxLineLength:DeliveryWorker.kt$DeliveryWorker$check(baseBytes + sessionBytes &lt;= budget &amp;&amp; recipientExpansion &lt;= InboxAdmission.MAX_BATCH_EXPANSION_BYTES) { "Delivery recipient cannot fit the gateway protocol frame" }</ID>
-    <ID>MaxLineLength:DeliveryWorker.kt$DeliveryWorker$class</ID>
     <ID>MaxLineLength:DeliveryWorker.kt$DeliveryWorker$fun close()</ID>
     <ID>MaxLineLength:DeliveryWorker.kt$DeliveryWorker$if</ID>
     <ID>MaxLineLength:DeliveryWorker.kt$DeliveryWorker$if (chunk.isNotEmpty()) requests.add(RoutedDelivery(intent, PostEventRequest(chunk.toList(), event), expansion))</ID>
@@ -608,7 +596,6 @@
     <ID>MaxLineLength:DeliveryWorker.kt$DeliveryWorker$requests.add(RoutedDelivery(intent, PostEventRequest(chunk.toList(), event), expansion))</ID>
     <ID>MaxLineLength:DeliveryWorker.kt$DeliveryWorker$suspend fun drainOnce(roomLimit: Int = 4): Boolean</ID>
     <ID>MaxLineLength:DeliveryWorker.kt$DeliveryWorker$try</ID>
-    <ID>MaxLineLength:DeliveryWorker.kt$DeliveryWorker$val</ID>
     <ID>MaxLineLength:DeliveryWorker.kt$DeliveryWorker$val groups = discovery.resolveGroups(intents.flatMap { it.pendingSessions }.map { SessionId(it.rawValue) }.distinct())</ID>
     <ID>MaxLineLength:DeliveryWorker.kt$DeliveryWorker$val recipientExpansion = InboxAdmission.recipientExpansionBytes(intent.encodedEvent.size, encodedSessionSize)</ID>
     <ID>MaxLineLength:DeliveryWorker.kt$DeliveryWorker$}</ID>
@@ -628,6 +615,163 @@
     <ID>MaxLineLength:GatewayBoundaryTest.kt$GatewayBoundaryTest$val request = HttpRequest.newBuilder(uri).header(PEER_TOKEN_HEADER, token).POST(HttpRequest.BodyPublishers.ofByteArray(byteArrayOf(10, 0))).build()</ID>
     <ID>MaxLineLength:GatewayBoundaryTest.kt$GatewayBoundaryTest$val server = embeddedServer(CIO, host = "127.0.0.1", port = 0) { install(WebSockets); routing { monolith(component) } }</ID>
     <ID>MaxLineLength:GatewayBoundaryTest.kt$GatewayBoundaryTest$val uri = URI("http://127.0.0.1:$port/api/${descriptor.packageName}.${descriptor.serviceName}/${descriptor.methods.last().methodName}")</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$"0a0412020a01" + "0a050a0368697a"</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$"0b08010c"</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$"12031201041203120105"</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$"66 bytes zero-padded halves" to Triple(a.public, message, byteArrayOf(0) + raw.copyOfRange(0, 32) + 0 + raw.copyOfRange(32, 64))</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$"80"</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$"SessionProof"</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$"SharedKey"</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$"Signature"</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$"comment" to "Generated by server/src/test/kotlin/com/latenighthack/lockers/server/GoSigningFixturesTest.kt; do not edit."</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$"contentHash" to hex(hash)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$"hex" to hex(LockerSigning.ratchetContextV2(RoomId(rooms[0]), locker, 3, 4, keys["d"]!!.public, decoded))</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$"hex" to hex(LockerSigning.writeContextV2(RoomId(rooms[0]), locker, v.first, v.second, hashes[2], notification))</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$"issuedAtMs" to -5L</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$"keys" to keys.values.map { linkedMapOf("name" to it.name, "private" to hex(it.private), "public" to hex(it.public)) }</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$"newPublicKey" to hex(keys["b"]!!.public)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$"r plus n" to Triple(a.public, message, (ByteArray(64) + (r + curveOrder).toByteArray()).takeLast(32).toByteArray() + raw.copyOfRange(32, 64))</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$"sessionId" to decoded.sessionId?.let { hex(it.toByteArray()) }</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$"shape" to CpuAdmission.signatureShape(sig, required)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$LockScope(kind = LockScopeKind.LOCK_SCOPE_LOCKER, keyspace = LockerKeyspace(5), lockerRawValue = byteArrayOf(9, 8))</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$SessionSigning.DESTROY to { b -&gt; com.latenighthack.lockers.session.v1.DestroySessionRequest.fromByteArray(b).let { Decoded(it.sessionId, it.proof, it.copy(proof = null).toByteArray()) } }</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$SessionSigning.REGISTER_PUSH to { b -&gt; com.latenighthack.lockers.push.v1.RegisterSessionRequest.fromByteArray(b).let { Decoded(it.sessionId, it.proof, it.copy(proof = null).toByteArray()) } }</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$SessionSigning.SNAPSHOT to "0a030a0102" + "12030a0101" + "1a020805" + "1a00" + "1a020807" + "50ffffffffffffffffff01" + "5a0201ff" + "2009"</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$SessionSigning.SNAPSHOT to { b -&gt; com.latenighthack.lockers.room.v1.SubscribeAndSnapshotRequest.fromByteArray(b).let { Decoded(it.sessionId, it.proof, it.copy(proof = null).toByteArray()) } }</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$SessionSigning.SUBSCRIPTION to { b -&gt; com.latenighthack.lockers.room.v1.SubscriptionRequest.fromByteArray(b).let { Decoded(it.sessionId, it.proof, it.copy(proof = null).toByteArray()) } }</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$SessionSigning.UNREGISTER_PUSH</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$SessionSigning.UNREGISTER_PUSH to { b -&gt; com.latenighthack.lockers.push.v1.UnregisterSessionRequest.fromByteArray(b).let { Decoded(it.sessionId, it.proof, it.copy(proof = null).toByteArray()) } }</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$assertEquals(file.readText(), produced, "signing-v1-cases.json drifted from Kotlin; regenerate with LOCKERS_WRITE_GO_FIXTURES=1")</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$byteArrayOf(5) + a.copyOfRange(1, 33)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$if (verifier.authorize(op, decoded.sessionId, decoded.proof, decoded.withoutProof, { false }) { true }) "accepted" else "rejected"</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$is Map&lt;*, *&gt;</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$linkedMapOf</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$lock</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$lock("invalid grant key", LockScope(kind = LockScopeKind.LOCK_SCOPE_KEYSPACE, keyspace = LockerKeyspace(9)), a.copyOf(32), null, 0, 0, 0)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$lock("invalid room scope keyspace", LockScope(kind = LockScopeKind.LOCK_SCOPE_ROOM, keyspace = LockerKeyspace(1)), c, null, 0, 0, 0)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$lock("invalid scope", LockScope(kind = LockScopeKind.LOCK_SCOPE_LOCKER, keyspace = LockerKeyspace(5)), c, null, 0, 0, 0)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$lock("keyspace signed by wrong key", ksScope, b, v1("b", LockerSigning.grantContext(r, ksScope, b)), 0, 0, 0)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$lock("locker 6/01 under keyspace 6", l61, d, v2("c", LockerSigning.grantContextV2(r, l61, d, 1, 0)), 1, 0, 0)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$lock("negative authority version", LockScope(kind = LockScopeKind.LOCK_SCOPE_KEYSPACE, keyspace = LockerKeyspace(9)), b, null, -1, 0, 0)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$lock("negative parent version", LockScope(kind = LockScopeKind.LOCK_SCOPE_KEYSPACE, keyspace = LockerKeyspace(9)), b, null, 0, 0, -1)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$lock("replayed v2 grant on retired incarnation", lockerScope, c, v2("b", LockerSigning.grantContextV2(r, lockerScope, c, 1, 0)), 1, 0, 2)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$lock("root signed by other key", roomScope, a, v1("a", LockerSigning.grantContext(r, roomScope, a)), 0, 0, 0)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$lock("root signed by room key", roomScope, a, v2("d", LockerSigning.grantContextV2(r, roomScope, a, 0, 0)), 0, 0, 0)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$lock("v1 grant on later incarnation", lockerScope, c, v1("a", LockerSigning.grantContext(r, lockerScope, c)), 0, 0, 2)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$lock("v1 grant under a rotated parent", ksScope, d, v1("b", LockerSigning.grantContext(r, ksScope, d)), 0, 0, 0)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$lock("v1 grant with nonzero grant versions", ksScope, b, v1("a", LockerSigning.grantContext(r, ksScope, b)), 1, 0, 0)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$lock("v1 grant with signing version 3", ksScope, b, SigSpec(3, sign(keys["a"]!!, LockerSigning.grantContext(r, ksScope, b))), 0, 0, 0)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$lock("v2 grant authority mismatch", lockerScope, c, v2("b", LockerSigning.grantContextV2(r, lockerScope, c, 2, 0)), 2, 0, 0)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$lock("v2 grant from room at incarnation 2", lockerScope, c, v2("a", LockerSigning.grantContextV2(r, lockerScope, c, 1, 2)), 1, 2, 2)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$lock("v2 grant signed by room key, parent is keyspace", lockerScope, c, v2("a", LockerSigning.grantContextV2(r, lockerScope, c, 1, 0)), 1, 0, 0)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$lock("v2 grant under a rotated parent", ksScope, d, v2("b", LockerSigning.grantContextV2(r, ksScope, d, 2, 0)), 2, 0, 0)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$lock("v2 locker grant", lockerScope, c, v2("b", LockerSigning.grantContextV2(r, lockerScope, c, 1, 0)), 1, 0, 0)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$out</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$private</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$ratchet</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$ratchet("ratchet at max incarnation", id, 0, b, emptyList(), v2("a", LockerSigning.ratchetContextV2(r, id, 0, Long.MAX_VALUE, b, emptyList())))</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$ratchet("ratchet negative parent", id, -1, b, emptyList(), v1("a", LockerSigning.ratchetContext(r, id, -1, b)))</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$ratchet("ratchet signed by new key", id, 0, b, emptyList(), v1("b", LockerSigning.ratchetContext(r, id, 0, b)))</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$ratchet("ratchet to invalid key", id, 0, byteArrayOf(2) + ByteArray(32) { -1 }, emptyList(), v1("a", LockerSigning.ratchetContext(r, id, 0, byteArrayOf(2) + ByteArray(32) { -1 })))</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$ratchet("v1 ratchet cannot carry shared keys", id, 0, b, listOf("0a030a0102120103"), v1("a", LockerSigning.ratchetContext(r, id, 0, b)))</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$return list.map { linkedMapOf("hex" to hex(it), "valid" to ProtocolValidation.publicKey(it), "shape" to CpuAdmission.keyShape(it)) }</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$seed(1, 3, byteArrayOf(), 4, LockState(locked = true, scope = LockScope(kind = LockScopeKind.LOCK_SCOPE_KEYSPACE, keyspace = LockerKeyspace(3)), lockVersion = 4))</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$seed(1, 4, byteArrayOf(), 1, LockState(locked = false, scope = LockScope(kind = LockScopeKind.LOCK_SCOPE_KEYSPACE, keyspace = LockerKeyspace(4)), lockVersion = 1))</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$seed(2, 0, byteArrayOf(), Long.MAX_VALUE, LockState(locked = true, scope = roomScope, publicKey = Secp256R1Key.PublicKey(a), lockVersion = Long.MAX_VALUE))</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$sessions.updateSession(ServerSession(ServerSessionId(sid.rawValue), ByteArray(32), keys["a"]!!.public))</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("63-byte signature", SessionSigning.SUBSCRIPTION, sid, proof("a", SessionSigning.SUBSCRIPTION, sid, request, start, 12, truncate = true), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("DER signature", SessionSigning.SUBSCRIPTION, sid, proof("a", SessionSigning.SUBSCRIPTION, sid, request, start, 11, der = true), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("after window prune the original proof is expired", SessionSigning.SUBSCRIPTION, sid, proof("a", SessionSigning.SUBSCRIPTION, sid, request, start, 1), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("empty request", SessionSigning.UNREGISTER_PUSH, sid, proof("a", SessionSigning.UNREGISTER_PUSH, sid, byteArrayOf(), start, 21), byteArrayOf())</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("empty session id", SessionSigning.SUBSCRIPTION, byteArrayOf(), proof("a", SessionSigning.SUBSCRIPTION, byteArrayOf(), request, start, 18), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("expired by one millisecond", SessionSigning.SUBSCRIPTION, sid, proof("a", SessionSigning.SUBSCRIPTION, sid, request, start - 60_001, 6), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("expired rows are pruned", SessionSigning.SUBSCRIPTION, s3, proof("c", SessionSigning.SUBSCRIPTION, s3, request, t + 65_001, 8), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("fresh proof after prune", SessionSigning.SUBSCRIPTION, sid, proof("a", SessionSigning.SUBSCRIPTION, sid, request, start + 65_001, 1), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("future skew exceeded", SessionSigning.SUBSCRIPTION, sid, proof("a", SessionSigning.SUBSCRIPTION, sid, request, start + 5_001, 8), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("max future skew", SessionSigning.SUBSCRIPTION, sid, proof("a", SessionSigning.SUBSCRIPTION, sid, request, start + 5_000, 7), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("missing session id", SessionSigning.SUBSCRIPTION, null, proof("a", SessionSigning.SUBSCRIPTION, sid, request, start, 17), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("nonce 31 bytes", SessionSigning.SUBSCRIPTION, sid, proof("a", SessionSigning.SUBSCRIPTION, sid, request, start, 10, nonceSize = 31), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("nonce 33 bytes", SessionSigning.SUBSCRIPTION, sid, proof("a", SessionSigning.SUBSCRIPTION, sid, request, start, 10, nonceSize = 33), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("oldest accepted issue time", SessionSigning.SUBSCRIPTION, sid, proof("a", SessionSigning.SUBSCRIPTION, sid, request, start - 60_000, 5), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("operation mismatch", SessionSigning.SNAPSHOT, sid, proof("a", SessionSigning.SUBSCRIPTION, sid, request, start, 2), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("proof just under 512 bytes", SessionSigning.SUBSCRIPTION, sid, proof("a", SessionSigning.SUBSCRIPTION, sid, request, start, 16, padding = 300), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("proof larger than 512 bytes", SessionSigning.SUBSCRIPTION, sid, proof("a", SessionSigning.SUBSCRIPTION, sid, request, start, 15, padding = 420), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("register push", SessionSigning.REGISTER_PUSH, sid, proof("a", SessionSigning.REGISTER_PUSH, sid, request, start, 20), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("replayed nonce", SessionSigning.SUBSCRIPTION, sid, proof("a", SessionSigning.SUBSCRIPTION, sid, request, start, 1), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("request digest mismatch", SessionSigning.SUBSCRIPTION, sid, proof("a", SessionSigning.SUBSCRIPTION, sid, request, start, 3), byteArrayOf(1))</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("revoked session cannot subscribe", SessionSigning.SUBSCRIPTION, byteArrayOf(6), proof("c", SessionSigning.SUBSCRIPTION, byteArrayOf(6), request, start, 24), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("revoked session may still prove destroy", SessionSigning.DESTROY, byteArrayOf(6), proof("c", SessionSigning.DESTROY, byteArrayOf(6), request, start, 25), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("rows expiring exactly now are not yet pruned", SessionSigning.SUBSCRIPTION, s3, proof("c", SessionSigning.SUBSCRIPTION, s3, request, t + 65_000, 7), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("s1 first", SessionSigning.SUBSCRIPTION, s1, proof("a", SessionSigning.SUBSCRIPTION, s1, request, t, 1), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("s1 invalid signature is rejected before capacity", SessionSigning.SUBSCRIPTION, s1, proof("b", SessionSigning.SUBSCRIPTION, s1, request, t, 3), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("s1 second", SessionSigning.SUBSCRIPTION, s1, proof("a", SessionSigning.SUBSCRIPTION, s1, request, t, 2), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("s1 third exhausts the session", SessionSigning.SUBSCRIPTION, s1, proof("a", SessionSigning.SUBSCRIPTION, s1, request, t, 3), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("s2 first", SessionSigning.SUBSCRIPTION, s2, proof("b", SessionSigning.SUBSCRIPTION, s2, request, t, 4), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("s3 exhausts global", SessionSigning.SUBSCRIPTION, s3, proof("c", SessionSigning.SUBSCRIPTION, s3, request, t, 5), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("same nonce other operation is still a replay", SessionSigning.SNAPSHOT, sid, proof("a", SessionSigning.SNAPSHOT, sid, request, start, 1), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("signature carries a public key", SessionSigning.SUBSCRIPTION, sid, proof("a", SessionSigning.SUBSCRIPTION, sid, request, start, 13, withKey = true), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("signature carries an invalid key shape", SessionSigning.SUBSCRIPTION, sid, proof("a", SessionSigning.SUBSCRIPTION, sid, request, start, 14, withBadKey = true), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("signing version 1", SessionSigning.SUBSCRIPTION, sid, proof("a", SessionSigning.SUBSCRIPTION, sid, request, start, 9, version = 1), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("still exhausted before expiry", SessionSigning.SUBSCRIPTION, s3, proof("c", SessionSigning.SUBSCRIPTION, s3, request, t + 30_000, 6), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("stored key invalid", SessionSigning.SUBSCRIPTION, byteArrayOf(5), proof("a", SessionSigning.SUBSCRIPTION, byteArrayOf(5), request, start, 23), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("unknown session", SessionSigning.SUBSCRIPTION, byteArrayOf(9), proof("a", SessionSigning.SUBSCRIPTION, byteArrayOf(9), request, start, 19), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("valid subscription", SessionSigning.SUBSCRIPTION, sid, proof("a", SessionSigning.SUBSCRIPTION, sid, request, start, 1), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$step("wrong key", SessionSigning.SUBSCRIPTION, sid, proof("b", SessionSigning.SUBSCRIPTION, sid, request, start, 4), request)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$stepWire</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$unlock</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$unlock("room unlock retires every keyspace and locker", roomScope, v2("e", LockerSigning.unlockContextV2(r, roomScope, 1)), 1)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$unlock("unlock at max incarnation", roomScope, v2("a", LockerSigning.unlockContextV2(r, roomScope, Long.MAX_VALUE)), Long.MAX_VALUE)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$unlock("unlock keyspace 6 leaves keyspaces 5 and 7", ks6, v2("c", LockerSigning.unlockContextV2(r, ks6, 1)), 1)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$unlock("v2 keyspace unlock revokes descendants", ksScope, v2("b", LockerSigning.unlockContextV2(r, ksScope, 1)), 1)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$unlock("v2 unlock signed for other version", roomScope, v2("c", LockerSigning.unlockContextV2(r, roomScope, 2)), 3)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$v1("a", LockerSigning.grantContext(r, LockScope(kind = LockScopeKind.LOCK_SCOPE_KEYSPACE, keyspace = LockerKeyspace(4)), c))</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$v2("a", LockerSigning.grantContextV2(r, LockScope(kind = LockScopeKind.LOCK_SCOPE_KEYSPACE, keyspace = LockerKeyspace(4)), c, Long.MAX_VALUE, 1))</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$v2("a", LockerSigning.grantContextV2(r, LockScope(kind = LockScopeKind.LOCK_SCOPE_KEYSPACE, keyspace = LockerKeyspace(6)), c, 1, 0))</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$v2("a", LockerSigning.ratchetContextV2(r, LockerId(byteArrayOf(1), LockerKeyspace(3)), 0, 4, b, emptyList()))</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$v2("d", LockerSigning.grantContextV2(r, LockScope(kind = LockScopeKind.LOCK_SCOPE_KEYSPACE, keyspace = LockerKeyspace(6)), c, 1, 0))</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$val</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$val l58 = LockScope(kind = LockScopeKind.LOCK_SCOPE_LOCKER, keyspace = LockerKeyspace(5), lockerRawValue = byteArrayOf(8))</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$val l59 = LockScope(kind = LockScopeKind.LOCK_SCOPE_LOCKER, keyspace = LockerKeyspace(5), lockerRawValue = byteArrayOf(9))</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$val l61 = LockScope(kind = LockScopeKind.LOCK_SCOPE_LOCKER, keyspace = LockerKeyspace(6), lockerRawValue = byteArrayOf(1))</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$val lockerScope = LockScope(kind = LockScopeKind.LOCK_SCOPE_LOCKER, keyspace = LockerKeyspace(5), lockerRawValue = byteArrayOf(9))</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$val privateKey = KeyFactory.getInstance("EC").generatePrivate(ECPrivateKeySpec(BigInteger(1, key.private), ecParams))</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$val proof = SessionProof(issuedAtMs = now, nonce = nonce, signature = Signature(signature = sign(keys["a"]!!, context), signingVersion = 2))</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$val pub = Secp256r1KeyPair.fromPrivateKey(a.private)!!.publicKey.internalKey as java.security.interfaces.ECPublicKey</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$write</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$write("DER signature", id, 0, hash, SigSpec(1, rawToDer(sign(keys["a"]!!, LockerSigning.writeContext(r, id, 0, hash)))), null)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$write("absent keyspace equals zero", idKs, 0, hash, v1("a", LockerSigning.writeContext(r, id, 0, hash)), null)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$write("delete (empty hash)", id, 3, byteArrayOf(), v1("a", LockerSigning.writeContext(r, id, 3, byteArrayOf())), null)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$write("old key after rotation", id, 1, hash, v2("a", LockerSigning.writeContextV2(r, id, 1, 2, hash, null)), null)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$write("signing version -1", id, 0, hash, SigSpec(-1, sign(keys["a"]!!, LockerSigning.writeContext(r, id, 0, hash))), null)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$write("signing version 3", id, 0, hash, SigSpec(3, sign(keys["a"]!!, LockerSigning.writeContextV2(r, id, 0, 1, hash, null))), null)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$write("v1 after rotation is refused", id, 1, hash, v1("b", LockerSigning.writeContext(r, id, 1, hash)), null)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$write("v1 cannot carry a notification", id, 0, hash, v1("a", LockerSigning.writeContext(r, id, 0, hash)), notif)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$write("v1 cannot carry an empty notification", id, 0, hash, v1("a", LockerSigning.writeContext(r, id, 0, hash)), "")</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$write("v1 refused on later incarnation", id, 0, hash, v1("a", LockerSigning.writeContext(r, id, 0, hash)), null)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$write("v2 at max incarnation", id, 0, hash, v2("a", LockerSigning.writeContextV2(r, id, 0, Long.MAX_VALUE, hash, null)), null)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$write("v2 empty notification signs like none", id, 0, hash, v2("a", LockerSigning.writeContextV2(r, id, 0, 1, hash, null)), "")</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$write("v2 on later incarnation", id, 0, hash, v2("a", LockerSigning.writeContextV2(r, id, 0, 5, hash, null)), null)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$write("v2 with rotated key", id, 1, hash, v2("b", LockerSigning.writeContextV2(r, id, 1, 2, hash, null)), null)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$write("v2 with stale lock version", id, 1, hash, v2("b", LockerSigning.writeContextV2(r, id, 1, 1, hash, null)), null)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest$write("v2 write wrong parent version", id, 1, hash, v2("a", LockerSigning.writeContextV2(r, id, 0, 1, hash, null)), null)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest.Scenario$"contentHash" to hex(contentHash)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest.Scenario$"locked" to state.locked</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest.Scenario$"newPublicKey" to newPublicKey?.let(::hex)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest.Scenario$linkedMapOf</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest.Scenario$private inner</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest.Scenario$record</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest.Scenario$store.saveLock(ServerLock(ServerRoomId(room.rawValue), kind, keyspace, ServerLockerId(locker), state.toByteArray(), version))</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest.Scenario$suspend</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest.Scenario$val</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest.Scenario$val grant = LockGrant(scope, Secp256R1Key.PublicKey(publicKey), signature(sig), authorityVersion, scopeVersion)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest.Scenario$val outcome = effective?.let { verifier.verifyWrite(it, room, locker, parentVersion, contentHash, signature(sig), notification).name } ?: "Open"</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest.SessionScenario$"sessionIdWire" to sidWire?.let(::hex)</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest.SessionScenario$fun</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest.SessionScenario$if (verifier.authorize(operation, sessionId, proof, request, { false }) { true }) "accepted" else "rejected"</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest.SessionScenario$nonceSize: Int = 32</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest.SessionScenario$private inner</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest.SessionScenario$return</ID>
+    <ID>MaxLineLength:GoSigningFixturesTest.kt$GoSigningFixturesTest.SessionScenario$suspend</ID>
     <ID>MaxLineLength:InMemoryClaimStores.kt$InMemoryRoomClaimStore$if (existing != null &amp;&amp; existing.expiresAt &lt; now) check(existing.epoch &lt; Long.MAX_VALUE) { "Room claim epoch exhausted" }</ID>
     <ID>MaxLineLength:InMemoryClaimStores.kt$InMemoryRoomClaimStore$mutex.withLock { rows.replaceAll { _, entry -&gt; if (entry.nodeId == nodeId) entry.copy(expiresAt = Long.MIN_VALUE) else entry } }</ID>
     <ID>MaxLineLength:InMemoryClaimStores.kt$InMemoryRoomClaimStore$override</ID>
@@ -638,7 +782,6 @@
     <ID>MaxLineLength:InMemoryClaimStores.kt$InMemorySessionGatewayStore$rows[sessionId]?.takeIf { it.expiresAt &gt;= clock() }?.let { SessionGatewayRow(it.nodeId, it.nodeAddr, it.attachmentId) }</ID>
     <ID>MaxLineLength:InMemoryClaimStores.kt$InMemorySessionGatewayStore$rows[sessionId]?.takeIf { it.nodeId == nodeId &amp;&amp; it.attachmentId == attachmentId }?.let { rows.remove(sessionId) }</ID>
     <ID>MaxLineLength:InboxByteAdmissionTest.kt$InboxByteAdmissionTest$ServerEventId(byteArrayOf(id.toByte()))</ID>
-    <ID>MaxLineLength:InboxByteAdmissionTest.kt$InboxByteAdmissionTest$db.close()</ID>
     <ID>MaxLineLength:InboxByteAdmissionTest.kt$InboxByteAdmissionTest$java.sql.DriverManager.getConnection(base).use { it.createStatement().use { statement -&gt; statement.execute("CREATE SCHEMA $schema") } }</ID>
     <ID>MaxLineLength:InboxByteAdmissionTest.kt$InboxByteAdmissionTest$java.sql.DriverManager.getConnection(base).use { it.createStatement().use { statement -&gt; statement.execute("DROP SCHEMA $schema CASCADE") } }</ID>
     <ID>MaxLineLength:InboxByteAdmissionTest.kt$InboxByteAdmissionTest$val</ID>
@@ -649,7 +792,6 @@
     <ID>MaxLineLength:InboxByteLedgerDefinitionV2.kt$InboxByteLedgerDefinitionV2$.</ID>
     <ID>MaxLineLength:InboxByteLedgerDefinitionV2.kt$InboxByteLedgerDefinitionV2$object</ID>
     <ID>MaxLineLength:InboxByteLedgerDefinitionV2.kt$InboxByteLedgerDefinitionV2$val scope = bytesIndex(IndexName("scope"), InboxByteLedger::scope, "global-or-raw-session-v2").also { primaryKey(it) }</ID>
-    <ID>MaxLineLength:InboxByteLedgerDefinitionV2.kt$fun varint(value: Long): Int</ID>
     <ID>MaxLineLength:InboxDeliveryReceiptDefinitionV2.kt$InboxDeliveryReceipt</ID>
     <ID>MaxLineLength:InboxDeliveryReceiptDefinitionV2.kt$InboxDeliveryReceiptDefinitionV2$val</ID>
     <ID>MaxLineLength:InboxDeliveryReceiptDefinitionV2.kt$InboxDeliveryReceiptDefinitionV2$val identity = bytesIndex(IndexName("identity"), InboxDeliveryReceipt::receiptKey, "length-framed-ids-v2").also { primaryKey(it) }</ID>
@@ -681,7 +823,6 @@
     <ID>MaxLineLength:LockStore.kt$LockStoreImpl$class</ID>
     <ID>MaxLineLength:LockStore.kt$LockStoreImpl$if (total &gt;= limits.maxLocks || count &gt;= limits.maxLocksPerRoom) namespaceExhausted("Permanent lock history namespace exhausted")</ID>
     <ID>MaxLineLength:LockStore.kt$LockStoreImpl$override suspend</ID>
-    <ID>MaxLineLength:LockStore.kt$LockStoreImpl$override suspend fun &lt;T&gt; atomic(roomId: ServerRoomId, block: suspend () -&gt; T): T</ID>
     <ID>MaxLineLength:LockStore.kt$LockStoreImpl$val count = database.count(LockStoreImplDefinitionV1.storeName, roomIdKey.query(1, lower = room.toByteArray(), upper = room.toByteArray()))</ID>
     <ID>MaxLineLength:LockStore.kt$fun roomMutationKey(roomId: ServerRoomId): String</ID>
     <ID>MaxLineLength:LockStore.kt$internal fun namespaceExhausted(message: String): Nothing</ID>
@@ -773,6 +914,22 @@
     <ID>MaxLineLength:OutboxQuotaPgTest.kt$OutboxQuotaPgTest$val store = DeliveryOutboxStore(db, policy = OutboxPolicy(retainedPerRoom = 1, retainedGlobal = 1)).also { it.prepareStores() }</ID>
     <ID>MaxLineLength:OwnerLifecycleTest.kt$OwnerLifecycleTest$ExampleLockerAgent()</ID>
     <ID>MaxLineLength:OwnerLifecycleTest.kt$OwnerLifecycleTest.RecordingGatewayDiscovery.&lt;no name provided&gt;$override suspend fun postEvents(request: PostEventsRequest)</ID>
+    <ID>MaxLineLength:OwnerReadFixturesTest.kt$OwnerReadFixturesTest$"layout" to "bytes(domain) || bytes(room) || int32_be(keyspace) || bytes(session_id) || bytes(nonce); bytes(x) = u64_be(len(x)) || x"</ID>
+    <ID>MaxLineLength:OwnerReadFixturesTest.kt$OwnerReadFixturesTest$"preimage" to hex(OwnerReadSigning.context(room, 2, ByteArray(16) { 9 }, nonce))</ID>
+    <ID>MaxLineLength:OwnerReadFixturesTest.kt$OwnerReadFixturesTest$"signature" to hex(sign(privateA, OwnerReadSigning.context(room, OwnerReadSigning.WHOLE_ROOM, session, nonce)))</ID>
+    <ID>MaxLineLength:OwnerReadFixturesTest.kt$OwnerReadFixturesTest$*</ID>
+    <ID>MaxLineLength:OwnerReadFixturesTest.kt$OwnerReadFixturesTest$Triple</ID>
+    <ID>MaxLineLength:OwnerReadFixturesTest.kt$OwnerReadFixturesTest$assertEquals(file.readText(), produced, "owner-read-v1.json drifted from Kotlin; regenerate with LOCKERS_WRITE_GO_FIXTURES=1")</ID>
+    <ID>MaxLineLength:OwnerReadFixturesTest.kt$OwnerReadFixturesTest$is List&lt;*&gt; -&gt; if (value.isEmpty()) "[]" else value.joinToString(",\n", "[\n", "\n$indent]") { "$indent " + toJson(it, "$indent ") }</ID>
+    <ID>MaxLineLength:OwnerReadFixturesTest.kt$OwnerReadFixturesTest$is Map&lt;*, *&gt;</ID>
+    <ID>MaxLineLength:OwnerReadFixturesTest.kt$OwnerReadFixturesTest$keyspaces = listOf(LockerKeyspace(2))</ID>
+    <ID>MaxLineLength:OwnerReadFixturesTest.kt$OwnerReadFixturesTest$kind = SubscriptionRequest.OneOfKind.subscribe(SubscriptionRequest.Subscribe())</ID>
+    <ID>MaxLineLength:OwnerReadFixturesTest.kt$OwnerReadFixturesTest$linkedMapOf</ID>
+    <ID>MaxLineLength:OwnerReadFixturesTest.kt$OwnerReadFixturesTest$linkedMapOf("name" to "owner key", "public_key" to hex(publicA), "preimage" to hex(signed), "signature" to hex(sigA), "valid" to true)</ID>
+    <ID>MaxLineLength:OwnerReadFixturesTest.kt$OwnerReadFixturesTest$linkedMapOf("operation" to op, "type" to type, "unsigned_request" to hex(wire), "request_digest" to hex(sha256(wire)))</ID>
+    <ID>MaxLineLength:OwnerReadFixturesTest.kt$OwnerReadFixturesTest$val attestation = OwnerAttestation(signature = Signature(publicKey = Secp256R1Key.PublicKey(publicA), signature = sigA, signingVersion = 2))</ID>
+    <ID>MaxLineLength:OwnerReadFixturesTest.kt$OwnerReadFixturesTest$val privateKey = KeyFactory.getInstance("EC").generatePrivate(ECPrivateKeySpec(BigInteger(1, private), ecParams))</ID>
+    <ID>MaxLineLength:OwnerReadFixturesTest.kt$OwnerReadFixturesTest$}</ID>
     <ID>MaxLineLength:PeerConnectionOwnershipTest.kt$PeerConnectionOwnershipTest$assertFailsWith&lt;PeerConnectionCapacityException&gt; { pool.clientFor(PeerAddress("localhost", 2)).unaryCall(method, emptyMap(), byteArrayOf()) }</ID>
     <ID>MaxLineLength:PeerConnectionOwnershipTest.kt$PeerConnectionOwnershipTest$val entered = CompletableDeferred&lt;Unit&gt;()</ID>
     <ID>MaxLineLength:PeerConnectionOwnershipTest.kt$PeerConnectionOwnershipTest$val held = async { pool.clientFor(PeerAddress("127.0.0.1", listener.localPort)).unaryCall(method, emptyMap(), byteArrayOf()) }</ID>
@@ -873,23 +1030,15 @@
     <ID>MaxLineLength:PushQueueStore.kt$PushQueueStore$suspend fun maintain(now: Long = System.currentTimeMillis()): Unit</ID>
     <ID>MaxLineLength:PushQueueStore.kt$PushQueueStore$suspend fun resolveParked(pushId: ServerPushId): Boolean</ID>
     <ID>MaxLineLength:PushQueueStore.kt$PushQueueStoreImpl$PushDeadLetterStoreImpl(database)</ID>
-    <ID>MaxLineLength:PushQueueStore.kt$PushQueueStoreImpl$PushWorkDefinitionV2.due.query(1, lower = pushBackendTime(backend, 0), upper = pushBackendTime(backend, Long.MAX_VALUE - 1))</ID>
     <ID>MaxLineLength:PushQueueStore.kt$PushQueueStoreImpl$backend = push.backend</ID>
-    <ID>MaxLineLength:PushQueueStore.kt$PushQueueStoreImpl$check(database.count(PushWorkDefinitionV2.storeName, PushWorkDefinitionV2.id.query(1)) &lt; policy.retainedGlobal) { "Push retained capacity exceeded" }</ID>
     <ID>MaxLineLength:PushQueueStore.kt$PushQueueStoreImpl$check(old == null || clock() - old.createdAt &lt; policy.retryWindowMs) { "Expired push requires a new delivery identity" }</ID>
     <ID>MaxLineLength:PushQueueStore.kt$PushQueueStoreImpl$class</ID>
-    <ID>MaxLineLength:PushQueueStore.kt$PushQueueStoreImpl$else</ID>
     <ID>MaxLineLength:PushQueueStore.kt$PushQueueStoreImpl$if</ID>
-    <ID>MaxLineLength:PushQueueStore.kt$PushQueueStoreImpl$if (!active(current, claim)) false else { work.put(current!!.copy(leaseOwner = "", leaseUntil = 0, retryAfter = maxOf(current.retryAfter, retryAfter))); true }</ID>
-    <ID>MaxLineLength:PushQueueStore.kt$PushQueueStoreImpl$if (old == null) check(database.count(PushWorkDefinitionV2.storeName, PushWorkDefinitionV2.id.query(1)) &lt; policy.retainedGlobal) { "Push retained capacity exceeded" }</ID>
-    <ID>MaxLineLength:PushQueueStore.kt$PushQueueStoreImpl$if (row.completedAt &gt; 0 &amp;&amp; now - row.completedAt &gt;= policy.completedRetentionMs) work.remove(PushWorkDefinitionV2.id.eq(row.pushId))</ID>
     <ID>MaxLineLength:PushQueueStore.kt$PushQueueStoreImpl$override suspend</ID>
     <ID>MaxLineLength:PushQueueStore.kt$PushQueueStoreImpl$private fun active(current: ServerPushWork?, claim: PushClaim)</ID>
     <ID>MaxLineLength:PushQueueStore.kt$PushQueueStoreImpl$require(old.payloadDigest.contentEquals(next.payloadDigest) &amp;&amp; old.sessionId.contentEquals(next.sessionId) &amp;&amp; old.backend == next.backend) { "Push delivery identity reused for different content" }</ID>
-    <ID>MaxLineLength:PushQueueStore.kt$PushQueueStoreImpl$return</ID>
     <ID>MaxLineLength:PushQueueStore.kt$PushQueueStoreImpl$val</ID>
     <ID>MaxLineLength:PushQueueStore.kt$PushQueueStoreImpl$val page = database.query(PushQueueStoreImplDefinitionV1.storeName, pushIdKey.query(128, after = migrationAfter))</ID>
-    <ID>MaxLineLength:PushQueueStore.kt$PushQueueStoreImpl$val page = database.query(PushWorkDefinitionV2.storeName, PushWorkDefinitionV2.id.query(128, after = retentionAfter))</ID>
     <ID>MaxLineLength:PushQueueStoreDefinitionsV1.kt$PushQueueStoreImplDefinitionV1$val pushIdKey = bytesIndex(IndexName("pushIdtoByteArray"), ServerPush::pushIdKeyStorage, "toByteArray-v1").also { primaryKey(it) }</ID>
     <ID>MaxLineLength:PushQuotaPgTest.kt$PushQuotaPgTest$DriverManager.getConnection(base).use { it.createStatement().use { s -&gt; s.execute("DROP SCHEMA $schema CASCADE") } }</ID>
     <ID>MaxLineLength:PushQuotaPgTest.kt$PushQuotaPgTest$runCatching { queue.enqueue(ServerPush(pushId = ServerPushId(byteArrayOf(index.toByte())), sessionId = ServerSessionId(byteArrayOf(index.toByte())), backend = 1), true) }</ID>
@@ -899,11 +1048,8 @@
     <ID>MaxLineLength:PushRetentionDefinitionV3.kt$PushRetentionDefinitionV3$val pendingCreated = nullableBytesIndex(IndexName("pending_created_ordered"), ServerPushWork::pendingCreatedStorage, "ordered-pending-created-v3")</ID>
     <ID>MaxLineLength:PushRetentionDefinitionV3.kt$private val ServerPushWork.pendingCreatedStorage: ByteArray? get() = if (completedAt == 0L &amp;&amp; parkedReason.isEmpty()) OrderedKeyEncoding.long(createdAt) else null</ID>
     <ID>MaxLineLength:PushRetentionTest.kt$PushRetentionTest$private fun push(id: Int)</ID>
-    <ID>MaxLineLength:PushServiceImpl.kt$PushServiceImpl$batch.forEach { claim -&gt; localClaims[requireNotNull(claim.push.pushId)] = claim; claimed.send(claim) }</ID>
     <ID>MaxLineLength:PushServiceImpl.kt$PushServiceImpl$catch (cancelled: CancellationException) { if (!currentCoroutineContext().isActive) throw cancelled }</ID>
-    <ID>MaxLineLength:PushServiceImpl.kt$PushServiceImpl$catch (cancelled: CancellationException) { repeat(available) { slots.release() }; throw cancelled }</ID>
     <ID>MaxLineLength:PushServiceImpl.kt$PushServiceImpl$catch (error: Exception) { logger.warn("push attempt failed; claim remains recoverable", error) }</ID>
-    <ID>MaxLineLength:PushServiceImpl.kt$PushServiceImpl$catch (error: Exception) { repeat(available) { slots.release() }; logger.warn("push claim failed; retrying durable queue", error); delay(250); continue }</ID>
     <ID>MaxLineLength:PushServiceImpl.kt$PushServiceImpl$for</ID>
     <ID>MaxLineLength:PushServiceImpl.kt$PushServiceImpl$fun record(failure: Throwable)</ID>
     <ID>MaxLineLength:PushServiceImpl.kt$PushServiceImpl$if</ID>
@@ -917,7 +1063,6 @@
     <ID>MaxLineLength:PushServiceImpl.kt$PushServiceImpl$return@trackResponse UnregisterSessionResponse { result = UnregisterSessionResponse.Result.UNKNOWN_ERROR }</ID>
     <ID>MaxLineLength:PushServiceImpl.kt$PushServiceImpl$telemetry.observe(TelemetryOperation.PUSH_SEND, { when (it) { is PushResult.Accepted -&gt; TelemetryOutcome.OK; is PushResult.Rejected -&gt; TelemetryOutcome.REJECTED; is PushResult.Retryable -&gt; TelemetryOutcome.ERROR } }) { withTimeoutOrNull(dispatch.sendTimeoutMs) { provider.send(registration, Push.fromByteArray(push.encodedPush)) } ?: PushResult.Retryable("Provider send deadline exceeded") }</ID>
     <ID>MaxLineLength:PushServiceImpl.kt$PushServiceImpl$try { pushQueueStore.release(claim, System.currentTimeMillis()) } catch (failure: Throwable) { record(failure) }</ID>
-    <ID>MaxLineLength:PushServiceImpl.kt$PushServiceImpl$val</ID>
     <ID>MaxLineLength:PushServiceImpl.kt$PushServiceImpl$val storedRegistration = pushSessionStore.getPushInfo(serverSessionId)?.registrations?.firstOrNull { it.backend == push.backend }</ID>
     <ID>MaxLineLength:PushServiceImpl.kt$PushServiceModule$override val server: PushServer get() = com.latenighthack.lockers.server.services.session.v1.AuthorizedPushServer(serverImpl, serverCore.sessionProofVerifier)</ID>
     <ID>MaxLineLength:PushServiceTest.kt$PushServiceTest$LocalPushGatewayServiceRpc(api).sendPush(SendPushRequest { sessionId = sid; push = Push { title = "remote enqueue" } })</ID>
@@ -1067,7 +1212,6 @@
     <ID>MaxLineLength:RoomServiceImpl.kt$RoomServiceImpl$!ProtocolValidation.sharedKeys(it.newSharedKeys)</ID>
     <ID>MaxLineLength:RoomServiceImpl.kt$RoomServiceImpl$)</ID>
     <ID>MaxLineLength:RoomServiceImpl.kt$RoomServiceImpl$DeleteLockerResponse(result = DeleteLockerResponse.Result.OK, version = version, lockState = state, writeRequestId = request.writeRequestId)</ID>
-    <ID>MaxLineLength:RoomServiceImpl.kt$RoomServiceImpl$DeliveryWorker(requireNotNull(this.deliveryOutbox), sessionGatewayDiscovery, meterRegistry, telemetry, coroutineContext = coroutineContext)</ID>
     <ID>MaxLineLength:RoomServiceImpl.kt$RoomServiceImpl$GetLockerResponse(result = if (read.valid) GetLockerResponse.Result.OK else GetLockerResponse.Result.INVALID_DATA, locker = read.value)</ID>
     <ID>MaxLineLength:RoomServiceImpl.kt$RoomServiceImpl$LockVerifier.WriteVerdict.INVALID -&gt; return@commit DeleteLockerResponse(result = DeleteLockerResponse.Result.SIGNATURE_INVALID, lockState = state)</ID>
     <ID>MaxLineLength:RoomServiceImpl.kt$RoomServiceImpl$LockVerifier.WriteVerdict.REQUIRED -&gt; return@commit DeleteLockerResponse(result = DeleteLockerResponse.Result.SIGNATURE_REQUIRED, lockState = state)</ID>
@@ -1188,8 +1332,6 @@
     <ID>MaxLineLength:ServerCore.kt$ServerCore$@get:Provides val deliveryOutbox: com.latenighthack.lockers.server.services.room.v1.DeliveryOutboxStore? get() = deliveryOutboxImpl</ID>
     <ID>MaxLineLength:ServerCore.kt$ServerCore$@get:Provides val pushDelivery: com.latenighthack.lockers.server.services.session.v1.PushDeliveryStore? get() = pushDeliveryImpl</ID>
     <ID>MaxLineLength:ServerCore.kt$ServerCore$@get:Provides val sessionProofVerifier by lazy { com.latenighthack.lockers.server.services.session.v1.SessionProofVerifier(storageDelegate, sessionStore, limits = config.resourceLimits, cpuAdmission = cpuAdmission) }</ID>
-    <ID>MaxLineLength:ServerCore.kt$ServerCore$private val deliveryOutboxImpl by lazy { com.latenighthack.lockers.server.services.room.v1.DeliveryOutboxStore(storageDelegate) }</ID>
-    <ID>MaxLineLength:ServerCore.kt$ServerCore$private val pushDeliveryImpl by lazy { com.latenighthack.lockers.server.services.session.v1.PushDeliveryStore(storageDelegate) }</ID>
     <ID>MaxLineLength:ServerCore.kt$ServerCore$set(value) { check(!contextHolder.isInitialized()) { "Coroutine context must precede service construction" }; field = value }</ID>
     <ID>MaxLineLength:ServerCore.kt$ServerCore$set(value) { check(!registryHolder.isInitialized()) { "Registry must be configured before service construction" }; field = value }</ID>
     <ID>MaxLineLength:ServerCore.kt$ServerCore$setOf(com.latenighthack.ktstore.StoreName("delivery_outbox"), com.latenighthack.ktstore.StoreName("push_delivery_outbox"), com.latenighthack.ktstore.StoreName("push"), com.latenighthack.ktstore.StoreName("push_deadletter"))</ID>
@@ -1204,7 +1346,6 @@
     <ID>MaxLineLength:ServerResourceLimits.kt$ServerResourceLimits$require(globalReadsPerSecond &gt; 0 &amp;&amp; globalReadBurst &gt; 0 &amp;&amp; roomReadsPerSecond &gt; 0 &amp;&amp; roomReadBurst &gt; 0 &amp;&amp; maxTrackedReadRooms &gt; 0)</ID>
     <ID>MaxLineLength:ServerResourceLimits.kt$ServerResourceLimits$require(maxSubscriptions &gt; 0 &amp;&amp; maxSubscriptionsPerSession in 1..maxSubscriptions &amp;&amp; maxSubscriptionsPerRoom in 1..1024)</ID>
     <ID>MaxLineLength:ServerStorage.kt$ServerStorage$Database(configuration(identity + "-${kotlin.random.Random.nextLong()}"), com.latenighthack.lockers.server.tools.MeasuredStoreDelegate(com.latenighthack.lockers.server.services.room.v1.FencedMemoryDelegate(InMemoryStoreDelegate()), meterRegistry, telemetry))</ID>
-    <ID>MaxLineLength:ServerStorage.kt$ServerStorage$createStore(com.latenighthack.lockers.server.services.room.v1.SubscriptionIntentDefinitionV2.declaration)</ID>
     <ID>MaxLineLength:ServerStorage.kt$ServerStorage$fun</ID>
     <ID>MaxLineLength:ServerStorage.kt$ServerStorage$val configuration = configuration("lockers-server", additional).copy(externalTables = setOf("room_claim", "room_claim_capacity", "session_gateway", "shard_map", "shard_fence"))</ID>
     <ID>MaxLineLength:ServerStorage.kt$ServerStorage$val driver = com.latenighthack.lockers.server.services.room.v1.FencedSqlDriver(JdbcDriver(location.removePrefix("jdbc:postgresql:"), "postgresql"))</ID>
@@ -1284,7 +1425,6 @@
     <ID>MaxLineLength:SessionInboxStore.kt$SessionInboxStoreImpl$if (size + 1024 &gt; ProtocolValidation.MAX_ENVELOPE_BYTES) throw RpcResponseException("", "RPC", Codes.OUT_OF_RANGE, "Inbox event exceeds envelope capacity")</ID>
     <ID>MaxLineLength:SessionInboxStore.kt$SessionInboxStoreImpl$if (total + additions.size &gt; limits.maxInboxEvents) throw ResourceLimitException("Global inbox capacity exhausted")</ID>
     <ID>MaxLineLength:SessionInboxStore.kt$SessionInboxStoreImpl$inboxReplayKey(when (it) { is ServerSessionEvent -&gt; it; is ByteArray -&gt; definition.decode(it); else -&gt; error("Invalid inbox row") })</ID>
-    <ID>MaxLineLength:SessionInboxStore.kt$SessionInboxStoreImpl$is ServerSessionEvent -&gt; value</ID>
     <ID>MaxLineLength:SessionInboxStore.kt$SessionInboxStoreImpl$metadata.saveRows((accepted + backfills).map { (row, event) -&gt; row.copy(encodedPayload = requireNotNull(byFrozen[event]).bytes, encodedLocker = byteArrayOf()) })</ID>
     <ID>MaxLineLength:SessionInboxStore.kt$SessionInboxStoreImpl$override suspend</ID>
     <ID>MaxLineLength:SessionInboxStore.kt$SessionInboxStoreImpl$override suspend fun deleteEvent(eventId: ServerEventId, sessionId: ServerSessionId)</ID>
@@ -1292,7 +1432,6 @@
     <ID>MaxLineLength:SessionInboxStore.kt$SessionInboxStoreImpl$override suspend fun isPending(eventId: ServerEventId, sessionId: ServerSessionId)</ID>
     <ID>MaxLineLength:SessionInboxStore.kt$SessionInboxStoreImpl$override suspend fun saveEvents(events: List&lt;ServerSessionEvent&gt;)</ID>
     <ID>MaxLineLength:SessionInboxStore.kt$SessionInboxStoreImpl$page to page.records.map { clientEvent(when (it) { is ServerSessionEvent -&gt; it; is ByteArray -&gt; definition.decode(it); else -&gt; error("Invalid inbox row") }) }</ID>
-    <ID>MaxLineLength:SessionInboxStore.kt$SessionInboxStoreImpl$private val clock: () -&gt; Long = System::currentTimeMillis</ID>
     <ID>MaxLineLength:SessionInboxStore.kt$SessionInboxStoreImpl$receiptRows.add(InboxDeliveryReceipt(sid.rawValue, id.rawValue, digest, now + INBOX_RECEIPT_RETENTION_MILLIS))</ID>
     <ID>MaxLineLength:SessionInboxStore.kt$SessionInboxStoreImpl$throw RpcResponseException("", "RPC", Codes.OUT_OF_RANGE, "One inbox delivery exceeds configured byte capacity")</ID>
     <ID>MaxLineLength:SessionInboxStore.kt$SessionInboxStoreImpl$val page = database.query(definition.storeName, sessionIdKey.query(4, lower = sessionId.toByteArray(), upper = sessionId.toByteArray()))</ID>
@@ -1520,7 +1659,6 @@
     <ID>MaxLineLength:SubscriptionIntentStoreTest.kt$SubscriptionIntentStoreTest$assertTrue(ledger.apply(ServerSessionId(byteArrayOf(1)), ServerRoomId(byteArrayOf(2)), 0, true) { error("original frozen authority exists") }.stale)</ID>
     <ID>MaxLineLength:SubscriptionIntentStoreTest.kt$SubscriptionIntentStoreTest$suspend</ID>
     <ID>MaxLineLength:SubscriptionIntentStoreTest.kt$SubscriptionIntentStoreTest$val failure = assertFailsWith&lt;RpcResponseException&gt; { store.withIntent(sid, ServerRoomId(byteArrayOf(3)), 2, true) { error("capacity must prevent mutation") } }</ID>
-    <ID>MaxLineLength:SubscriptionIntentStoreTest.kt$SubscriptionIntentStoreTest$val old = modern.copy(version = 4, stores = ServerStorage.definitionsV4.map { it.declaration }, migrations = modern.migrations.dropLast(1))</ID>
     <ID>MaxLineLength:SubscriptionIntentStoreTest.kt$SubscriptionIntentStoreTest$val store = SubscriptionStoreImpl(db, ServerResourceLimits(maxSubscriptionIntents = 1, maxSubscriptionIntentsPerSession = 1))</ID>
     <ID>MaxLineLength:SubscriptionIntents.kt$SubscriptionIntents$SubscriptionIntentDefinitionV2.session.query(256, lower = sid, upper = sid)</ID>
     <ID>MaxLineLength:SubscriptionIntents.kt$SubscriptionIntents$class</ID>
@@ -1605,6 +1743,8 @@
     <ID>MaxLineLength:WriteTrace.kt$MeasuredStoreDelegate$val known = table != null &amp;&amp; com.latenighthack.lockers.server.ServerStorage.definitions.any { it.storeName.value == table }</ID>
     <ID>MaxLineLength:WriteTrace.kt$WriteTrace$"locker_write request={} elapsed_ms={} db_ops={} db_bytes={} recipients={} phases_ms={} result={} request_bytes={}"</ID>
     <ID>MaxLineLength:WriteTrace.kt$WriteTrace$class</ID>
+    <ID>NestedBlockDepth:GoSigningFixturesTest.kt$GoSigningFixturesTest$private fun preimages(): List&lt;Map&lt;String, Any?&gt;&gt;</ID>
+    <ID>NestedBlockDepth:GoSigningFixturesTest.kt$GoSigningFixturesTest$private suspend fun proofRequests(): List&lt;Map&lt;String, Any?&gt;&gt;</ID>
     <ID>ReturnCount:ApnsPushProvider.kt$ApnsPushProvider$override suspend fun send(registration: PushRegistration, push: Push): PushResult</ID>
     <ID>ReturnCount:ApnsPushProvider.kt$ApnsPushProvider$private fun buildClient(production: Boolean): ApnsClient?</ID>
     <ID>ReturnCount:BlueprintV.kt$BlueprintV.Wiring$suspend fun notReadyReason(): String?</ID>
@@ -1650,7 +1790,6 @@
     <ID>TooGenericExceptionCaught:ApnsPushProvider.kt$ApnsPushProvider$failure: Throwable</ID>
     <ID>TooGenericExceptionCaught:ClaimContext.kt$ClaimContext.Companion$cleanup: Throwable</ID>
     <ID>TooGenericExceptionCaught:ClaimContext.kt$ClaimContext.Companion$failure: Throwable</ID>
-    <ID>TooGenericExceptionCaught:ClaimJdbcPool.kt$ClaimJdbcPool$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:ClaimRenewalService.kt$ClaimRenewalService$failure: Exception</ID>
     <ID>TooGenericExceptionCaught:ClaimRenewalService.kt$ClaimRenewalService$t: Exception</ID>
     <ID>TooGenericExceptionCaught:ClaimSessionRegistry.kt$ClaimSessionRegistry$failure: Exception</ID>
@@ -1699,6 +1838,7 @@
     <ID>UnusedParameter:RoomServiceImpl.kt$RoomServiceImpl$context: GrpcRequestContext</ID>
     <ID>UnusedParameter:SessionServiceImpl.kt$SessionServiceImpl$context: GrpcRequestContext</ID>
     <ID>UnusedPrivateProperty:AdvisoryLockCoordinator.kt$AdvisoryLockCoordinator.Companion$i</ID>
+    <ID>UnusedPrivateProperty:GoSigningFixturesTest.kt$GoSigningFixturesTest.Scenario$val o = verifier.applyLock(room, grant, parentLockVersion)</ID>
     <ID>UnusedPrivateProperty:RoomServiceImpl.kt$RoomServiceImpl$private val cacheSizeGauge = meterRegistry.gauge("lockers.room.cache.size", roomToSessionCache) { it.asMap().size.toDouble() }</ID>
     <ID>UnusedPrivateProperty:RoomServiceImpl.kt$RoomServiceImpl$private val gatewayLookupFailureCounter = meterRegistry.counter("lockers.room.gateway.lookup.failures")</ID>
     <ID>UnusedPrivateProperty:SessionServiceImpl.kt$SessionServiceImpl$private val activeStreamsGauge = meterRegistry.gauge("lockers.session.streams.active", activeStreamsCount) { it.get().toDouble() }</ID>
@@ -1863,6 +2003,7 @@
     <ID>WildcardImport:GatewayAdmissionTest.kt$import com.latenighthack.lockers.session.v1.*</ID>
     <ID>WildcardImport:GatewayAdmissionTest.kt$import kotlin.test.*</ID>
     <ID>WildcardImport:GatewayAdmissionTest.kt$import kotlinx.coroutines.*</ID>
+    <ID>WildcardImport:GoSigningFixturesTest.kt$import com.latenighthack.lockers.common.v1.*</ID>
     <ID>WildcardImport:InboxByteAdmissionTest.kt$import com.latenighthack.ktstore.*</ID>
     <ID>WildcardImport:InboxByteAdmissionTest.kt$import com.latenighthack.lockers.common.v1.*</ID>
     <ID>WildcardImport:InboxByteAdmissionTest.kt$import com.latenighthack.lockers.server.services.session.v1.*</ID>
@@ -1944,6 +2085,7 @@
     <ID>WildcardImport:OutboxQuotaPgTest.kt$import kotlin.test.*</ID>
     <ID>WildcardImport:OutboxQuotaPgTest.kt$import kotlinx.coroutines.*</ID>
     <ID>WildcardImport:OwnerLifecycle.kt$import kotlinx.coroutines.*</ID>
+    <ID>WildcardImport:OwnerReadFixturesTest.kt$import com.latenighthack.lockers.common.v1.*</ID>
     <ID>WildcardImport:OwnerRecoveryTest.kt$import com.latenighthack.lockers.sharding.*</ID>
     <ID>WildcardImport:OwnerRecoveryTest.kt$import com.latenighthack.lockers.sharding.spi.*</ID>
     <ID>WildcardImport:OwnerRecoveryTest.kt$import kotlin.test.*</ID>

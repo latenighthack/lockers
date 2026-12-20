@@ -27,6 +27,13 @@ object ConnectorEventJournalDefinitionV1 : StoreDefinition<ConnectorJournalEntry
 internal class ConnectorEventJournal(private val database: Database, private val policy: ConnectorRetentionPolicy = ConnectorRetentionPolicy()) : Store<ConnectorJournalEntry>(database, ConnectorEventJournalDefinitionV1) {
     private val revision = MutableStateFlow(0L)
     private val retention = JournalRetentionStore(database)
+    private val retired = MutableStateFlow(false)
+
+    /**
+     * Ends every reader of this handle, current and future, without emitting again. Used when the
+     * owning client clears its account state: the table may then hold another account's entries.
+     */
+    fun retire() { retired.value = true }
     suspend fun head(): Long { prepare(); return get(ConnectorEventJournalDefinitionV1.cursor.eq(longBytes(0)))?.payload?.let(::bytesLong) ?: 0 }
     suspend fun append(kind: Int, payload: ByteArray, identity: ByteArray): ConnectorJournalEntry {
         prepare()
@@ -81,8 +88,11 @@ internal class ConnectorEventJournal(private val database: Database, private val
             if (removed < 64) return
         }
     }
-    fun after(cursor: Long): Flow<ConnectorJournalEntry> { require(cursor >= 0); return read { cursor } }
-    fun live(): Flow<ConnectorJournalEntry> = read { head() }
+    fun after(cursor: Long): Flow<ConnectorJournalEntry> {
+        require(cursor >= 0)
+        return read { cursor }.endWhenRetired(retired)
+    }
+    fun live(): Flow<ConnectorJournalEntry> = read { head() }.endWhenRetired(retired)
 
     /**
      * Entries of [kind] after [consumer]'s saved cursor, resuming where its last run stopped. The
@@ -103,19 +113,24 @@ internal class ConnectorEventJournal(private val database: Database, private val
                 resumed.also { saved = it }
             },
             handled = { entry ->
-                if (entry.cursor - saved >= SAVE_INTERVAL) {
+                if (!retired.value && entry.cursor - saved >= SAVE_INTERVAL) {
                     retention.saveCursor(key, entry.cursor)
                     saved = entry.cursor
                 }
             },
             caughtUp = { consumed ->
-                if (consumed != saved) { retention.saveCursor(key, consumed); saved = consumed }
-                pruneBehindReaders()
+                if (!retired.value) {
+                    if (consumed != saved) { retention.saveCursor(key, consumed); saved = consumed }
+                    pruneBehindReaders()
+                }
             },
             // A collector that stops keeps what it handled; only a killed process repeats entries.
-            stopped = { consumed -> if (consumed > saved) { retention.saveCursor(key, consumed); saved = consumed } },
+            // A retired handle saves nothing: its account's cursors were cleared with the journal.
+            stopped = { consumed ->
+                if (!retired.value && consumed > saved) { retention.saveCursor(key, consumed); saved = consumed }
+            },
         ).filter { it.kind == kind })
-    }
+    }.endWhenRetired(retired)
 
     /**
      * Pages entries after [start], registered with [JournalReaders] while collecting so pruning

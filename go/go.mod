@@ -6,7 +6,7 @@ require (
 	github.com/coder/websocket v1.8.15
 	github.com/golang/protobuf v1.5.4
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/latenighthack/ktbuf/go v0.0.0-20261214030919-25b66e625e18
+	github.com/latenighthack/ktbuf/go v1.4.0
 	github.com/redis/go-redis/v9 v9.24.1
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.47.0

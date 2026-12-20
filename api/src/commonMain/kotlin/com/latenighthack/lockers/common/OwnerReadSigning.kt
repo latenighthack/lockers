@@ -23,16 +23,22 @@ object OwnerReadSigning {
     const val GET_LOCKERS = "get-lockers"
     const val GET_ALL_LOCKERS = "get-all-lockers"
 
+    // Big-endian: the most significant byte's shift.
+    private const val LONG_TOP_SHIFT = Long.SIZE_BITS - Byte.SIZE_BITS
+    private const val INT_TOP_SHIFT = Int.SIZE_BITS - Byte.SIZE_BITS
+
     fun context(room: RoomId, keyspace: Int, sessionId: SessionId, nonce: ByteArray): ByteArray =
         context(room.rawValue, keyspace, sessionId.rawValue, nonce)
 
     fun context(room: ByteArray, keyspace: Int, sessionId: ByteArray, nonce: ByteArray): ByteArray {
         val bytes = mutableListOf<Byte>()
-        fun long(value: Long) { for (shift in 56 downTo 0 step 8) bytes.add((value ushr shift).toByte()) }
+        fun long(value: Long) {
+            for (shift in LONG_TOP_SHIFT downTo 0 step Byte.SIZE_BITS) bytes.add((value ushr shift).toByte())
+        }
         fun field(value: ByteArray) { long(value.size.toLong()); bytes.addAll(value.toList()) }
         field(DOMAIN.encodeToByteArray())
         field(room)
-        for (shift in 24 downTo 0 step 8) bytes.add((keyspace ushr shift).toByte())
+        for (shift in INT_TOP_SHIFT downTo 0 step Byte.SIZE_BITS) bytes.add((keyspace ushr shift).toByte())
         field(sessionId)
         field(nonce)
         return bytes.toByteArray()

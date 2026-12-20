@@ -2,6 +2,7 @@
 <SmellBaseline>
   <ManuallySuppressedIssues></ManuallySuppressedIssues>
   <CurrentIssues>
+    <ID>LongMethod:RingGoldenTest.kt$RingGoldenTest$private fun generate(): String</ID>
     <ID>LongParameterList:ShardRouter.kt$ShardRouter.Companion$( roomMembership: Membership, roomSource: ShardMapSource, sessionMembership: Membership, sessionSource: ShardMapSource, locator: PeerLocator, scope: CoroutineScope, )</ID>
     <ID>MagicNumber:Hashing.kt$0xFF</ID>
     <ID>MagicNumber:Hashing.kt$27</ID>
@@ -11,9 +12,22 @@
     <ID>MagicNumber:Hashing.kt$4</ID>
     <ID>MagicNumber:Hashing.kt$7</ID>
     <ID>MagicNumber:Hashing.kt$8</ID>
+    <ID>MaxLineLength:RingGoldenTest.kt$RingGoldenTest$"\"description\":\"Golden vectors for the lockers ring (sharding-core). Hashes/int64 values are decimal strings "</ID>
+    <ID>MaxLineLength:RingGoldenTest.kt$RingGoldenTest$"{\"keyspace\":${ks.value},\"owners\":${ints((0 until c.shards).map { idx.getValue(ring.owner(ks, ShardId(it))) })}}"</ID>
+    <ID>MaxLineLength:RingGoldenTest.kt$RingGoldenTest$"{\"keyspace\":${ks.value},\"shardCount\":${map.counts.forKeyspace(ks)},\"shards\":${ints(shards)},\"owners\":${ints(owners)}}"</ID>
+    <ID>MaxLineLength:RingGoldenTest.kt$RingGoldenTest$"{\"name\":${q(c.name)},\"nodes\":${strs(c.nodes.map { it.value })},\"vnodes\":${c.vnodes},\"shards\":${c.shards},\"keyspaces\":[$rows]}"</ID>
+    <ID>MaxLineLength:RingGoldenTest.kt$RingGoldenTest$Move("remove-down-to-one", MapSpec(1, numbered("node", 3), 128, 64, counts), MapSpec(2, nodes("node-1"), 128, 64, counts))</ID>
+    <ID>MaxLineLength:RingGoldenTest.kt$RingGoldenTest$Move("repartition-grow-keyspace-1", MapSpec(4, base, 128, 64, counts), MapSpec(5, base, 128, 64, mapOf(1L to 256, -1L to 64)))</ID>
+    <ID>MaxLineLength:RingGoldenTest.kt$RingGoldenTest$Move("repartition-shrink-keyspace-1", MapSpec(5, base, 128, 64, mapOf(1L to 256, -1L to 64)), MapSpec(6, base, 128, 64, counts))</ID>
+    <ID>MaxLineLength:RingGoldenTest.kt$RingGoldenTest$Move("replace-node", MapSpec(1, base, 128, 64, counts), MapSpec(2, base.filter { it.value != "node-3" } + NodeId("node-9"), 128, 64, counts))</ID>
+    <ID>MaxLineLength:RingGoldenTest.kt$RingGoldenTest$Move("session-ring-add-gateway", MapSpec(1, numbered("gw", 3), 128, 64, mapOf(-1L to 128)), MapSpec(2, numbered("gw", 4), 128, 64, mapOf(-1L to 128)))</ID>
+    <ID>MaxLineLength:RingGoldenTest.kt$RingGoldenTest$c.perKeyspace.entries.sortedBy { it.key.value }.joinToString(",") { "\"${it.key.value}\":${it.value}" }</ID>
+    <ID>MaxLineLength:RingGoldenTest.kt$RingGoldenTest$sb.append(listOf(0L, 1L, 30L, -1L, Long.MAX_VALUE).joinToString(",") { "{\"keyspace\":$it,\"tagHex\":\"${hex(keyspaceTag(it))}\"}" })</ID>
+    <ID>MaxLineLength:RingGoldenTest.kt$RingGoldenTest$val specs = listOf("", " ", "1=512,30=128", " 1 = 64 , 2=8 ", "1=512,,30=128", "1=", "x=10", "1=0", "1:10", "1=2=3", "1=-4")</ID>
     <ID>MaxLineLength:SimCluster.kt$SimCluster$InMemoryShardMapSource(sessionMembershipFor(self), sessionCountsFlow.value, vnodes, countsChanges = sessionCountsFlow)</ID>
     <ID>ReturnCount:InMemoryOwnershipCoordinator.kt$InMemoryOwnershipCoordinator.NodeCoordinator$override suspend fun acquire(keyspace: Keyspace, shard: ShardId, epoch: Epoch): ShardLease?</ID>
     <ID>TooManyFunctions:SimCluster.kt$SimCluster</ID>
+    <ID>UnusedPrivateProperty:RingGoldenTest.kt$RingGoldenTest$private val room = Keyspace(0)</ID>
     <ID>VariableNaming:ShardCountChangeTest.kt$ShardCountChangeTest$private val K = Keyspace(1L)</ID>
     <ID>VariableNaming:ShardCountChangeTest.kt$ShardCountChangeTest$private val OTHER = Keyspace(2L)</ID>
   </CurrentIssues>

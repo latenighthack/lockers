@@ -414,4 +414,25 @@ class StreamTests {
 
             stream.stop()
         }
+
+    @Test
+    fun `an injected clock stamps session proofs`() = runTestWithServer(Application::attachTestServices) { server, _ ->
+        withContext(Dispatchers.Default) {
+            val database = com.latenighthack.lockers.connector.ConnectorStorage.inMemory()
+            val sessionStore = SessionStoreImpl(KeyValueStore(InMemoryKeyValueStoreDelegate()), database)
+            val subscriptionStore = SubscriptionStoreImpl(database)
+            subscriptionStore.prepare(); sessionStore.prepare(); database.open()
+            // A fixed instant inside the server's acceptance window, but distinct from any real "now".
+            val fixed = kotlinx.datetime.Instant.fromEpochMilliseconds(System.currentTimeMillis() - 12_345)
+            val clock = object : kotlinx.datetime.Clock { override fun now() = fixed }
+            val stream = createOwnedTestStream(server.rpcClient, FixedKeySource(Secp256r1KeyPair.generate()),
+                sessionStore, subscriptionStore, Version(0, 0, 1), clock = clock)
+            stream.start()
+            val session = withTimeout(10_000) { stream.sessionId.filterNotNull().first() }
+            val proof = stream.signSessionRequest("test-operation", session, byteArrayOf(1, 2, 3))
+            assertEquals(fixed.toEpochMilliseconds(), proof.issuedAtMs)
+            stream.stop()
+        }
+    }
+
 }
