@@ -79,6 +79,9 @@ Status: releases on hold, everything local-only (user, 2026-12-20). Sources: the
     - **S-l. Connector account switch.** The connector has no cache-clear API for switching accounts; Social stops and recreates the client. Add one?
     - **S-m. Fullhouse readAuthority.** Fullhouse's `LockersClient.create` needs `readAuthority` (Social's key sources) to work against a Go server, and the consumer checks haven't been run. Ties to #22.
     - **S-n. Keyspace 40 owner-only.** Social's policy makes keyspace 40 (Slowpost mail state) owner-only, which puts consumer knowledge inside Social's set, under the rule that keyspace 40 is used only in the account room. Keep this model, or have consumers supply their own policy? Ties to #13.
+    - **S-o. Cross-platform social login.** `:login-v2-platform` has no Google sign-in on iOS and no Apple sign-in on Android. The server already verifies both issuers. Decide whether each is needed for v1, and if so how:
+      - Google on iOS: through the Google Sign-In SDK, or through ASWebAuthenticationSession with OIDC.
+      - Apple on Android: through Apple's web flow, which needs a services ID and a return URL.
 
 ## slowpost
 
