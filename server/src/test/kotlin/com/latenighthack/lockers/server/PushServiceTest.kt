@@ -380,12 +380,14 @@ class PushServiceTest {
         // between the worker's claim and its due-time read. The retry's wake is dropped when the worker
         // disarms to re-read, so the read itself must still find it rather than wait for other work.
         val apnsProvider = RecordingPushProvider(PushBackendKind.APNS, failuresBeforeSuccess = Int.MAX_VALUE)
-        val h = harness(listOf(apnsProvider), dispatch = PushDispatchConfig(retryPolicy = fastRetries), wrapQueue = { store ->
+        val slowEmptyClaims = { store: PushQueueStoreImpl ->
             object : PushQueueStore by store {
                 override suspend fun claim(backend: Int, owner: String, now: Long, limit: Int, leaseMs: Long) =
                     store.claim(backend, owner, now, limit, leaseMs).also { if (it.isEmpty()) Thread.sleep(25) }
             }
-        })
+        }
+        val dispatch = PushDispatchConfig(retryPolicy = fastRetries)
+        val h = harness(listOf(apnsProvider), dispatch = dispatch, wrapQueue = slowEmptyClaims)
         h.impl.start()
         val sid = sessionId(24, 25)
 
