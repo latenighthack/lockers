@@ -7,8 +7,10 @@ import com.latenighthack.ktcrypto.decode
 import com.latenighthack.ktcrypto.encode
 import com.latenighthack.ktcrypto.fromPrivateKey
 import com.latenighthack.lockers.common.LockerSigning
+import com.latenighthack.lockers.common.P256Signatures
 import com.latenighthack.lockers.common.RoomKeying
 import com.latenighthack.lockers.common.SessionSigning
+import com.latenighthack.lockers.common.WatchChallengeSigning
 import com.latenighthack.lockers.common.v1.*
 import com.latenighthack.lockers.room.v1.PostLockerChangeRequest
 import com.latenighthack.lockers.room.v1.fromByteArray
@@ -94,8 +96,14 @@ class GoSigningFixturesTest {
         val signer = java.security.Signature.getInstance("SHA256withECDSA", "SunEC")
         signer.initSign(privateKey, random)
         signer.update(message)
-        return derToRaw(signer.sign())
+        // The connector normalises every signature to low-S (P256Signatures); the Go server
+        // rejects high-S. Fixture signatures follow the connector.
+        return P256Signatures.lowS(derToRaw(signer.sign()))
     }
+
+    /** The malleated high-S twin of a low-S raw signature. */
+    private fun highS(raw: ByteArray): ByteArray =
+        raw.copyOfRange(0, 32) + fixed(curveOrder - BigInteger(1, raw.copyOfRange(32, 64)))
 
     private fun derToRaw(der: ByteArray): ByteArray {
         var offset = 2
@@ -140,6 +148,7 @@ class GoSigningFixturesTest {
             "lockScenarios" to lockScenarios(),
             "sessionScenarios" to sessionScenarios(),
             "proofRequests" to proofRequests(),
+            "watchChallenge" to watchChallenge(),
         )
     }
 
@@ -292,9 +301,11 @@ class GoSigningFixturesTest {
         // The session Open challenge is signed raw, without any domain separation.
         val material = ByteArray(32) { (it + 1).toByte() }
         cases["sequence key material"] = Triple(a.public, material, sign(a, material))
+        // "ok" is ktcrypto (the Kotlin server); "goOk" is the Go server, which also rejects high-S.
         return cases.map { (name, t) ->
+            val ok = ktcryptoVerify(t.first, t.second, t.third)
             linkedMapOf("name" to name, "publicKey" to hex(t.first), "message" to hex(t.second), "signature" to hex(t.third),
-                "ok" to ktcryptoVerify(t.first, t.second, t.third))
+                "ok" to ok, "goOk" to (ok && P256Signatures.isLowS(t.third)))
         }
     }
 
@@ -337,13 +348,16 @@ class GoSigningFixturesTest {
 
     // --- LockVerifier scenarios ----------------------------------------------------------
 
-    private class SigSpec(val version: Int, val bytes: ByteArray)
+    private class SigSpec(val version: Int, val bytes: ByteArray, val publicKey: ByteArray? = null)
 
     private inner class Scenario(val name: String, val room: RoomId, val verifier: LockVerifier, val store: LockStoreImpl) {
         val steps = mutableListOf<Map<String, Any?>>()
 
-        fun sigJson(sig: SigSpec?) = sig?.let { linkedMapOf("version" to it.version, "bytes" to hex(it.bytes)) }
-        fun signature(sig: SigSpec?) = sig?.let { Signature(signature = it.bytes, signingVersion = it.version) }
+        fun sigJson(sig: SigSpec?) = sig?.let {
+            linkedMapOf<String, Any?>("version" to it.version, "bytes" to hex(it.bytes)).apply { it.publicKey?.let { k -> put("publicKey", hex(k)) } }
+        }
+        fun signature(sig: SigSpec?) = sig?.let { Signature(publicKey = it.publicKey?.let(Secp256R1Key::PublicKey), signature = it.bytes,
+            signingVersion = it.version) }
 
         suspend fun snapshot(): List<Map<String, Any?>> = store.getAllLocksInRoom(ServerRoomId(room.rawValue))
             .sortedWith(compareBy<ServerLock>({ it.scopeKind }, { it.keyspace }, { hex(it.lockerId!!.rawValue) }))
@@ -382,21 +396,38 @@ class GoSigningFixturesTest {
         }
 
         suspend fun unlock(note: String, scope: LockScope, sig: SigSpec?, parentLockVersion: Long) {
+            val kind = scope.kind.value.toLong()
+            val existing = store.getLock(ServerRoomId(room.rawValue), kind, if (kind == 2L) 0L else (scope.keyspace?.value ?: 0L),
+                ServerLockerId(if (kind == 0L) scope.lockerRawValue else byteArrayOf()))
+            val noop = existing == null || existing.version == parentLockVersion && !LockState.fromByteArray(existing.lockState).locked
             val outcome = when (verifier.applyUnlock(room, scope, signature(sig), parentLockVersion)) {
                 LockVerifier.UnlockOutcome.Ok -> "Ok"
                 LockVerifier.UnlockOutcome.Stale -> "Stale"
                 LockVerifier.UnlockOutcome.SignatureInvalid -> "SignatureInvalid"
             }
-            record(linkedMapOf("op" to "unlock", "note" to note, "scope" to scopeJson(scope), "signature" to sigJson(sig),
-                "parentLockVersion" to parentLockVersion, "outcome" to outcome))
+            // The Go server verifies a no-op unlock (no row, or already unlocked at the version) against the
+            // signature's embedded key over the same preimage, and rejects high-S everywhere.
+            val goOutcome = when {
+                outcome != "Ok" -> outcome
+                noop -> if (sig != null && sig.publicKey != null && sig.bytes.isNotEmpty() && sig.version in 0..2 &&
+                    P256Signatures.isLowS(sig.bytes) && ktcryptoVerify(sig.publicKey, if (sig.version == 2)
+                        LockerSigning.unlockContextV2(room, scope, parentLockVersion) else LockerSigning.unlockContext(room, scope), sig.bytes)) "Ok"
+                    else "SignatureInvalid"
+                sig != null && !P256Signatures.isLowS(sig.bytes) -> "SignatureInvalid"
+                else -> outcome
+            }
+            record(linkedMapOf<String, Any?>("op" to "unlock", "note" to note, "scope" to scopeJson(scope), "signature" to sigJson(sig),
+                "parentLockVersion" to parentLockVersion, "outcome" to outcome).apply { if (goOutcome != outcome) put("goOutcome", goOutcome) })
         }
 
         suspend fun write(note: String, locker: LockerId, parentVersion: Long, contentHash: ByteArray, sig: SigSpec?, notificationWire: String?) {
             val effective = verifier.resolveEffective(room, locker.keyspace?.value ?: 0L, locker.rawValue)
             val notification = notificationWire?.let { Notification.fromByteArray(unhex(it)) }
             val outcome = effective?.let { verifier.verifyWrite(it, room, locker, parentVersion, contentHash, signature(sig), notification).name } ?: "Open"
-            record(linkedMapOf("op" to "write", "note" to note, "locker" to lockerJson(locker), "parentVersion" to parentVersion,
-                "contentHash" to hex(contentHash), "signature" to sigJson(sig), "notificationWire" to notificationWire, "outcome" to outcome))
+            val goOutcome = if (outcome == "OK" && sig != null && !P256Signatures.isLowS(sig.bytes)) "INVALID" else outcome
+            record(linkedMapOf<String, Any?>("op" to "write", "note" to note, "locker" to lockerJson(locker), "parentVersion" to parentVersion,
+                "contentHash" to hex(contentHash), "signature" to sigJson(sig), "notificationWire" to notificationWire, "outcome" to outcome)
+                .apply { if (goOutcome != outcome) put("goOutcome", goOutcome) })
         }
 
         suspend fun ratchet(note: String, locker: LockerId, parentVersion: Long, newPublicKey: ByteArray?, sharedKeysWire: List<String>, sig: SigSpec?) {
@@ -427,6 +458,10 @@ class GoSigningFixturesTest {
     private fun v1(key: String, message: ByteArray) = SigSpec(1, sign(keys[key]!!, message))
     private fun v0(key: String, message: ByteArray) = SigSpec(0, sign(keys[key]!!, message))
     private fun v2(key: String, message: ByteArray) = SigSpec(2, sign(keys[key]!!, message))
+    /** A V2 signature carrying [embedded] (default: the signer's own key) as its public key. */
+    private fun v2k(key: String, message: ByteArray, embedded: String = key) = SigSpec(2, sign(keys[key]!!, message), keys[embedded]!!.public)
+    private fun v2High(key: String, message: ByteArray, embedded: String? = null) =
+        SigSpec(2, highS(sign(keys[key]!!, message)), embedded?.let { keys[it]!!.public })
 
     private suspend fun lockScenarios(): List<Map<String, Any?>> {
         val a = keys["a"]!!.public; val b = keys["b"]!!.public; val c = keys["c"]!!.public; val d = keys["d"]!!.public
@@ -459,6 +494,7 @@ class GoSigningFixturesTest {
                 Notification.fromByteArray(unhex("0a80001283000a01ff")))), "0a80001283000a01ff")
             write("v2 empty notification signs like none", id, 0, hash, v2("a", LockerSigning.writeContextV2(r, id, 0, 1, hash, null)), "")
             write("v2 write wrong parent version", id, 1, hash, v2("a", LockerSigning.writeContextV2(r, id, 0, 1, hash, null)), null)
+            write("v2 write high-S", id, 0, hash, v2High("a", LockerSigning.writeContextV2(r, id, 0, 1, hash, null)), null)
             write("wrong key", id, 0, hash, v1("b", LockerSigning.writeContext(r, id, 0, hash)), null)
             write("signing version 3", id, 0, hash, SigSpec(3, sign(keys["a"]!!, LockerSigning.writeContextV2(r, id, 0, 1, hash, null))), null)
             write("signing version -1", id, 0, hash, SigSpec(-1, sign(keys["a"]!!, LockerSigning.writeContext(r, id, 0, hash))), null)
@@ -493,6 +529,16 @@ class GoSigningFixturesTest {
             unlock("unlock already unlocked with matching version", roomScope, null, 4)
             unlock("unlock already unlocked stale", roomScope, null, 3)
             unlock("unlock unknown scope", ksScope, null, 0)
+            unlock("unlock already unlocked, signed by any embedded key", roomScope, v2k("b", LockerSigning.unlockContextV2(r, roomScope, 4)), 4)
+            unlock("unlock already unlocked, embedded key did not sign", roomScope, v2k("b", LockerSigning.unlockContextV2(r, roomScope, 4), "a"), 4)
+            // ("unlock unknown scope" above hits keyspace 5's existing row; keyspace 77 has none.)
+            val unknownScope = LockScope(kind = LockScopeKind.LOCK_SCOPE_KEYSPACE, keyspace = LockerKeyspace(77))
+            unlock("unlock missing scope, unsigned", unknownScope, null, 0)
+            unlock("unlock missing scope, signed", unknownScope, v2k("a", LockerSigning.unlockContextV2(r, unknownScope, 0)), 0)
+            unlock("unlock missing scope, v1 signed", unknownScope, SigSpec(1, sign(keys["a"]!!, LockerSigning.unlockContext(r, unknownScope)), a), 0)
+            unlock("unlock missing scope, signed for another version", unknownScope, v2k("a", LockerSigning.unlockContextV2(r, unknownScope, 1)), 0)
+            unlock("unlock missing scope, signed without embedded key", unknownScope, v2("a", LockerSigning.unlockContextV2(r, unknownScope, 0)), 0)
+            unlock("unlock missing scope, high-S", unknownScope, v2High("a", LockerSigning.unlockContextV2(r, unknownScope, 0), "a"), 0)
             lock("relock with stale version", roomScope, a, null, 0, 0, 0)
             lock("relock unsigned at incarnation 4", roomScope, a, null, 0, 0, 4)
             write("v1 refused on later incarnation", id, 0, hash, v1("a", LockerSigning.writeContext(r, id, 0, hash)), null)
@@ -589,6 +635,39 @@ class GoSigningFixturesTest {
                 v2("a", LockerSigning.grantContextV2(r, LockScope(kind = LockScopeKind.LOCK_SCOPE_KEYSPACE, keyspace = LockerKeyspace(4)), c, Long.MAX_VALUE, 1)), Long.MAX_VALUE, 1, 1)
         }
         return out
+    }
+
+    // --- WatchSession Open challenge -----------------------------------------------------
+
+    /**
+     * The Open challenge under both negotiated versions. "rawOk" is the Kotlin server (and
+     * watch_challenge_version 0): ktcrypto over the raw material. "v1Ok" is the Go server
+     * (watch_challenge_version 1): the prefixed preimage, low-S only.
+     */
+    private suspend fun watchChallenge(): Map<String, Any?> {
+        val a = keys["a"]!!
+        val session = ByteArray(16) { (it + 1).toByte() }
+        val material = ByteArray(32) { (0x40 + it).toByte() }
+        val v1 = WatchChallengeSigning.contextV1(session, material)
+        val other = WatchChallengeSigning.contextV1(ByteArray(16) { 9 }, material)
+        val cases = linkedMapOf(
+            "prefixed" to sign(a, v1),
+            "raw" to sign(a, material),
+            "prefixed for another session" to sign(a, other),
+            "prefixed high-S" to highS(sign(a, v1)),
+            "raw high-S" to highS(sign(a, material)),
+            "prefixed by another key" to sign(keys["b"]!!, v1),
+        )
+        return linkedMapOf(
+            "domain" to WatchChallengeSigning.DOMAIN_V1,
+            "version" to WatchChallengeSigning.V1,
+            "layout" to "bytes(domain) || bytes(session_id) || bytes(next_sequence_key); bytes(x) = u64_be(len(x)) || x",
+            "sessionId" to hex(session), "material" to hex(material), "publicKey" to hex(a.public), "preimage" to hex(v1),
+            "cases" to cases.map { (name, sig) ->
+                linkedMapOf("name" to name, "signature" to hex(sig), "rawOk" to ktcryptoVerify(a.public, material, sig),
+                    "v1Ok" to (P256Signatures.isLowS(sig) && ktcryptoVerify(a.public, v1, sig)))
+            },
+        )
     }
 
     // --- SessionProofVerifier scenarios -------------------------------------------------

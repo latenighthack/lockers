@@ -161,6 +161,7 @@ func (k key) proof(t *testing.T, op string, id store.SessionID, req proto.Messag
 	sig := make([]byte, 64)
 	r.FillBytes(sig[:32])
 	s.FillBytes(sig[32:])
+	sig = signing.NormalizeLowS(sig)
 	return &commonv1.SessionProof{IssuedAtMs: at.UnixMilli(), Nonce: nonce,
 		Signature: &commonv1.Signature{Signature: sig, SigningVersion: 2}}
 }

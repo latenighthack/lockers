@@ -125,3 +125,23 @@ const (
 func SessionContext(operation string, sessionID, requestDigest []byte, issuedAtMs int64, nonce []byte) []byte {
 	return newPreimage("lockers/v2/session/" + operation).bytes(sessionID).bytes(requestDigest).long(issuedAtMs).bytes(nonce)
 }
+
+// DomainWatchChallenge is the WatchSession Open challenge domain (Go server only;
+// Kotlin api WatchChallengeSigning produces the same bytes).
+const DomainWatchChallenge = "lockers/watch-challenge/v1"
+
+// WatchChallengeVersion is the challenge signing version the Go server advertises in
+// CapabilitiesResponse.watch_challenge_version and enforces on every Open.
+const WatchChallengeVersion int32 = 1
+
+// WatchChallengeContext is the preimage a WatchSession Open signs under challenge
+// version 1:
+//
+//	bytes("lockers/watch-challenge/v1") ‖ bytes(sessionID) ‖ bytes(nextKeyMaterial)
+//
+// where bytes(x) is an 8-byte big-endian length then x, sessionID is the raw
+// SessionId value and nextKeyMaterial is the next_sequence_key the server last
+// returned for that session.
+func WatchChallengeContext(sessionID, nextKeyMaterial []byte) []byte {
+	return newPreimage(DomainWatchChallenge).bytes(sessionID).bytes(nextKeyMaterial)
+}

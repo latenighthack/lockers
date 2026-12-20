@@ -1804,6 +1804,11 @@ type CapabilitiesResponse struct {
 	WriteOutcomes         bool                   `protobuf:"varint,14,opt,name=write_outcomes,json=writeOutcomes,proto3" json:"write_outcomes,omitempty"`
 	DeleteReceipts        bool                   `protobuf:"varint,15,opt,name=delete_receipts,json=deleteReceipts,proto3" json:"delete_receipts,omitempty"`
 	SubscriptionRevisions bool                   `protobuf:"varint,16,opt,name=subscription_revisions,json=subscriptionRevisions,proto3" json:"subscription_revisions,omitempty"`
+	// WatchSession Open challenge signing. 0 (absent): the session key signs the raw
+	// next_sequence_key bytes. 1: it signs
+	// bytes("lockers/watch-challenge/v1") || bytes(session_id) || bytes(next_sequence_key),
+	// bytes(x) = u64_be(len(x)) || x, and raw-signed challenges are rejected.
+	WatchChallengeVersion int32 `protobuf:"varint,17,opt,name=watch_challenge_version,json=watchChallengeVersion,proto3" json:"watch_challenge_version,omitempty"`
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -1913,6 +1918,13 @@ func (x *CapabilitiesResponse) GetSubscriptionRevisions() bool {
 		return x.SubscriptionRevisions
 	}
 	return false
+}
+
+func (x *CapabilitiesResponse) GetWatchChallengeVersion() int32 {
+	if x != nil {
+		return x.WatchChallengeVersion
+	}
+	return 0
 }
 
 type SubscribeAndSnapshotRequest struct {
@@ -3042,7 +3054,7 @@ const file_room_v1_room_service_proto_rawDesc = "" +
 	"\vNOT_ALLOWED\x10\x01\x12\x11\n" +
 	"\rUNKNOWN_ERROR\x10\n" +
 	"\"\x15\n" +
-	"\x13CapabilitiesRequest\"\xe7\x03\n" +
+	"\x13CapabilitiesRequest\"\x9f\x04\n" +
 	"\x14CapabilitiesResponse\x12!\n" +
 	"\fauthority_v2\x18\a \x01(\bR\vauthorityV2\x124\n" +
 	"\x16subscribe_and_snapshot\x18\x01 \x01(\bR\x14subscribeAndSnapshot\x12\x1f\n" +
@@ -3055,7 +3067,8 @@ const file_room_v1_room_service_proto_rawDesc = "" +
 	"\x0fsnapshot_paging\x18\b \x01(\bR\x0esnapshotPaging\x12%\n" +
 	"\x0ewrite_outcomes\x18\x0e \x01(\bR\rwriteOutcomes\x12'\n" +
 	"\x0fdelete_receipts\x18\x0f \x01(\bR\x0edeleteReceipts\x125\n" +
-	"\x16subscription_revisions\x18\x10 \x01(\bR\x15subscriptionRevisions\"\x97\x04\n" +
+	"\x16subscription_revisions\x18\x10 \x01(\bR\x15subscriptionRevisions\x126\n" +
+	"\x17watch_challenge_version\x18\x11 \x01(\x05R\x15watchChallengeVersion\"\x97\x04\n" +
 	"\x1bSubscribeAndSnapshotRequest\x12G\n" +
 	"\x05proof\x18\x14 \x01(\v21.com.latenighthack.lockers.common.v1.SessionProofR\x05proof\x12D\n" +
 	"\aroom_id\x18\x01 \x01(\v2+.com.latenighthack.lockers.common.v1.RoomIdR\x06roomId\x12M\n" +

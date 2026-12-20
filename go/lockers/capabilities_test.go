@@ -45,7 +45,7 @@ func TestCapabilitiesOverHTTP(t *testing.T) {
 	want := &roomv1.CapabilitiesResponse{
 		SubscriptionRevisions: true, AuthorityV2: true, DeleteReceipts: true, SnapshotPaging: true,
 		WriteOutcomes: true, SubscribeAndSnapshot: true, GetLockers: true, PostLockerChanges: true,
-		WriteReceipts: true, MaxBatchItems: 64, MaxBatchBytes: 1 << 20,
+		WriteReceipts: true, MaxBatchItems: 64, MaxBatchBytes: 1 << 20, WatchChallengeVersion: 1,
 	}
 	if !proto.Equal(&got, want) {
 		t.Fatalf("got %v want %v", &got, want)

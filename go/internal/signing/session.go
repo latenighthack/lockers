@@ -161,8 +161,17 @@ func OpenSignatureShape(sig *Signature) bool {
 }
 
 // VerifySequenceSignature is the WatchSession Open challenge check: the session's
-// authorized key must sign the raw 32-byte next_key_material, with no domain
-// separation. Kotlin maps an invalid stored key to INVALID_PUBLIC_KEY before this.
-func VerifySequenceSignature(authorizedPublicKey, nextKeyMaterial []byte, sig *Signature) bool {
+// authorized key must sign WatchChallengeContext(sessionID, nextKeyMaterial). A
+// signature over the raw next_key_material (what the Kotlin server verifies, and
+// what connectors that predate challenge negotiation send) is rejected. Kotlin maps
+// an invalid stored key to INVALID_PUBLIC_KEY before this.
+func VerifySequenceSignature(authorizedPublicKey, sessionID, nextKeyMaterial []byte, sig *Signature) bool {
+	return VerifyP256(authorizedPublicKey, WatchChallengeContext(sessionID, nextKeyMaterial), sig.Bytes)
+}
+
+// VerifyRawSequenceSignature is the Kotlin server's (and challenge version 0's) Open
+// check over the raw next_key_material, with no domain separation. The Go server
+// never accepts it; it exists for fixtures and tests.
+func VerifyRawSequenceSignature(authorizedPublicKey, nextKeyMaterial []byte, sig *Signature) bool {
 	return VerifyP256(authorizedPublicKey, nextKeyMaterial, sig.Bytes)
 }

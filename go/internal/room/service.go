@@ -153,7 +153,8 @@ func New(cfg Config) *Service {
 		// (subscriptionRevisions, snapshotPaging) hold for every Go store.
 		caps: &roomv1.CapabilitiesResponse{
 			SubscriptionRevisions: true, AuthorityV2: true, DeleteReceipts: true, SnapshotPaging: true,
-			WriteOutcomes: true, SubscribeAndSnapshot: outbox, GetLockers: true, PostLockerChanges: outbox,
+			WatchChallengeVersion: signing.WatchChallengeVersion,
+			WriteOutcomes:         true, SubscribeAndSnapshot: outbox, GetLockers: true, PostLockerChanges: outbox,
 			WriteReceipts: outbox, MaxBatchItems: maxBatchItems, MaxBatchBytes: maxBytes,
 		},
 		cpu: newCPUAdmission(limits, mono), reads: newReadAdmission(limits, mono),

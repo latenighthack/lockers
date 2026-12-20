@@ -2,6 +2,7 @@ package lockers_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	commonv1 "github.com/latenighthack/lockers/go/gen/common/v1"
@@ -67,8 +68,11 @@ func (w *lockWire) unlock(scope *commonv1.LockScope, sig *commonv1.Signature, pa
 	return resp, st
 }
 
+// unlockV2 signs an unlock the way the connector does: V2 preimage, low-S, with
+// the signing key embedded (the Go server verifies a no-op unlock against it).
 func (w *lockWire) unlockV2(key testkit.Key, scope *commonv1.LockScope, lockVersion int64) *commonv1.Signature {
-	return &commonv1.Signature{SigningVersion: 2, Signature: key.Sign(signing.UnlockContextV2(w.room, signScope(scope), lockVersion))}
+	return &commonv1.Signature{SigningVersion: 2, Signature: key.Sign(signing.UnlockContextV2(w.room, signScope(scope), lockVersion)),
+		PublicKey: &commonv1.Secp256R1Key_PublicKey{RawValue: key.Public()}}
 }
 
 func (w *lockWire) scope(scope *commonv1.LockScope) *roomv1.GetLockScopeResponse {
@@ -112,6 +116,13 @@ func TestUnlockLockerWire(t *testing.T) {
 	// A signature from a key that does not hold the lock is refused and nothing changes.
 	if r, st := w.unlock(room, w.unlockV2(stranger, room, 1), 1); st != "0" || r.Result != roomv1.UnlockLockerResponse_SIGNATURE_INVALID {
 		t.Fatalf("stranger: %s %v", st, r)
+	}
+	// The owner's own signature in its high-S (malleated) form is refused: the Go
+	// server accepts low-S only (the Kotlin server accepts both).
+	ownerHigh := w.unlockV2(k1, room, 1)
+	ownerHigh.Signature = k1.SignHighS(signing.UnlockContextV2(w.room, signScope(room), 1))
+	if r, st := w.unlock(room, ownerHigh, 1); st != "0" || r.Result != roomv1.UnlockLockerResponse_SIGNATURE_INVALID {
+		t.Fatalf("high-S: %s %v", st, r)
 	}
 	// V2 binds the lock version: a signature for version 5 does not unlock version 1.
 	if r, _ := w.unlock(room, w.unlockV2(k1, room, 5), 1); r.Result != roomv1.UnlockLockerResponse_SIGNATURE_INVALID {
@@ -157,12 +168,40 @@ func TestUnlockLockerWire(t *testing.T) {
 	}
 
 	// Unlocking an unlocked scope at its current incarnation, or a scope never
-	// locked, is idempotent OK; the stale guard still applies first.
+	// locked, is a verified idempotent OK: the signature must verify against its
+	// embedded key over the same V2 preimage. The stale guard still applies first.
 	if r, _ := w.unlock(room, w.unlockV2(k1, room, 2), 2); r.Result != roomv1.UnlockLockerResponse_OK {
 		t.Fatalf("already unlocked: %v", r)
 	}
-	if r, _ := w.unlock(wireScope(scKeyspace, 99, ""), w.unlockV2(k1, wireScope(scKeyspace, 99, ""), 0), 0); r.Result != roomv1.UnlockLockerResponse_OK {
+	never := wireScope(scKeyspace, 99, "")
+	if r, _ := w.unlock(never, w.unlockV2(k1, never, 0), 0); r.Result != roomv1.UnlockLockerResponse_OK {
 		t.Fatalf("never locked: %v", r)
+	}
+	noKey := w.unlockV2(k1, never, 0)
+	noKey.PublicKey = nil
+	forged := w.unlockV2(k1, never, 0)
+	forged.PublicKey = &commonv1.Secp256R1Key_PublicKey{RawValue: k2.Public()}
+	highS := w.unlockV2(k1, never, 0)
+	highS.Signature = k1.SignHighS(signing.UnlockContextV2(w.room, signScope(never), 0))
+	for name, sig := range map[string]*commonv1.Signature{
+		"already unlocked, signed for another version": w.unlockV2(k1, room, 1),
+		"already unlocked, no embedded key":            func() *commonv1.Signature { s := w.unlockV2(k1, room, 2); s.PublicKey = nil; return s }(),
+		"never locked, no embedded key":                noKey,
+		"never locked, embedded key did not sign":      forged,
+		"never locked, high-S":                         highS,
+		"never locked, zero signature":                 {SigningVersion: 2, Signature: make([]byte, 64), PublicKey: &commonv1.Secp256R1Key_PublicKey{RawValue: k1.Public()}},
+	} {
+		version := int64(0)
+		target := never
+		if strings.HasPrefix(name, "already") {
+			version, target = 2, room
+		}
+		if r, st := w.unlock(target, sig, version); st != "0" || r.Result != roomv1.UnlockLockerResponse_SIGNATURE_INVALID {
+			t.Fatalf("%s: %s %v", name, st, r)
+		}
+	}
+	if got := w.scope(room).ScopeState; got.Locked || got.LockVersion != 2 {
+		t.Fatalf("no-op unlocks never change the row: %v", got)
 	}
 	if r, _ := w.unlock(room, w.unlockV2(k1, room, 1), 1); r.Result != roomv1.UnlockLockerResponse_UPDATE_LOCAL_VERSION {
 		t.Fatalf("stale against the new incarnation: %v", r)

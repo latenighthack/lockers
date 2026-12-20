@@ -316,6 +316,11 @@ func (v *LockVerifier) ApplyLock(ctx context.Context, room []byte, grant LockGra
 
 // ApplyUnlock is LockVerifier.applyUnlock. Unlocking retires the scope and every locked
 // descendant into new, unlocked incarnations.
+//
+// Unlike Kotlin, a signature is verified even when there is nothing to unlock (the scope
+// has no row, or its row is already unlocked at parentLockVersion): see
+// verifyNoopUnlock. Such a request answers UnlockOK (a verified idempotent success)
+// only when the signature verifies, and UnlockSignatureInvalid otherwise.
 func (v *LockVerifier) ApplyUnlock(ctx context.Context, room []byte, scope *Scope, sig *Signature, parentLockVersion int64) (UnlockOutcome, error) {
 	if !ValidRoom(room) || !ValidScope(scope) || parentLockVersion < 0 {
 		return UnlockSignatureInvalid, nil
@@ -326,13 +331,13 @@ func (v *LockVerifier) ApplyUnlock(ctx context.Context, room []byte, scope *Scop
 		return 0, err
 	}
 	if existing == nil {
-		return UnlockOK, nil
+		return verifyNoopUnlock(room, *scope, sig, parentLockVersion), nil
 	}
 	if existing.Version != parentLockVersion {
 		return UnlockStale, nil
 	}
 	if !existing.State.Locked {
-		return UnlockOK, nil
+		return verifyNoopUnlock(room, *scope, sig, parentLockVersion), nil
 	}
 	if existing.Version == math.MaxInt64 {
 		return UnlockStale, nil
@@ -375,6 +380,35 @@ func (v *LockVerifier) ApplyUnlock(ctx context.Context, room []byte, scope *Scop
 		}
 	}
 	return UnlockOK, nil
+}
+
+// verifyNoopUnlock checks the signature of an unlock that has nothing to retire. No lock
+// key exists for the scope (it was never locked, or retiring it cleared the key), so
+// the signature is verified against the public key the Signature itself carries, over
+// the same preimage a real unlock signs: UnlockContextV2(room, scope,
+// parentLockVersion) for version 2, UnlockContext(room, scope) for versions 0 and 1.
+// This proves the caller holds a key and signed this exact (room, scope, version)
+// unlock; it does not prove the caller ever held the scope's authority, which is fine
+// because nothing changes. A missing or empty signature, a missing embedded key, an
+// unknown signing version or a signature that does not verify (including high-S)
+// answers UnlockSignatureInvalid.
+func verifyNoopUnlock(room []byte, scope Scope, sig *Signature, parentLockVersion int64) UnlockOutcome {
+	if sig == nil || len(sig.Bytes) == 0 || !sig.HasPublicKey || !ValidPublicKey(sig.PublicKey) {
+		return UnlockSignatureInvalid
+	}
+	var message []byte
+	switch sig.Version {
+	case 0, 1:
+		message = UnlockContext(room, scope)
+	case 2:
+		message = UnlockContextV2(room, scope, parentLockVersion)
+	default:
+		return UnlockSignatureInvalid
+	}
+	if !VerifyP256(sig.PublicKey, message, sig.Bytes) {
+		return UnlockSignatureInvalid
+	}
+	return UnlockOK
 }
 
 // ErrIncarnationExhausted mirrors Kotlin's check() in retire: an unlock that would

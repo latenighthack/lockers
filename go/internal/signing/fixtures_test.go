@@ -67,13 +67,17 @@ func (l jsonLocker) id(t *testing.T) LockerID {
 }
 
 type jsonSig struct {
-	Version int32  `json:"version"`
-	Bytes   string `json:"bytes"`
+	Version   int32   `json:"version"`
+	Bytes     string  `json:"bytes"`
+	PublicKey *string `json:"publicKey"`
 }
 
 func (s *jsonSig) sig(t *testing.T) *Signature {
 	if s == nil {
 		return nil
+	}
+	if s.PublicKey != nil {
+		return NewSignature(unhex(t, s.Bytes), s.Version, unhex(t, *s.PublicKey), true)
 	}
 	return NewSignature(unhex(t, s.Bytes), s.Version, nil, false)
 }
@@ -133,7 +137,8 @@ type cases struct {
 		PublicKey string `json:"publicKey"`
 		Message   string `json:"message"`
 		Signature string `json:"signature"`
-		OK        bool   `json:"ok"`
+		OK        bool   `json:"ok"`   // ktcrypto (Kotlin server)
+		GoOK      bool   `json:"goOk"` // Go server: also rejects high-S
 	} `json:"verify"`
 	PublicKeys []struct {
 		Hex   string `json:"hex"`
@@ -175,6 +180,20 @@ type cases struct {
 		MaxOutstandingProofsPerSession int64         `json:"maxOutstandingProofsPerSession"`
 		Steps                          []sessionStep `json:"steps"`
 	} `json:"sessionScenarios"`
+	WatchChallenge struct {
+		Domain    string `json:"domain"`
+		Version   int32  `json:"version"`
+		SessionID string `json:"sessionId"`
+		Material  string `json:"material"`
+		PublicKey string `json:"publicKey"`
+		Preimage  string `json:"preimage"`
+		Cases     []struct {
+			Name      string `json:"name"`
+			Signature string `json:"signature"`
+			RawOK     bool   `json:"rawOk"`
+			V1OK      bool   `json:"v1Ok"`
+		} `json:"cases"`
+	} `json:"watchChallenge"`
 }
 
 type lockSnapshot struct {
@@ -211,6 +230,7 @@ type lockStep struct {
 	Locked            bool            `json:"locked"`
 	LockVersion       int64           `json:"lockVersion"`
 	Outcome           string          `json:"outcome"`
+	GoOutcome         *string         `json:"goOutcome"` // set where the Go server deliberately differs
 	Locks             []lockSnapshot  `json:"locks"`
 }
 
@@ -319,8 +339,8 @@ func TestKotlinCanonicalEncodings(t *testing.T) {
 
 func TestKotlinVerifyCases(t *testing.T) {
 	for _, c := range loadCases(t).Verify {
-		if got := VerifyP256(unhex(t, c.PublicKey), unhex(t, c.Message), unhex(t, c.Signature)); got != c.OK {
-			t.Errorf("%s: got %v want %v", c.Name, got, c.OK)
+		if got := VerifyP256(unhex(t, c.PublicKey), unhex(t, c.Message), unhex(t, c.Signature)); got != c.GoOK {
+			t.Errorf("%s: got %v want %v (Kotlin %v)", c.Name, got, c.GoOK, c.OK)
 		}
 	}
 }
@@ -513,8 +533,12 @@ func TestKotlinLockScenarios(t *testing.T) {
 				default:
 					t.Fatalf("unknown op %q", st.Op)
 				}
-				if st.Op != "seed" && got != st.Outcome {
-					t.Errorf("step %d %s %q: got %s want %s", i, st.Op, st.Note, got, st.Outcome)
+				want := st.Outcome
+				if st.GoOutcome != nil {
+					want = *st.GoOutcome
+				}
+				if st.Op != "seed" && got != want {
+					t.Errorf("step %d %s %q: got %s want %s (Kotlin %s)", i, st.Op, st.Note, got, want, st.Outcome)
 				}
 				if g, w := normalizeSnapshots(store.snapshot()), normalizeSnapshots(st.Locks); g != w {
 					t.Errorf("step %d %s %q: lock rows differ\n got %s\nwant %s", i, st.Op, st.Note, g, w)
@@ -668,6 +692,31 @@ func TestKotlinProofRequests(t *testing.T) {
 		}
 		if got := map[bool]string{true: "accepted", false: "rejected"}[d.Accepted]; got != c.Outcome {
 			t.Errorf("case %d %s %s: got %s want %s", i, c.Operation, c.Variant, got, c.Outcome)
+		}
+	}
+}
+
+// TestKotlinWatchChallenge checks the WatchSession Open challenge fixture: the
+// version-1 preimage matches the connector's WatchChallengeSigning byte for byte,
+// the Go server accepts exactly the cases marked v1Ok, and the raw (Kotlin server)
+// check agrees with ktcrypto.
+func TestKotlinWatchChallenge(t *testing.T) {
+	wc := loadCases(t).WatchChallenge
+	if wc.Domain != DomainWatchChallenge || wc.Version != WatchChallengeVersion || len(wc.Cases) == 0 {
+		t.Fatalf("fixture header: %q v%d (%d cases)", wc.Domain, wc.Version, len(wc.Cases))
+	}
+	sid, material, key := unhex(t, wc.SessionID), unhex(t, wc.Material), unhex(t, wc.PublicKey)
+	if got := WatchChallengeContext(sid, material); !bytes.Equal(got, unhex(t, wc.Preimage)) {
+		t.Fatalf("preimage\n go     %x\n kotlin %s", got, wc.Preimage)
+	}
+	for _, c := range wc.Cases {
+		sig := &Signature{Bytes: unhex(t, c.Signature)}
+		if got := VerifySequenceSignature(key, sid, material, sig); got != c.V1OK {
+			t.Errorf("%s: v1 got %v want %v", c.Name, got, c.V1OK)
+		}
+		// The raw check is ktcrypto plus Go's low-S rule.
+		if got, want := VerifyRawSequenceSignature(key, material, sig), c.RawOK && IsLowS(sig.Bytes); got != want {
+			t.Errorf("%s: raw got %v want %v", c.Name, got, want)
 		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"io"
+	"math/big"
 	"sync"
 	"testing"
 	"time"
@@ -48,7 +49,24 @@ func (k Key) Sign(msg []byte) []byte {
 	out := make([]byte, 64)
 	r.FillBytes(out[:32])
 	s.FillBytes(out[32:])
-	return out
+	// Go's ecdsa.Sign does not normalise s; the server only accepts low-S.
+	return signing.NormalizeLowS(out)
+}
+
+// SignHighS is Sign with s forced above n/2 (the malleated twin of a valid
+// signature), which the server must reject.
+func (k Key) SignHighS(msg []byte) []byte {
+	sig := k.Sign(msg)
+	n := elliptic.P256().Params().N
+	s := new(big.Int).SetBytes(sig[32:])
+	s.Sub(n, s).FillBytes(sig[32:])
+	return sig
+}
+
+// SignChallenge signs a WatchSession Open challenge the way a connector does
+// against the Go server (challenge version 1).
+func (k Key) SignChallenge(sessionID, nextSequenceKey []byte) []byte {
+	return k.Sign(signing.WatchChallengeContext(sessionID, nextSequenceKey))
 }
 
 // Proof builds a SessionProof for a proof-guarded request (whose proof field

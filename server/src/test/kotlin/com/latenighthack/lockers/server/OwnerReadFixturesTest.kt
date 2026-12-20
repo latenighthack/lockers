@@ -4,6 +4,7 @@ import com.latenighthack.ktcrypto.Secp256r1KeyPair
 import com.latenighthack.ktcrypto.encode
 import com.latenighthack.ktcrypto.fromPrivateKey
 import com.latenighthack.lockers.common.OwnerReadSigning
+import com.latenighthack.lockers.common.P256Signatures
 import com.latenighthack.lockers.common.SessionSigning
 import com.latenighthack.lockers.common.v1.*
 import com.latenighthack.lockers.room.v1.GetAllLockersRequest
@@ -72,6 +73,8 @@ class OwnerReadFixturesTest {
                 "signature" to hex(sign(privateA, OwnerReadSigning.context(room, OwnerReadSigning.WHOLE_ROOM, session, nonce))), "valid" to false),
             linkedMapOf("name" to "key b", "public_key" to hex(publicB), "preimage" to hex(signed),
                 "signature" to hex(sign(privateB, signed)), "valid" to true),
+            linkedMapOf("name" to "owner key, high-S", "public_key" to hex(publicA), "preimage" to hex(signed),
+                "signature" to hex(sigA.copyOfRange(0, 32) + fixed(ecParams.order - BigInteger(1, sigA.copyOfRange(32, 64)))), "valid" to false),
         )
 
         val roomId = RoomId(room); val sessionId = SessionId(session)
@@ -133,7 +136,8 @@ class OwnerReadFixturesTest {
         val r = BigInteger(1, der.copyOfRange(offset, offset + rLen)); offset += rLen
         require(der[offset++] == 0x02.toByte())
         val s = BigInteger(1, der.copyOfRange(offset + 1, offset + 1 + der[offset].toInt()))
-        return fixed(r) + fixed(s)
+        // Low-S, as the connector normalises every signature (the Go server rejects high-S).
+        return P256Signatures.lowS(fixed(r) + fixed(s))
     }
 
     private fun fixed(value: BigInteger): ByteArray {

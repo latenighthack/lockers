@@ -7,6 +7,74 @@ Port of the Kotlin reference at `b7c2f389`: `api` `LockerSigning` / `SessionSign
 matter: ktcrypto **0.0.9** (not 0.0.4) and ktbuf **1.1.12**. Lockers 0.1.23 moved to
 ktcrypto **0.1.1**, whose `verify` rejects signatures that are not exactly 64 bytes (item 2).
 
+Three of the ported quirks (items 1, 2 and 9 below) are now **fixed in the Go server only**
+(user decision #12); the Kotlin server is unchanged. See [Signing fixes](#signing-fixes-go-only)
+for the rules, the connector negotiation and compatibility.
+
+## Signing fixes (Go only)
+
+| # | Kotlin server (unchanged) | Go server |
+|---|---|---|
+| 1 | Open signs the raw 32-byte `next_key_material` | Open signs `bytes("lockers/watch-challenge/v1") ‖ bytes(session_id) ‖ bytes(next_key_material)`; raw is rejected |
+| 2 | `verify` accepts high-S (`s > n/2`) | `VerifyP256` accepts only `1 ≤ s ≤ n/2` at every call site |
+| 9 | Unlock of a missing or already-unlocked scope answers `Ok` without verifying | The signature is verified anyway; `Ok` only if it verifies |
+
+**Low-S (item 2).** `VerifyP256` rejects any signature with `s > n/2`, so writes, ratchets,
+grants, unlocks, session proofs, owner-read attestations and the Open challenge all need low-S.
+No ktcrypto platform normalises when signing (JVM and Android use BouncyCastle, JS uses
+WebCrypto, Apple uses CryptoKit; checked at ktcrypto 0.1.1 and 0.2.0). So the connector
+normalises every signature it produces (`internal/LowSSigning.kt`, via the api module's
+`P256Signatures.lowS`), and also normalises app-supplied `RoomReadAuthority` attestations
+before sending them. The Kotlin server accepts either form, so low-S is safe against it. The
+Go test signers (`testkit.Key.Sign` and the package-local helpers) normalise too;
+`testkit.Key.SignHighS` produces the rejected twin. Only signatures the connector already
+persisted before this change (a frozen pending write or ratchet replayed later) can still be
+high-S; they were produced against the Kotlin server, and the Go server is unreleased.
+
+**Unlock with nothing to unlock (item 9): a verified idempotent success.** When the scope has no
+row, or its row is unlocked at `parent_lock_version`, there is no lock key to check against
+(retiring a lock clears its key). The Go server verifies the signature against the public key
+the `Signature` itself carries, over the same preimage a real unlock signs
+(`lockers/v2/unlock` with `parent_lock_version` for `signing_version` 2, `lockers/v1/unlock`
+for 0 and 1). If it verifies, the answer is `OK` (as in Kotlin). Otherwise the answer is
+`SIGNATURE_INVALID`. That includes a missing embedded key, an empty signature, a signature
+for another version or scope, a key that did not sign, and high-S. This proves the caller
+holds a key and signed this exact unlock. It does not prove the caller ever held the scope's
+authority, which is fine because nothing changes, and `GetLockScope` already discloses the
+scope state. We chose this over a not-found after a valid signature because a valid
+connector then sees the same `OK` from both servers, so an unlock retried after a lost reply
+stays idempotent. Wire status is unchanged: a missing or mis-shaped signature is still
+`INVALID_ARGUMENT` from the shape check, and every verification failure is
+`SIGNATURE_INVALID`, the unlock RPC's existing permission-denied result. The stale guard
+still runs first: a retry at the old version after a committed unlock is
+`UPDATE_LOCAL_VERSION` on both servers. The connector always embeds its key and signs, so it
+needed no change beyond low-S.
+
+**Open challenge (item 1): negotiated.** `room.v1.CapabilitiesResponse.watch_challenge_version`
+(field 17, additive) tells the connector how to sign:
+
+- `0` or absent: raw `next_key_material`. This is the Kotlin server, and Go builds from
+  before this change.
+- `1`: the domain-prefixed preimage above (`WatchChallengeContext`, Kotlin
+  `WatchChallengeSigning.contextV1`). This is the Go server.
+
+The connector reads Capabilities before its first signed Open (a Create signs nothing), caches
+the value per `Stream`, and re-reads it after any `INVALID_SEQUENCE`. A server upgrade or
+downgrade behind the same endpoint therefore costs one rejected open, not the session. If
+Capabilities answers `UNIMPLEMENTED` or `NOT_FOUND`, the connector signs raw. The Go server
+always enforces version 1. **Compatibility:** a connector from before this change signs raw.
+Against the new Go server it gets `INVALID_SEQUENCE` on every Open, and after three in a row
+it abandons the session and creates a new one (Create needs no signature). It keeps working,
+but loses the old session's queued inbox on each reconnect. This is accepted because the Go
+server is unreleased: ship the connector with (or before) the server. The Go server reports
+the version in Capabilities instead of echoing it in the Open request, so a raw-signed Open
+cannot be told apart from a bad signature. Both get the same recovery reply.
+
+Fixtures: `signing-v1-cases.json` now records Kotlin outcomes (`ok`, `outcome`) and, where Go
+deliberately differs, `goOk` / `goOutcome`. Its `watchChallenge` section holds the v1
+preimage and signatures under both checks (`rawOk` = Kotlin, `v1Ok` = Go). Both fixture
+generators sign low-S, like the connector, and add explicit high-S cases.
+
 ## Fixtures
 
 - `docs/protocol/signing-v1.json` comes from `api/.../SigningGoldenTest` (legacy V1 vectors).
@@ -15,7 +83,7 @@ ktcrypto **0.1.1**, whose `verify` rejects signatures that are not exactly 64 by
   signatures use a seeded nonce, so the file is reproducible. The Kotlin test fails if the
   committed file drifts. To regenerate:
   `LOCKERS_WRITE_GO_FIXTURES=1 ./gradlew :server:test --tests com.latenighthack.lockers.server.GoSigningFixturesTest --rerun`.
-  The file has these sections: preimages; ktbuf re-encodings; ktcrypto verify results;
+  The file has these sections: preimages; ktbuf re-encodings; ktcrypto verify results (with the Go `goOk`);
   key, room and signature-shape validation; `LockVerifier` scenarios (outcomes plus the
   full lock table after each step); `SessionProofVerifier` scenarios; and proof-guarded
   request decoding with end-to-end authorize.
@@ -30,7 +98,7 @@ ktcrypto **0.1.1**, whose `verify` rejects signatures that are not exactly 64 by
 
 | What | Algorithm |
 |---|---|
-| Signatures | ECDSA on secp256r1 (P-256) with SHA-256 of the preimage. On the wire: raw `r‖s`, 64 bytes. |
+| Signatures | ECDSA on secp256r1 (P-256) with SHA-256 of the preimage. On the wire: raw `r‖s`, 64 bytes. The Go server requires low-S (`s ≤ n/2`). |
 | Public keys | SEC1 compressed, 33 bytes, prefix `02`/`03`, must decode on the curve. |
 | Content hash | `SHA-256(sealed.payload.enclosure.inner_payload)`. A delete signs an empty hash. |
 | Session request digest | `SHA-256(ktbuf(request with proof field absent))` |
@@ -58,6 +126,7 @@ The first element is always `bytes(domain)`. An absent keyspace encodes as `0`.
 | `lockers/v2/grant` | room, scope, childPublicKey, `long` authorityVersion (parent **state** `lock_version`), `long` scopeVersion (target **row** version) |
 | `lockers/v2/unlock` | room, scope, `long` lockVersion (= parentLockVersion = row version) |
 | `lockers/v2/session/<op>` | sessionId raw, requestDigest, `long` issuedAtMs, nonce |
+| `lockers/watch-challenge/v1` | sessionId raw, next_key_material (Go server only; negotiated) |
 
 `<op>` is one of `subscription`, `subscribe-and-snapshot`, `register-push`,
 `unregister-push` or `destroy-session`.
@@ -113,11 +182,11 @@ requests. The rules:
 
 ## Kotlin behaviours that look like bugs (ported faithfully, flagged)
 
-1. **The Open challenge has no domain separation.** WatchSession Open verifies a
+1. **(Fixed in Go, see Signing fixes.) The Open challenge has no domain separation.** WatchSession Open verifies a
    signature over the raw 32-byte `next_key_material`. All other preimages start with a
    length-prefixed domain, so they cannot collide with it. Still, the session key signs
    bare server-chosen bytes.
-2. **ktcrypto `verify` accepts high-S signatures.** Up to 0.0.9 it also split any length
+2. **(Fixed in Go, see Signing fixes.) ktcrypto `verify` accepts high-S signatures.** Up to 0.0.9 it also split any length
    at `len/2` (a trailing odd byte ignored, zero-padded halves accepted). Since 0.0.10 it
    requires exactly 64 bytes, and `VerifyP256` and `signing-v1-cases.json` follow that. The
    64-byte shape checks at every call site already made the length laxness unreachable, so
@@ -144,8 +213,8 @@ requests. The rules:
 8. **Parent key precedence.** When a parent lock exists, only the parent key is tried.
    The room authority key is not a fallback, so a public-keyed room's key cannot grant
    below an existing room lock. If the parent has no public key, the room key is used.
-9. **Unlock returns `Ok` without verifying a signature** when the scope has no row, or
-   when its row is already unlocked at the given version.
+9. **(Fixed in Go, see Signing fixes.) Unlock returns `Ok` without verifying a signature**
+   when the scope has no row, or when its row is already unlocked at the given version.
 10. **V2 with an empty signature takes the unsigned path.** A grant with
     `signing_version = 2` and an empty signature still has to match
     `authority_version`/`scope_version`, then follows the TOFU rules.

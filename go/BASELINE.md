@@ -4,7 +4,7 @@
 |---|---|
 | Kotlin reference commit | `b7c2f389daf4a37dc1ae5e9879629bc4d84e9899` |
 | ktbuf Go module | `github.com/latenighthack/ktbuf/go v0.0.0-20261214030919-25b66e625e18` (revision `25b66e625e18`, same as slowpostd) |
-| Descriptor set SHA-256 | `2f00cdc16d5547633c3e4a10d66cc2f74b3ef2a87c42f6a795c4f89b5e8499c1` |
+| Descriptor set SHA-256 | `abc3a83f087fcf6b0db7cc79987fa64af9b5db4deacdc5985b0beeb9980e5cba` |
 | Generators | protoc 36.2, protoc-gen-go v1.36.12, protoc-gen-go-grpc v1.6.1 |
 
 The descriptor set is `protoc -I proto --include_imports --descriptor_set_out` over the protos below, sorted by path.
@@ -35,7 +35,8 @@ Descriptor history: `860833ed…932d` was the pinned Kotlin baseline. `2f00cdc1�
 policy fields (additive, wire-compatible): `common.v1.OwnerAttestation`; `owner_attestation = 21` on
 `SubscriptionRequest` and `SubscribeAndSnapshotRequest`; `session_id`/`proof`/`owner_attestation` on
 `GetLockerRequest` and `GetLockersRequest` (3/4/5) and on `GetAllLockersRequest` (12/13/14). See
-`docs/go/OWNER-ONLY.md`.
+`docs/go/OWNER-ONLY.md`. `abc3a83f…5cba` adds `watch_challenge_version = 17` to `room.v1.CapabilitiesResponse`
+(additive): the WatchSession Open challenge signing negotiation. See `internal/signing/NOTES.md` (Signing fixes).
 
 `google/protobuf/*` is excluded and maps to google.golang.org/protobuf.
 
