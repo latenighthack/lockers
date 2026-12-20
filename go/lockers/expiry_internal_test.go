@@ -57,7 +57,9 @@ func TestExpiryPrunesAtDueTimeThenSilence(t *testing.T) {
 				if err := h.Open(ctx); err != nil {
 					t.Fatal(err)
 				}
-				h.expiry.w.WaitIdle()
+				// Startup recovery of every worker (delivery, push, room,
+				// expiry) has finished before any statement is counted.
+				h.waitIdle()
 				return h
 			}
 			h := open()
@@ -108,6 +110,8 @@ func TestExpiryPrunesAtDueTimeThenSilence(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// The inbox commit wakes delivery; let it settle.
+			h.waitIdle()
 			if at, ok := expiryArmed(h); !ok || !at.Equal(roundUpMinute(proofAt)) {
 				t.Fatalf("after commit: armed %v %v, want %v", at, ok, roundUpMinute(proofAt))
 			}
@@ -135,7 +139,7 @@ func TestExpiryPrunesAtDueTimeThenSilence(t *testing.T) {
 			}
 			advance := func(to time.Time) {
 				clock.AdvanceTo(to)
-				h.expiry.w.WaitIdle()
+				h.waitIdle()
 			}
 
 			// Just before the due time nothing runs.

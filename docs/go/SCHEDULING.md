@@ -133,6 +133,14 @@ not let expired, unpruned proofs fill the global quota: on a quota miss it prune
 page of expired proofs inside the admission op and re-checks. Covered by
 `TestExpiryPrunesAtDueTimeThenSilence` (sqlite, postgres).
 
+Statement-count silence tests share one store counter across every worker, so
+they measure only after `Host.waitIdle`. That barrier waits until every domain
+worker (expiry, schedulers, delivery and its lanes, push, room agent) has no
+partition queued or draining, and repeats until one full pass sees no new
+wake or drain. Waiting on the expiry worker alone is not enough. Push alone
+recovers 96 shards at startup, and a drain still in flight looks like a
+stray statement.
+
 ## Public API (`lockers.WorkScheduler`)
 
 The signatures and semantics are unchanged. Each subscribed partition is a worker partition

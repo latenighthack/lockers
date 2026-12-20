@@ -15,24 +15,13 @@ import (
 
 func TestMain(m *testing.M) { os.Exit(pgtest.Main(m)) }
 
-// settle waits until the store's statement counter stops moving (startup
-// recovery of delivery, push and room partitions finished).
+// settle waits until startup recovery and the write's wakes have finished
+// on every worker (delivery, push, room, expiry, schedulers) and returns the
+// statement count at that point.
 func settle(t *testing.T, h *Host) uint64 {
 	t.Helper()
-	last, still := h.storeStats().Statements, 0
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
-		time.Sleep(50 * time.Millisecond)
-		n := h.storeStats().Statements
-		if n == last {
-			if still++; still == 6 {
-				return n
-			}
-			continue
-		}
-		last, still = n, 0
-	}
-	t.Fatalf("store never went idle (%d statements)", last)
-	return 0
+	h.waitIdle()
+	return h.storeStats().Statements
 }
 
 // TestIdleHostIssuesNoSQL is the real-SQL idle-silence check: after startup

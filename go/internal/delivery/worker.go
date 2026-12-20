@@ -224,6 +224,17 @@ func (w *Worker) Quiesce(ctx context.Context, partition string) error {
 	return w.drainer.WaitLanes(ctx, partition)
 }
 
+// WaitLanes blocks until no room of any assigned partition is delivering
+// asynchronously (quiescence barriers). Event-driven, like Quiesce.
+func (w *Worker) WaitLanes(ctx context.Context) error {
+	for _, p := range w.sched.Assigned() {
+		if err := w.drainer.WaitLanes(ctx, p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // InFlight reports the rooms of partition currently delivering
 // asynchronously.
 func (w *Worker) InFlight(partition string) int { return w.drainer.InFlightLanes(partition) }
