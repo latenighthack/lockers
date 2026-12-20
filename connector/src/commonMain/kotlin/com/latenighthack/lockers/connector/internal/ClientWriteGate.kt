@@ -18,7 +18,14 @@ import kotlinx.coroutines.withContext
  * under its caller, so a discarding clear can cancel it without cancelling the caller, then wait
  * until no write can touch local storage again.
  */
-internal class ClientWriteGate {
+internal class ClientWriteGate(
+    /**
+     * Receives the number of admitted writes that have not returned, each time it changes. It is
+     * called under the lock that admits and releases writes, so the last value it received always
+     * equals what [close] passes to its check.
+     */
+    private val onInFlightChanged: (Int) -> Unit = {},
+) {
     private val mutex = Mutex()
     private var closed = false
     private val active = LinkedHashSet<Job>()
@@ -34,8 +41,11 @@ internal class ClientWriteGate {
             mutex.withLock {
                 if (closed) throw LockersClientClearedException()
                 active += job
+                onInFlightChanged(active.size)
             }
-            try { capture(block) } finally { withContext(NonCancellable) { mutex.withLock { active -= job } } }
+            try { capture(block) } finally {
+                withContext(NonCancellable) { mutex.withLock { active -= job; onInFlightChanged(active.size) } }
+            }
         }
     } catch (cancelled: CancellationException) {
         currentCoroutineContext().ensureActive()

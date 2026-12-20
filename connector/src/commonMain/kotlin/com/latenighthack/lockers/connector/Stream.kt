@@ -641,6 +641,29 @@ private class FatalStreamException(val error: StreamFatalError) : CancellationEx
 
 private class RetryableStreamException(message: String) : Exception(message)
 
+/**
+ * Signs DestroySession for [session] with [keySource]'s current session key and sends it. Returns
+ * whether the server confirmed. Servers also confirm a fresh proof for a session they already
+ * destroyed, so a retry after a lost reply reports the committed destruction.
+ */
+private const val DESTROY_NONCE_BYTES = 32
+private const val SESSION_SIGNING_VERSION = 2
+
+internal suspend fun sendSignedDestroy(
+    sessionService: ShardedSessionServiceRpc, keySource: AuthenticationKeySource, session: SessionId, clock: Clock,
+): Boolean {
+    val unsigned = DestroySessionRequest(sessionId = session.canonical())
+    val key = keySource.getSessionKeyPair()
+    val nonce = Random.nextBytes(DESTROY_NONCE_BYTES)
+    val issued = clock.now().toEpochMilliseconds()
+    val digest = SHA256.digest(unsigned.toByteArray())
+    val context = SessionSigning.context(SessionSigning.DESTROY, session.canonical(), digest, issued, nonce)
+    val signature = Signature(publicKey = Secp256R1Key.PublicKey(key.publicKey.encode()),
+        signature = key.privateKey.sign(context), signingVersion = SESSION_SIGNING_VERSION)
+    val proof = SessionProof(issuedAtMs = issued, nonce = nonce, signature = signature)
+    return sessionService.destroySession(unsigned.copy(proof = proof)).result.isOk()
+}
+
 // Optional observation complements the existing client configuration.
 @Suppress("LongParameterList")
 class Stream(
@@ -797,6 +820,13 @@ class Stream(
 
     private val revocationMutex = kotlinx.coroutines.sync.Mutex()
 
+    /**
+     * Signs and sends DestroySession for [session], which this stream no longer holds: an account
+     * clear retried after its first attempt removed the persisted id. Returns whether the server confirmed.
+     */
+    internal suspend fun destroyRecordedSession(session: SessionId): Boolean =
+        sendSignedDestroy(sessionService, keySource, session, clock)
+
     /** Terminal locally before sending revocation. An uncertain attempt retains its identity for explicit retry. */
     suspend fun destroySession() = revocationMutex.withLock {
         currentCoroutineContext().ensureActive()
@@ -806,14 +836,7 @@ class Stream(
         withContext(NonCancellable) { closeAndJoin() }
         currentCoroutineContext().ensureActive()
         check(sessionStore.getSessionId()?.canonical() == session) { "Session changed before revocation" }
-        val unsigned = DestroySessionRequest(sessionId = session)
-        val key = keySource.getSessionKeyPair()
-        val nonce = Random.nextBytes(32)
-        val issued = clock.now().toEpochMilliseconds()
-        val context = SessionSigning.context(SessionSigning.DESTROY, session, SHA256.digest(unsigned.toByteArray()), issued, nonce)
-        val proof = SessionProof(issuedAtMs = issued, nonce = nonce, signature = Signature(
-            publicKey = Secp256R1Key.PublicKey(key.publicKey.encode()), signature = key.privateKey.sign(context), signingVersion = 2))
-        check(sessionService.destroySession(unsigned.copy(proof = proof)).result.isOk()) { "Session revocation rejected" }
+        check(sendSignedDestroy(sessionService, keySource, session, clock)) { "Session revocation rejected" }
         withContext(NonCancellable) {
             sessionStore.updateNextSequenceBytes(null)
             sessionStore.updateSessionId(null)
