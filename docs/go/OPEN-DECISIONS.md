@@ -33,7 +33,7 @@ Status: releases on hold, everything local-only (user, 2026-12-20). Sources: the
     - the WatchSession open challenge signs raw bytes with no domain prefix.
 
     See `go/internal/signing/NOTES.md`.
-13. **Owner-only access.** Owner-only access, with owner attestations, is Go-only, and the Kotlin server ignores the fields. Keep it Go-only, or port it to Kotlin?
+13. **Owner-only access.** *Partly decided (S-j): Social with private data is Go-only, so the Kotlin server doesn't need owner-only for Social. The Kotlin port is not needed for Social.* Owner-only access, with owner attestations, is Go-only, and the Kotlin server ignores the fields. Keep it Go-only, or port it to Kotlin?
     - Room reads are not session-gated by default: knowing the room id grants read access.
     - Private data relies on owner-only keyspaces plus client encryption.
     - The slowpostd coordinator raised that this depends on Social's keyspace-number policy, where keyspace 40 is only allowed in the account room. Accept that model?
@@ -49,37 +49,37 @@ Status: releases on hold, everything local-only (user, 2026-12-20). Sources: the
 
 ## social
 
-23. **No Go release.** Social Go has no release tag, and go/social isn't on main.
-24. **login-v2 questions.** The open questions in social/docs/go/login-v2.md need explicit decisions.
+23. *See S-a (decided).* **No Go release.** Social Go has no release tag, and go/social isn't on main.
+24. *See S-b (decided).* **login-v2 questions.** The open questions in social/docs/go/login-v2.md need explicit decisions.
 25. ~~**ContactsManager.isLoaded.**~~ Resolved in social go/social afe4fef: it is true once the server confirms the account-room subscription, and it resets on stop and on account change.
 26. **Device testing.** The login-v2 passkey and secret-storage adapters have not been run on real devices or browsers.
-27. **Remote-content downloads.** Downloads are unauthenticated: the id is the capability. Slowpost's photo and avatar media classes and their production configuration are undefined.
-28. **Signature label 8.** Label 8 = Slowpost letter. Confirm it is frozen.
+27. *Answered by S-i (per-upload pseudonym owner).* **Remote-content downloads.** Downloads are unauthenticated: the id is the capability. Slowpost's photo and avatar media classes and their production configuration are undefined.
+28. ~~**Signature label 8.**~~ **DECIDED:** frozen (label 8 = Slowpost letter).
 29. **Social's own list (S-a … S-n):**
-    - **S-a. Go module release shape.** Merge go/social into main, then tag `go/vX.Y.Z` (the same scheme as #20)? What is the first version? This also covers #23.
-    - **S-b. login-v2 questions** (expands #24):
+    - **S-a. Go module release shape.** Merge go/social into main, then tag `go/vX.Y.Z` (the same scheme as #20)? What is the first version? This also covers #23. → **DECIDED (2026-12-20):** merge go/social to main and tag `go/vX.Y.Z`, starting at `go/v0.1.0`, once the hold lifts.
+    - **S-b. login-v2 questions** (expands #24): → **DECIDED:** recovery is a user-held recovery code, added as a new non-custodial unlock kind, and is required before real private mail. (6), a compromised key removing unlock methods, is accepted for v1. (3) is resolved by ktcrypto 0.1.1.
       - (5) trusted-device transfer and independent recovery, for example a recovery-code UnlockKind. The handoff requires an explicit recovery decision before real private correspondence.
       - (6) a compromised account key can remove wrappers. Accept this, or add out-of-band notification to other devices?
       - (3) is resolved by ktcrypto 0.1.1. Record it as decided.
-    - **S-c. HMAC identifier secret.** Login subjects at rest are an HMAC under a deployment secret, and losing that secret orphans every binding. Decide who holds it, how it rotates (the record format is versioned), and how it is backed up. Related to #38.
-    - **S-d. Blocking.** Blocking is client-only. A blocked profile can still read later public disclosures, including avatar keys. Accept this, or design audience-scoped encrypted disclosures?
-    - **S-e. Profile-key rotation.** It is impossible today, because the key is the profile id. Accept this, or design a re-verification path?
-    - **S-f. Open keyspace 3.** Keyspace 3 is open: knowing a profile id grants read access to its disclosures and avatar content keys. Confirm the profile id is meant to be the capability. Linked to S-d.
-    - **S-g. Rooms Join parity** (custodial, excluded from Slowpost). Go ports three Kotlin behaviours: an expired code returns EXPIRED where Kotlin production returns INVALID_CODE, a retry spends a use, and expired codes aren't deleted. Keep them, or fix them in both servers?
-    - **S-h. Security: protoc-gen-kt `toString()` prints private and content keys.** The fix is on protoc-gen-kt `security/redact-bytes-tostring` (47252c3; 5326163 is pinned). Shipping it needs a generator release and a Fullhouse `protocGenKt` pin bump. **This is a security fix to prioritise when the hold lifts.**
-    - **S-i. Remote content in production.** It needs an owner hook binding finalize and extend to the uploader, the production content classes, CDN or signed-URL delivery, and the S3 bucket policy. Merged with #27.
+    - **S-c. HMAC identifier secret.** Login subjects at rest are an HMAC under a deployment secret, and losing that secret orphans every binding. Decide who holds it, how it rotates (the record format is versioned), and how it is backed up. Related to #38. → **DECIDED:** the secret lives in the deployment's secret manager with a sealed offline backup. It rotates by version, with re-hashing at the next login.
+    - **S-d. Blocking.** Blocking is client-only. A blocked profile can still read later public disclosures, including avatar keys. Accept this, or design audience-scoped encrypted disclosures? → **DECIDED:** keep for v1. Future design: a public identifier used only to establish a connection, then a separate profile per relationship.
+    - **S-e. Profile-key rotation.** It is impossible today, because the key is the profile id. Accept this, or design a re-verification path? → **DECIDED:** no profile-key rotation, since per-relationship profiles will contain a compromise.
+    - **S-f. Open keyspace 3.** Keyspace 3 is open: knowing a profile id grants read access to its disclosures and avatar content keys. Confirm the profile id is meant to be the capability. Linked to S-d. → **DECIDED:** keep for v1; the profile id is the read capability. See S-d.
+    - **S-g. Rooms Join parity** (custodial, excluded from Slowpost). Go ports three Kotlin behaviours: an expired code returns EXPIRED where Kotlin production returns INVALID_CODE, a retry spends a use, and expired codes aren't deleted. Keep them, or fix them in both servers? → **DECIDED:** fix in Go only. An expired code returns INVALID_CODE, an idempotent retry doesn't spend a use, and expired codes are deleted lazily.
+    - **S-h. Security: protoc-gen-kt `toString()` prints private and content keys.** The fix is on protoc-gen-kt `security/redact-bytes-tostring` (47252c3; 5326163 is pinned). Shipping it needs a generator release and a Fullhouse `protocGenKt` pin bump. **This is a security fix to prioritise when the hold lifts.** → **DECIDED: do not release.** The generator stays content-agnostic. Keep secrets out of logs at the source: don't log these protos, and wrap secret bytes in redacting types.
+    - **S-i. Remote content in production.** It needs an owner hook binding finalize and extend to the uploader, the production content classes, CDN or signed-URL delivery, and the S3 bucket policy. Merged with #27. → **DECIDED:** bind each upload to a per-upload pseudonym held by the client, not the account (option c).
       - **Privacy trade-off** (found in slowpostd's production-storage run): with the owner hook set, every content row names the uploading account, which conflicts with ADR-016's "nothing links two people". Options:
         - (a) Owner-bound uploads: finalize and extend are bound to the uploader, and each row links the asset to an account.
         - (b) Anonymous, capability-only uploads (today): anyone holding the upload capability can finalize or extend it.
         - (c) A per-upload pseudonymous owner, for example a hash of a client-held secret. Finalize stays bound to whoever made the reservation, without naming the account. This needs a small Social change.
       - **Permanent URLs:** photo URLs are fixed inside signed letters, so a retired CDN hostname must keep serving.
       - **Access logs:** CDN and S3 access logs can link the uploader's IP to the recipients' IPs. Decide log retention and redaction.
-    - **S-j. Locker bodies and the Kotlin server.** Locker bodies are plaintext plus a signature; AES-GCM sealed mode is deferred. Account-room secrets rely on their own encryption plus owner-only access, which only the Go server enforces. The Kotlin server serves them to anyone. Is the Kotlin server still a supported deployment target for Social? Ties to #13.
-    - **S-k. Avatars for v1.** The app does resizing and EXIF orientation, room avatars stay legacy plaintext URLs, and there is no avatar watch use case. Accept for v1?
-    - **S-l. Connector account switch.** The connector has no cache-clear API for switching accounts; Social stops and recreates the client. Add one?
-    - **S-m. Fullhouse readAuthority.** Fullhouse's `LockersClient.create` needs `readAuthority` (Social's key sources) to work against a Go server, and the consumer checks haven't been run. Ties to #22.
-    - **S-n. Keyspace 40 owner-only.** Social's policy makes keyspace 40 (Slowpost mail state) owner-only, which puts consumer knowledge inside Social's set, under the rule that keyspace 40 is used only in the account room. Keep this model, or have consumers supply their own policy? Ties to #13.
-    - **S-o. Cross-platform social login.** `:login-v2-platform` has no Google sign-in on iOS and no Apple sign-in on Android. The server already verifies both issuers. Decide whether each is needed for v1, and if so how:
+    - **S-j. Locker bodies and the Kotlin server.** Locker bodies are plaintext plus a signature; AES-GCM sealed mode is deferred. Account-room secrets rely on their own encryption plus owner-only access, which only the Go server enforces. The Kotlin server serves them to anyone. Is the Kotlin server still a supported deployment target for Social? Ties to #13. → **DECIDED:** Social with private data runs only on the Go server. The Kotlin server stays for existing Fullhouse use.
+    - **S-k. Avatars for v1.** The app does resizing and EXIF orientation, room avatars stay legacy plaintext URLs, and there is no avatar watch use case. Accept for v1? → **DECIDED:** accepted for v1 as is.
+    - **S-l. Connector account switch.** The connector has no cache-clear API for switching accounts; Social stops and recreates the client. Add one? → **DECIDED: add a connector cache-clear API for account switch. This is Lockers work and is in progress.**
+    - **S-m. Fullhouse readAuthority.** Fullhouse's `LockersClient.create` needs `readAuthority` (Social's key sources) to work against a Go server, and the consumer checks haven't been run. Ties to #22. → **DECIDED:** this waits until Fullhouse moves to the Go server.
+    - **S-n. Keyspace 40 owner-only.** Social's policy makes keyspace 40 (Slowpost mail state) owner-only, which puts consumer knowledge inside Social's set, under the rule that keyspace 40 is used only in the account room. Keep this model, or have consumers supply their own policy? Ties to #13. → **DECIDED:** Social owns the owner-only keyspace list, and keyspace 40 stays in it.
+    - **S-o. Cross-platform social login.** `:login-v2-platform` has no Google sign-in on iOS and no Apple sign-in on Android. The server already verifies both issuers. Decide whether each is needed for v1, and if so how: → **DECIDED:** add Google sign-in on iOS. There will be no Apple sign-in on Android.
       - Google on iOS: through the Google Sign-In SDK, or through ASWebAuthenticationSession with OIDC.
       - Apple on Android: through Apple's web flow, which needs a services ID and a return URL.
 
