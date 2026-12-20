@@ -69,4 +69,13 @@ append its own `lockersd` flags with `runOwnedTestWithServer(..., goArgs = listO
 | `OwnerOnlyAccessTests` › `owner reads and subscribes owner-only keyspaces while another account is denied` | `--owner-only-keyspaces 2,3` | Owner-only access policy ([OWNER-ONLY.md](OWNER-ONLY.md)). The owner locks the room with an account key. A second owner device, with a `RoomReadAuthority` signing with that key, reads keyspace 2 through both the whole-room snapshot and `GetLocker`, and receives live keyspace-2 writes. Another account and an anonymous client get `PERMISSION_DENIED` on `GetLocker`; their snapshots and live delivery omit keyspace 2. |
 | `OwnerOnlyAccessTests` › `owner-only reads issued before the session opens wait for it and succeed` | `--owner-only-keyspaces 2,3` | 20 iterations. A client whose session open is held back issues owner-only `GetLocker`, `GetLockers` and keyspace `getAllLockers` reads. They wait while an open-keyspace read (`requiresAttestation` false) is answered, then succeed once the session opens. A second client reads straight after creation, without `awaitConnected`, to exercise the natural race. |
 
+## Tests whose expectations differ by server
+
+`SigningCompatTests` runs in both modes and branches on `TestServerMode.isGo` where the Go-only signing fixes
+(`go/internal/signing/NOTES.md`, "Signing fixes") make the servers answer differently: Capabilities
+`watch_challenge_version` (Go 1, Kotlin 0), a deliberately mismatched Open challenge being rejected and renegotiated
+without losing the session (both), connector unlocks of already-unlocked and never-locked scopes (`OK` on both), a
+forged signature on such a no-op unlock (Go `SIGNATURE_INVALID`, Kotlin `OK`) and a high-S unlock signature (Go
+`SIGNATURE_INVALID`, Kotlin `OK`).
+
 Tests that do not use `runOwnedTestWithServer` (pure unit tests, fake transports) are unaffected and run in both modes.

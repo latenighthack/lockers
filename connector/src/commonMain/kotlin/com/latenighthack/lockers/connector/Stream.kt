@@ -15,6 +15,7 @@ import com.latenighthack.ktcrypto.encode
 import com.latenighthack.ktcrypto.SHA256
 import com.latenighthack.ktcrypto.digest
 import com.latenighthack.lockers.common.SessionSigning
+import com.latenighthack.lockers.common.WatchChallengeSigning
 import kotlinx.datetime.Clock
 import com.latenighthack.lockers.connector.internal.longBytes
 import com.latenighthack.lockers.session.v1.*
@@ -30,6 +31,7 @@ import com.latenighthack.lockers.connector.internal.encodeFrames
 import com.latenighthack.lockers.connector.internal.OwnerReadAttestor
 import com.latenighthack.lockers.connector.internal.ShardedRoomServiceRpc
 import com.latenighthack.lockers.connector.internal.ShardedSessionServiceRpc
+import com.latenighthack.lockers.connector.internal.signLowS
 import com.latenighthack.lockers.connector.storage.v1.*
 import com.latenighthack.lockers.room.v1.*
 
@@ -659,7 +661,7 @@ internal suspend fun sendSignedDestroy(
     val digest = SHA256.digest(unsigned.toByteArray())
     val context = SessionSigning.context(SessionSigning.DESTROY, session.canonical(), digest, issued, nonce)
     val signature = Signature(publicKey = Secp256R1Key.PublicKey(key.publicKey.encode()),
-        signature = key.privateKey.sign(context), signingVersion = SESSION_SIGNING_VERSION)
+        signature = key.privateKey.signLowS(context), signingVersion = SESSION_SIGNING_VERSION)
     val proof = SessionProof(issuedAtMs = issued, nonce = nonce, signature = signature)
     return sessionService.destroySession(unsigned.copy(proof = proof)).result.isOk()
 }
@@ -712,6 +714,28 @@ class Stream(
 
     // Consecutive INVALID_SEQUENCE count across reconnects; reset by a successful open.
     private var invalidSequenceStreak = 0
+
+    // WatchSession Open challenge negotiation (see WatchChallengeSigning). Read from Capabilities
+    // before the first signed Open and re-read after an INVALID_SEQUENCE. Servers without the
+    // field (the Kotlin server) report 0 and get the raw challenge signature they verify.
+    private val challengeMutex = kotlinx.coroutines.sync.Mutex()
+    private var challengeVersion: Int? = null
+    private val capabilitiesService = ShardedRoomServiceRpc(rpcClient) { null }
+    /** Test seam: replaces the Capabilities lookup for the challenge version. */
+    internal var watchChallengeVersionSource: (suspend () -> Int)? = null
+
+    /** The negotiated challenge version (0 = raw, 1 = domain-prefixed); cached until [forgetWatchChallengeVersion]. */
+    internal suspend fun watchChallengeVersion(): Int = challengeMutex.withLock {
+        challengeVersion ?: (watchChallengeVersionSource?.invoke() ?: try {
+            capabilitiesService.capabilities(CapabilitiesRequest()).watchChallengeVersion
+        } catch (failure: com.latenighthack.ktbuf.net.RpcResponseException) {
+            val absent = failure.code == com.latenighthack.ktbuf.proto.Codes.UNIMPLEMENTED ||
+                failure.code == com.latenighthack.ktbuf.proto.Codes.NOT_FOUND
+            if (absent) WatchChallengeSigning.RAW else throw failure
+        }).also { challengeVersion = it }
+    }
+
+    private suspend fun forgetWatchChallengeVersion() = challengeMutex.withLock { challengeVersion = null }
 
     private val streamJob = SupervisorJob(coroutineContext[Job])
     private val streamScope = CoroutineScope(coroutineContext + streamJob)
@@ -812,7 +836,7 @@ class Stream(
         val key = keySource.getSessionKeyPair()
         val issued = clock.now().toEpochMilliseconds()
         val context = SessionSigning.context(operation, session, SHA256.digest(unsignedRequest), issued, nonce)
-        val signature = key.privateKey.sign(context)
+        val signature = key.privateKey.signLowS(context)
         if (sessionId.value?.canonical() != session.canonical()) throw RetryableStreamException("Session changed while signing unary proof")
         return SessionProof(issuedAtMs = issued, nonce = nonce, signature = Signature(
             publicKey = Secp256R1Key.PublicKey(key.publicKey.encode()), signature = signature, signingVersion = 2))
@@ -938,7 +962,12 @@ class Stream(
         val nextSequenceBytes = sessionStore.getNextSequenceBytes()
         val keyPair = keySource.getSessionKeyPair()
         val encodedPublicKey = keyPair.publicKey.encode()
-        val nextSequenceSignature = nextSequenceBytes?.let { keyPair.privateKey.sign(it) }
+        // Open signs the server's challenge in the form the server negotiated (Capabilities
+        // watch_challenge_version): raw bytes for the Kotlin server, the domain-prefixed preimage
+        // for the Go server. Create signs nothing.
+        val nextSequenceSignature = if (isNew) null else nextSequenceBytes?.let { material ->
+            keyPair.privateKey.signLowS(WatchChallengeSigning.challenge(watchChallengeVersion(), currentSessionId, material))
+        }
 
         sessionService
             .watchSession(flow {
@@ -1017,6 +1046,9 @@ class Stream(
                                 // it and reconnect. NEVER store an empty key — doing so poisons every
                                 // future open (we would sign empty bytes forever).
                                 invalidSequenceStreak += 1
+                                // The server may have changed challenge version (upgrade, or a
+                                // different build behind the same endpoint): renegotiate.
+                                forgetWatchChallengeVersion()
                                 if (open.nextSequenceKey.isNotEmpty()) {
                                     sessionStore.updateNextSequenceBytes(open.nextSequenceKey)
                                 }
