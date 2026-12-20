@@ -726,3 +726,91 @@ func TestBroadcastInboxRowsReachLiveAndReplay(t *testing.T) {
 		t.Fatalf("replayed broadcast: %v", q)
 	}
 }
+
+// A burst far larger than the in-flight window reaches a slow live stream
+// without ever exceeding the window, in order and exactly once; the rest
+// waits in the durable inbox and flows as acks arrive.
+func TestBurstToSlowStreamIsWindowed(t *testing.T) {
+	const total = 5000
+	f := newFixture(t)
+	win := session.DefaultInFlight
+	s, _, _ := f.create(t, sid(7), testkit.NewKey(t))
+	room := []byte{9}
+	for seq := 1; seq <= total; seq++ {
+		ev := event(room, []byte{byte(seq >> 8), byte(seq)}, int64(seq), []byte("payload"))
+		if r := f.post(t, ev, sid(7)); r != gateway.ResultOK {
+			t.Fatalf("post %d: %v", seq, r)
+		}
+	}
+
+	var unacked []*commonv1.Event // received, not yet acked, in order
+	var frames []int              // unacked events remaining per frame, oldest first
+	received, acked := 0, 0
+	next := int64(1)
+	maxFrames, maxEvents := 0, 0
+	deadline := time.Now().Add(30 * time.Second)
+	for acked < total {
+		if time.Now().After(deadline) {
+			t.Fatalf("stalled: received %d acked %d", received, acked)
+		}
+		// Read whatever the server has sent, without acking (a slow consumer).
+	drain:
+		for {
+			select {
+			case m := <-s.Out:
+				if m.GetAck() != nil {
+					continue
+				}
+				evs := m.GetEvents().GetEvent()
+				if len(evs) == 0 {
+					t.Fatalf("unexpected frame %v", m)
+				}
+				for _, e := range evs {
+					if e.RoomSequence != next {
+						t.Fatalf("out of order or duplicate: got %d want %d", e.RoomSequence, next)
+					}
+					next++
+				}
+				unacked = append(unacked, evs...)
+				frames = append(frames, len(evs))
+				received += len(evs)
+			case <-time.After(10 * time.Millisecond):
+				break drain
+			}
+		}
+		maxFrames = max(maxFrames, len(frames))
+		maxEvents = max(maxEvents, len(unacked))
+		if len(frames) > win.Frames || len(unacked) > win.Events {
+			t.Fatalf("window exceeded: %d frames, %d events", len(frames), len(unacked))
+		}
+		if len(unacked) == 0 {
+			continue // the refill after the last ack is still in flight
+		}
+		// Ack one small batch, as a slow consumer would.
+		n := min(len(unacked), 64)
+		s.Push(ackReq(unacked[:n]...))
+		unacked = unacked[n:]
+		acked += n
+		for left := n; left > 0; {
+			if frames[0] <= left {
+				left -= frames[0]
+				frames = frames[1:]
+			} else {
+				frames[0] -= left
+				left = 0
+			}
+		}
+	}
+	if received != total {
+		t.Fatalf("received %d", received)
+	}
+	t.Logf("max unacked frames %d events %d", maxFrames, maxEvents)
+	// The final ack confirmation means every ack was applied.
+	for done := false; !done; {
+		done = s.Next(t).GetAck() != nil && len(s.Out) == 0
+	}
+	if n := len(f.inbox(t, []byte{7})); n != 0 {
+		t.Fatalf("inbox %d", n)
+	}
+	s.None(t, 50*time.Millisecond)
+}
