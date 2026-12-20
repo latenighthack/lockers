@@ -22,6 +22,7 @@ import com.latenighthack.lockers.connector.AuthenticationKeySource
 import com.latenighthack.lockers.connector.ConnectorStorage
 import com.latenighthack.lockers.connector.LockersClient
 import com.latenighthack.lockers.connector.test.runOwnedTestWithServer as runTestWithServer
+import com.latenighthack.lockers.connector.test.ownedRpcClient as rpcClient
 import com.latenighthack.lockers.example.v1.*
 import com.latenighthack.lockers.connector.*
 import com.latenighthack.lockers.common.v1.*
