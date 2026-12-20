@@ -109,9 +109,40 @@ type Config struct {
 	// OnDestroyed runs after a committed destruction, after local streams were
 	// closed. Cluster mode uses it to wake other nodes.
 	OnDestroyed func(session store.SessionID)
+	// InFlight bounds the unacknowledged deliveries on one stream; zero fields
+	// take DefaultInFlight.
+	InFlight InFlight
+}
+
+// InFlight is the per-stream window of delivered-but-unacknowledged work.
+// Further events stay in the durable inbox and are sent as acks free room, so
+// a slow client sees a bounded number of frames regardless of transport
+// buffering (clients queue about 64 response frames).
+type InFlight struct {
+	Frames int // event frames with at least one unacknowledged event
+	Events int
+	Bytes  int
+}
+
+// DefaultInFlight leaves room under a 64-frame client queue for the ack
+// confirmations (one per client ack frame) and pongs that share it.
+var DefaultInFlight = InFlight{Frames: 24, Events: 1024, Bytes: 16 << 20}
+
+func (f InFlight) withDefaults() InFlight {
+	if f.Frames <= 0 {
+		f.Frames = DefaultInFlight.Frames
+	}
+	if f.Events <= 0 {
+		f.Events = DefaultInFlight.Events
+	}
+	if f.Bytes <= 0 {
+		f.Bytes = DefaultInFlight.Bytes
+	}
+	return f
 }
 
 func (c *Config) defaults() {
+	c.InFlight = c.InFlight.withDefaults()
 	if c.Clock == nil {
 		c.Clock = SystemClock
 	}

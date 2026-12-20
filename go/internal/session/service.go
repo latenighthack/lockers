@@ -157,7 +157,7 @@ func (s *Service) WatchSession(stream sessionv1.Session_WatchSessionServer) erro
 	}
 	defer s.detach(l)
 
-	w := &watch{s: s, stream: stream, l: l, sid: sid, delivered: map[string]struct{}{}}
+	w := &watch{s: s, stream: stream, l: l, sid: sid, delivered: map[string]struct{}{}, inflight: map[string]*inflightEvent{}}
 	return w.run(ctx, open)
 }
 

@@ -26,6 +26,43 @@ type watch struct {
 	// re-sent after newer events are ACKed, so entries leave only on ACK or
 	// when proven no longer pending.
 	delivered map[string]struct{}
+
+	// inflight is the delivery window: events sent on this stream and not yet
+	// acknowledged, with the frames and bytes they occupy. When it is full,
+	// events stay in the durable inbox (backlog) and are sent as acks arrive.
+	inflight     map[string]*inflightEvent
+	frames       int
+	inflightSize int
+	// backlog: the inbox may hold rows not yet sent because the window was
+	// full. resume is a cursor before which everything is sent or skipped
+	// (nil: rescan from the start).
+	backlog bool
+	resume  *store.InboxCursor
+}
+
+type inflightEvent struct {
+	frame *inflightFrame
+	size  int
+}
+
+type inflightFrame struct{ remaining int }
+
+func (w *watch) full() bool {
+	f := w.s.cfg.InFlight
+	return w.frames >= f.Frames || len(w.inflight) >= f.Events || w.inflightSize >= f.Bytes
+}
+
+// release removes id from the window.
+func (w *watch) release(id string) {
+	ev, ok := w.inflight[id]
+	if !ok {
+		return
+	}
+	delete(w.inflight, id)
+	w.inflightSize -= ev.size
+	if ev.frame.remaining--; ev.frame.remaining == 0 {
+		w.frames--
+	}
 }
 
 var (
@@ -85,6 +122,7 @@ func (w *watch) run(ctx context.Context, open *sessionv1.WatchSessionResponse_Op
 			if replay {
 				// A full live queue or a duplicate that may name an
 				// undelivered row: recover from the durable inbox.
+				w.resume = nil
 				err = w.replay(ctx, nil)
 			} else {
 				err = w.sendLive(ctx, entries)
@@ -137,14 +175,21 @@ func (w *watch) ack(ctx context.Context, m *sessionv1.WatchSessionRequest, ack *
 	}
 	for _, id := range ids {
 		delete(w.delivered, string(id))
+		w.release(string(id))
 	}
 	w.s.cfg.Metrics.Observe("lockers.session.inbox.deletes", float64(len(ids)))
 	confirmed := make([]*sessionv1.EventAck, 0, len(acks))
 	for _, a := range acks {
 		confirmed = append(confirmed, &sessionv1.EventAck{RoomId: a.GetRoomId(), EventId: a.GetEventId()})
 	}
-	return w.stream.Send(&sessionv1.WatchSessionResponse{Response: &sessionv1.WatchSessionResponse_Ack_{
-		Ack: &sessionv1.WatchSessionResponse_Ack{ConfirmedAcks: confirmed}}})
+	if err := w.stream.Send(&sessionv1.WatchSessionResponse{Response: &sessionv1.WatchSessionResponse_Ack_{
+		Ack: &sessionv1.WatchSessionResponse_Ack{ConfirmedAcks: confirmed}}}); err != nil {
+		return err
+	}
+	if w.backlog && !w.full() {
+		return w.replay(ctx, nil)
+	}
+	return nil
 }
 
 // replay sends every pending inbox row up to the high-water mark at the time
@@ -161,8 +206,14 @@ func (w *watch) replay(ctx context.Context, open *sessionv1.WatchSessionResponse
 	}); err != nil {
 		return w.storageError(err)
 	}
-	var after *store.InboxCursor
+	after := w.resume
+	w.backlog, w.resume = false, nil
 	for through != nil {
+		if open == nil && w.full() {
+			// Window full: the rest stays in the inbox until acks free room.
+			w.backlog, w.resume = true, after
+			return nil
+		}
 		var page store.InboxPage
 		if err := w.s.cfg.Store.View(ctx, func(tx store.ReadTx) error {
 			var err error
@@ -213,6 +264,17 @@ func (w *watch) replay(ctx context.Context, open *sessionv1.WatchSessionResponse
 
 // sendLive sends rows handed over by the gateway after their commit.
 func (w *watch) sendLive(ctx context.Context, entries []store.InboxEntry) error {
+	if w.backlog {
+		// Older rows are still waiting for window room; sending these first
+		// would reorder. They are durable, so only make sure the resume
+		// cursor does not skip past them.
+		for _, e := range entries {
+			if c := e.Cursor(); w.resume != nil && c.Compare(*w.resume) <= 0 {
+				w.resume = nil
+			}
+		}
+		return nil
+	}
 	fresh := entries[:0:0]
 	seen := map[string]bool{}
 	for _, e := range entries {
@@ -228,6 +290,10 @@ func (w *watch) sendLive(ctx context.Context, entries []store.InboxEntry) error 
 	}
 	// Bounded frames: at most a page of events and one envelope each.
 	for len(fresh) > 0 {
+		if w.full() {
+			w.backlog, w.resume = true, nil
+			return nil
+		}
 		n, used := 0, replayOverhead
 		for n < len(fresh) && n < ReplayPageSize {
 			size := len(fresh[n].Payload) + perEventOverhead
@@ -262,6 +328,7 @@ func (w *watch) sendEvents(events []*commonv1.Event) error {
 // delivered-but-unacknowledged.
 func (w *watch) remember(ctx context.Context, entries []store.InboxEntry) ([]*commonv1.Event, error) {
 	events := make([]*commonv1.Event, 0, len(entries))
+	sent := make([]store.InboxEntry, 0, len(entries))
 	for _, e := range entries {
 		ev, err := DecodeEntry(e)
 		if err != nil {
@@ -272,6 +339,7 @@ func (w *watch) remember(ctx context.Context, entries []store.InboxEntry) ([]*co
 			continue
 		}
 		events = append(events, ev)
+		sent = append(sent, e)
 	}
 	limit := int(w.s.cfg.Limits.MaxInboxEventsPerSess)
 	if limit <= 0 {
@@ -287,6 +355,15 @@ func (w *watch) remember(ctx context.Context, entries []store.InboxEntry) ([]*co
 	}
 	for _, e := range entries {
 		w.delivered[string(e.Event)] = struct{}{}
+	}
+	if len(sent) > 0 {
+		frame := &inflightFrame{remaining: len(sent)}
+		w.frames++
+		for _, e := range sent {
+			size := len(e.Payload) + perEventOverhead
+			w.inflight[string(e.Event)] = &inflightEvent{frame: frame, size: size}
+			w.inflightSize += size
+		}
 	}
 	return events, nil
 }
@@ -316,6 +393,7 @@ func (w *watch) prune(ctx context.Context) error {
 	for id := range w.delivered {
 		if _, ok := pending[id]; !ok {
 			delete(w.delivered, id)
+			w.release(id)
 		}
 	}
 	return nil
